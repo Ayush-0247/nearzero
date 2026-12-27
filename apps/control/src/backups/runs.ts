@@ -815,7 +815,9 @@ export async function latestTests(
 /**
  * Removes runs beyond each service's newest, and old runs of deleted services. The newest
  * finished backup and test of every schedule stay whatever their age: a schedule beside a much
- * busier one keeps its last run, which late backups are counted from (spec 53.1).
+ * busier one keeps its last run, which late backups are counted from (spec 53.1). A one-time
+ * backup that succeeded stays too: its file is kept until somebody deletes it, and its run is all
+ * that says which database the file holds (spec 59.5).
  */
 export async function pruneRuns(db: Db): Promise<number> {
   const beyond = await db
@@ -835,6 +837,8 @@ export async function pruneRuns(db: Db): Promise<number> {
                 "of_schedule",
               ),
               "schedule_id",
+              "operation",
+              "folder",
             ])
             .where("service_id", "is not", null)
             .as("ranked"),
@@ -842,6 +846,15 @@ export async function pruneRuns(db: Db): Promise<number> {
         .select("ranked.id")
         .where("ranked.rank", ">", RUNS_KEPT_PER_SERVICE)
         .where("ranked.status", "not in", ["queued", "running"])
+        .where((inner) =>
+          inner.not(
+            inner.and([
+              inner("ranked.operation", "=", "backup"),
+              inner("ranked.status", "=", "succeeded"),
+              inner("ranked.folder", "is not", null),
+            ]),
+          ),
+        )
         .where((inner) =>
           inner.or([
             inner("ranked.schedule_id", "is", null),

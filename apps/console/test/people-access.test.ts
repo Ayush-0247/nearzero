@@ -359,6 +359,15 @@ describe("the projects tree (spec 04 4.7)", () => {
     expect(marked.get("service:whole-web")).toEqual(["Shop"]);
     // The environment named under it is whole in turn.
     expect(marked.get("service:part-web")).toEqual(["Shop"]);
+    // What is given whole says so, even where every part of it happens to be ticked.
+    const whole = [...marked.keys()].filter((key) => key.startsWith("whole:"));
+    expect(whole.sort()).toEqual([
+      "whole:environment:part-live",
+      "whole:environment:whole-live",
+      "whole:project:whole",
+      "whole:service:part-web",
+      "whole:service:whole-web",
+    ]);
     const oneService = grantSources(
       [{ ...policy, scope: { ...policy.scope, serviceIds: ["part-other"] } }],
       new Set(["a"]),

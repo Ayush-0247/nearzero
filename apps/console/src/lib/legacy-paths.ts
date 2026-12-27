@@ -110,12 +110,12 @@ export function legacyPublicTarget(pathname: string, search: string): string | n
 /**
  * 0.1.79's own addresses for pages that live elsewhere in 1.0 (31a G1-03), relative to
  * `/<workspace>/dashboard/`: About Nearzero is Settings, Traefik is a server's Traefik page (spec 60.8), the old
- * Monitoring page is About Nearzero, and Home and Get started are the Agent. 1.4's Status page
+ * Monitoring page is a part of About Nearzero, and Home and Get started are the Agent. 1.4's Status page
  * moved from the main menu into Settings (spec 47.3).
  */
 const PAGE_MOVES: Record<string, string> = {
   "about-nearzero": "settings",
-  monitoring: "settings",
+  monitoring: "settings?view=monitoring",
   traefik: "servers/traefik",
   home: "agent",
   "get-started": "agent",
@@ -125,7 +125,9 @@ const PAGE_MOVES: Record<string, string> = {
 /** The 1.0 address of one of those pages, with the query kept, or null. */
 export function movedDashboardPage(workspace: string, page: string, search = ""): string | null {
   const target = PAGE_MOVES[page.toLowerCase()];
-  return target ? `/${encodeURIComponent(workspace)}/dashboard/${target}${search}` : null;
+  if (!target) return null;
+  const query = target.includes("?") ? search.replace(/^\?/, "&") : search;
+  return `/${encodeURIComponent(workspace)}/dashboard/${target}${query}`;
 }
 
 /**

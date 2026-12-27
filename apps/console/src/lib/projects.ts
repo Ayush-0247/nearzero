@@ -130,7 +130,8 @@ export function domainStatus(service: {
       ? ["restarting", "offline"]
       : ["silent", "starting", "down", "restarting", "offline"];
   if (service.status === "running" && stops.includes(service.live)) return serviceStatus(service);
-  if (service.status === "stopped" || service.status === "idle") return serviceStatus(service);
+  // Failed: no version of it runs. A deploy that failed beside a running one leaves it running.
+  if (["stopped", "idle", "failed"].includes(service.status)) return serviceStatus(service);
   return { pill: "ok", label: "Live" };
 }
 

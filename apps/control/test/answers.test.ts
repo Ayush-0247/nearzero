@@ -9,7 +9,13 @@ import {
 } from "bun:test";
 import { NEARZERO_LABELS } from "@nearzero/shared";
 import { sql } from "kysely";
-import { answerLooks, gapOf, watchAnswers } from "../src/deploys/answers.ts";
+import {
+  answerLooks,
+  answerWait,
+  gapOf,
+  saidSilent,
+  watchAnswers,
+} from "../src/deploys/answers.ts";
 import { HostnameProviders } from "../src/deploys/hostnames.ts";
 import { listenWait } from "../src/deploys/listen-check.ts";
 import { registerDomainHostnames } from "../src/domains/hostname-provider.ts";
@@ -116,11 +122,11 @@ async function runJobs(): Promise<void> {
   while (await worker.runOnce()) {}
 }
 
-async function app(): Promise<string> {
-  const { environments } = await makeProject(owner, "Shop");
+async function app(name = "web"): Promise<string> {
+  const { environments } = await makeProject(owner, name === "web" ? "Shop" : name);
   const created = await makeService(owner, environments.development as string, {
     kind: "application",
-    name: "web",
+    name,
     serverId: "host",
     settings: { image: "node:24-alpine" },
   });
@@ -239,18 +245,50 @@ describe("a first deploy whose app never listens", () => {
   test("traffic goes to the one other port it opens later, unless somebody typed the port", async () => {
     const id = await app();
     runner.listeningAnswer = () => answer();
-    await deploy(id);
+    const { id: deployment } = await deploy(id);
     runner.listeningAnswer = () => answer(at(8080));
     await watchAnswers(h.services);
     // Once may be a debugger that opens first.
     expect(routed()).toEqual([3000]);
     await watchAnswers(h.services);
     expect(routed()).toEqual([8080]);
+    // Whoever looks why the port changed finds it in the deployment's log.
+    expect((await owner.get(`/deployments/${deployment}/log?lines=all`)).body.text).toContain(
+      "The app listens on port 8080, not 3000, so its visitors are sent to port 8080 now.",
+    );
     expect(await shown(id)).toBe("up");
     expect((await service(id)).settings).toMatchObject({
       servicePort: 8080,
       servicePortSource: "listening",
     });
+  });
+
+  test("what changed while its ports were read stays changed", async () => {
+    const id = await app();
+    runner.listeningAnswer = () => answer();
+    await deploy(id);
+    runner.listeningAnswer = () => answer(at(8080));
+    await watchAnswers(h.services);
+    // Somebody types a port, or takes the address away, while the server is asked.
+    const during = (change: () => Promise<unknown>) => {
+      runner.listeningAnswer = async () => {
+        await change();
+        return answer(at(8080));
+      };
+    };
+    during(() =>
+      sql`update service set settings = settings || '{"servicePortAuto": false}'`.execute(
+        h.test.db,
+      ),
+    );
+    await watchAnswers(h.services);
+    expect(routed()).toEqual([3000]);
+    await sql`update service set settings = settings || '{"servicePortAuto": true}'`.execute(
+      h.test.db,
+    );
+    during(() => sql`delete from router_route`.execute(h.test.db));
+    await watchAnswers(h.services);
+    expect(await h.test.db.selectFrom("router_route").select("key").execute()).toEqual([]);
   });
 
   test("a port that was typed stays, and the page says where the app listens", async () => {
@@ -302,6 +340,37 @@ describe("a first deploy whose app never listens", () => {
 });
 
 describe("an app that answered before", () => {
+  test("is said not to answer only after a second look", () => {
+    const now = Date.now();
+    const gap = { ports: [3000], listening: [], inside: [] };
+    const since = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+    // The next look comes a minute after the first, and takes a moment.
+    expect(saidSilent({ ...gap, since: since(75), fromDeploy: false }, now)).toBe(false);
+    expect(saidSilent({ ...gap, since: since(95), fromDeploy: false }, now)).toBe(true);
+    expect(saidSilent({ ...gap, since: since(61), fromDeploy: true }, now)).toBe(true);
+  });
+
+  test("one whose container can't be read in time doesn't keep the others waiting", async () => {
+    const [slow, fine] = [await app(), await app("shop")];
+    runner.listeningAnswer = () => answer(at(3000));
+    await deploy(slow);
+    await deploy(fine);
+    runner.listeningAnswer = (container) =>
+      container.labels[NEARZERO_LABELS.service] === slow
+        ? new Promise((resolve) => setTimeout(() => resolve(answer()), 3000))
+        : answer();
+    const { appMs } = answerWait;
+    answerWait.appMs = 200;
+    try {
+      await everyTurn();
+    } finally {
+      answerWait.appMs = appMs;
+    }
+    await silentFor(2);
+    expect(await shown(fine)).toBe("silent");
+    expect(await shown(slow)).toBe("up");
+  });
+
   test("is found out when it stops listening while its container runs on, and its traffic stays", async () => {
     const id = await app();
     runner.listeningAnswer = () => answer(at(3000), at(9090));

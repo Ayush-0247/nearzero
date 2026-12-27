@@ -665,6 +665,9 @@ export function initBackups(): void {
       const root = restoreRoot();
       const chosen = root ? chosenKey(root) : null;
       if (!root || !chosen) return;
+      // One of the backups shown is chosen: a search still under way doesn't lead back to them.
+      search += 1;
+      readyToFind(root.querySelector<HTMLElement>("[data-restore-find-button]"));
       const name = root.querySelector<HTMLElement>("[data-restore-chosen]");
       if (name) name.textContent = chosen.value;
       // The database the file was dumped from, or the schedule's, or the service's own.

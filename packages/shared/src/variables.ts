@@ -381,6 +381,15 @@ export interface EnvForm {
   problem: string | null;
 }
 
+/** Pasting several lines into a value: a field for one line would join them without a word. */
+export const ONE_LINE_VALUES =
+  "What you pasted goes over several lines. Values must fit on one line.";
+
+/** Whether text pasted into a value would lose its line breaks there. */
+export function hasSeveralLines(text: string): boolean {
+  return /[\r\n]/.test(text.trim());
+}
+
 export const FORM_COMMENTS_NOTE =
   "Comments are kept as they are. To change them, use Edit as .env.";
 export const TEXT_MODE_HINT = "One per line, NAME=value. Lines starting with # are comments.";
@@ -458,15 +467,31 @@ export function checkRows(rows: readonly EnvRowInput[]): EnvProblem[] {
   return problems;
 }
 
-/** One `NAME=value` line that reads back as exactly this value. */
-export function writeVariableLine(name: string, value: string): string {
+/**
+ * One `NAME=value` line that reads back as exactly this value, here and in other tools: those end
+ * a value without quotes at " #", so one that holds that is quoted. `comment` is what follows the
+ * value on its line, as written (`  # from the dashboard`): it stays a comment.
+ */
+export function writeVariableLine(name: string, value: string, comment = ""): string {
   const plain =
     value === "" ||
     (value === value.trim() && !(QUOTES as readonly string[]).includes(value[0] ?? ""));
-  if (plain) return `${name}=${value}`;
+  if (plain && comment === "" && !/\s#/.test(value)) return `${name}=${value}`;
   const quote = QUOTES.find((candidate) => !value.includes(candidate));
-  if (!quote) throw new Error(`The value of ${name} can't be quoted.`);
-  return `${name}=${quote}${value}${quote}`;
+  if (quote) return `${name}=${quote}${value}${quote}${comment}`;
+  if (plain) return `${name}=${value}`;
+  throw new Error(`The value of ${name} can't be quoted.`);
+}
+
+/** The comment after a line's quoted value, with the space before it, or "" without one. */
+function commentAfterValue(raw: string): string {
+  const text = raw.slice(raw.indexOf("=") + 1).trim();
+  const quote = text[0] as Quote | undefined;
+  if (!quote || !(QUOTES as readonly string[]).includes(quote)) return "";
+  const closing = closingQuote(text, quote);
+  const rest = closing < 0 ? "" : text.slice(closing + 1);
+  if (!(text.endsWith(quote) ? /^\s+#/ : /^\s*#/).test(rest)) return "";
+  return /^\s/.test(rest) ? rest : ` ${rest}`;
 }
 
 /**
@@ -524,7 +549,11 @@ export function textFromRows(original: string, rows: readonly EnvRowInput[]): st
     const entry = matches[index];
     if (entry) {
       out.push(...entry.above);
-      out.push(entry.value === row.value ? entry.raw : writeVariableLine(name, row.value));
+      out.push(
+        entry.value === row.value
+          ? entry.raw
+          : writeVariableLine(name, row.value, commentAfterValue(entry.raw)),
+      );
     } else {
       out.push(writeVariableLine(name, row.value));
     }
@@ -535,13 +564,53 @@ export function textFromRows(original: string, rows: readonly EnvRowInput[]): st
   return out.join(document.newline) + (final ? document.newline : "");
 }
 
-/** The same text with every value emptied: what a copy in another environment gets. */
+/** `# NAME=value`: what reads as a comment and what was its value. */
+const COMMENTED_VARIABLE = /^(\s*#[\s#]*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*)(\S.*)$/;
+
+/** A variable that is commented out, often with the last real value it had. */
+export interface CommentedVariable {
+  /** What stays readable: "# NAME=". */
+  before: string;
+  value: string;
+  /** How many comment lines after this one its value goes on over, up to its closing quote. */
+  more: number;
+}
+
+/** The commented-out variable on this line, or null when the line isn't one. */
+export function commentedVariable(
+  lines: readonly string[],
+  index: number,
+): CommentedVariable | null {
+  const [, before, value] = (lines[index] ?? "").match(COMMENTED_VARIABLE) ?? [];
+  if (before === undefined || value === undefined) return null;
+  const quote = value[0] ?? "";
+  if ((QUOTES as readonly string[]).includes(quote) && !value.includes(quote, 1)) {
+    for (let at = index + 1; (lines[at] ?? "").trimStart().startsWith("#"); at++) {
+      if (lines[at]?.includes(quote)) return { before, value, more: at - index };
+    }
+  }
+  return { before, value, more: 0 };
+}
+
+/**
+ * The same text with every value emptied, those of commented-out variables too: what a copy in
+ * another environment gets.
+ */
 export function blankValues(text: string): string {
   const document = parseEnv(text);
-  const out = document.lines.map((line) =>
-    line.kind === "variable" ? `${line.name}=` : line.kind === "invalid" ? null : line.raw,
-  );
-  const kept = out.filter((line): line is string => line !== null);
+  const raws = document.lines.map((line) => line.raw);
+  const kept: string[] = [];
+  for (let index = 0; index < document.lines.length; index++) {
+    const line = document.lines[index] as EnvLine;
+    if (line.kind === "invalid") continue;
+    if (line.kind === "variable") {
+      kept.push(`${line.name}=`);
+      continue;
+    }
+    const commented = commentedVariable(raws, index);
+    kept.push(commented ? commented.before.trimEnd() : line.raw);
+    index += commented?.more ?? 0;
+  }
   if (kept.length === 0) return "";
   return kept.join(document.newline) + (document.finalNewline ? document.newline : "");
 }

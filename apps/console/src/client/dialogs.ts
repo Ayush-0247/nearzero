@@ -1,7 +1,7 @@
 /**
  * Modal dialogs (spec 21.5, 23.7). Built on <dialog> with showModal(), which makes the rest of
  * the page inert. On top of that:
- * - Escape closes (the browser's cancel event).
+ * - Escape closes (the browser's cancel event), except while a dialog waits for what it shows next.
  * - A click on the backdrop closes, but only when the press and the release both landed outside
  *   the dialog's box. Content that re-renders under the pointer can't close it, because the
  *   check uses coordinates, not the element that received the click.
@@ -180,6 +180,13 @@ export function openMarkedDialogs(): void {
   }
 }
 
+/** Its form is on its way and the dialog shows what comes of it, a password say: it can't close. */
+function waiting(dialog: HTMLDialogElement | null | undefined): boolean {
+  return Boolean(
+    dialog?.hasAttribute("data-dialog-waits") && dialog.querySelector("form[data-busy]"),
+  );
+}
+
 export function initDialogs(): void {
   initQuietFocus();
   document.addEventListener("click", (event) => {
@@ -202,16 +209,27 @@ export function initDialogs(): void {
     }
     const closer = target?.closest<HTMLElement>("[data-dialog-close]");
     if (closer) {
-      closer.closest("dialog")?.close();
+      const dialog = closer.closest("dialog");
+      if (!waiting(dialog)) dialog?.close();
       return;
     }
     // Backdrop clicks arrive on the dialog element itself.
     if (target instanceof HTMLDialogElement && target.open) {
       const startedOutside = pressedOutside.get(target) ?? false;
       pressedOutside.delete(target);
-      if (startedOutside && outside(target, event.clientX, event.clientY)) target.close();
+      if (startedOutside && outside(target, event.clientX, event.clientY) && !waiting(target))
+        target.close();
     }
   });
+
+  document.addEventListener(
+    "cancel",
+    (event) => {
+      if (event.target instanceof HTMLDialogElement && waiting(event.target))
+        event.preventDefault();
+    },
+    true,
+  );
 
   document.addEventListener("pointerdown", (event) => {
     const target = event.target;

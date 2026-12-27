@@ -5,6 +5,7 @@ import {
   checkRows,
   envTextNotes,
   formFromText,
+  hasSeveralLines,
   looksLikeEnvFile,
   mergePaste,
   parseEnv,
@@ -241,10 +242,24 @@ describe("the form keeps text exactly", () => {
   });
 
   test("written lines read back as the same value", () => {
-    for (const value of ["", "plain", " lead", "trail ", '"quoted"', "it's", 'a`b"c', "#x"]) {
+    const values = ["", "plain", " lead", "trail ", '"quoted"', "it's", 'a`b"c', "#x", "pa #ss"];
+    for (const value of values) {
       const line = writeVariableLine("V", value);
       expect(parseEnv(line).variables[0]?.value).toBe(value);
+      // And pasted into another form it is the same value, not cut at its #.
+      expect(mergePaste([], line).rows).toEqual([{ name: "V", value }]);
     }
+  });
+
+  test("a changed value keeps the comment beside it", () => {
+    const original = "API_KEY=\"abc\" # live key, from the store\nB='x'# note\nC=1\n";
+    const text = textFromRows(original, [
+      { name: "API_KEY", value: "new" },
+      { name: "B", value: "it's" },
+      { name: "C", value: "2" },
+    ]);
+    expect(text).toBe('API_KEY="new" # live key, from the store\nB="it\'s" # note\nC=2\n');
+    expect(parseEnv(text).variables.map((line) => line.value)).toEqual(["new", "it's", "2"]);
   });
 
   test("rows are checked with the row named", () => {
@@ -262,6 +277,32 @@ describe("the form keeps text exactly", () => {
 
   test("copies get the names with empty values, comments kept", () => {
     expect(blankValues("# db\nDB=secret\nX='y'\n")).toBe("# db\nDB=\nX=\n");
+  });
+
+  test("and nothing of what a commented-out variable was", () => {
+    const text = [
+      "# OLD_TOKEN=sk_live_1",
+      "#export KEY = 'x'",
+      '# PEM="-----BEGIN KEY-----',
+      "# MIIEvQ",
+      '# -----END KEY-----"',
+      "# see: a = b",
+      '# OPEN="never closed',
+      "NOW=1",
+    ].join("\n");
+    expect(blankValues(text)).toBe(
+      ["# OLD_TOKEN=", "#export KEY =", "# PEM=", "# see: a = b", "# OPEN=", "NOW="].join("\n"),
+    );
+  });
+});
+
+describe("pasting into one value", () => {
+  test("only text over several lines would lose something", () => {
+    expect(hasSeveralLines("-----BEGIN KEY-----\nMIIEvQ\n-----END KEY-----\n")).toBe(true);
+    expect(hasSeveralLines("one line\r\ntwo")).toBe(true);
+    // Copied with the end of its line: nothing is lost.
+    expect(hasSeveralLines("one line\n")).toBe(false);
+    expect(hasSeveralLines("")).toBe(false);
   });
 });
 

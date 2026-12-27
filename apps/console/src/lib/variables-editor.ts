@@ -1,6 +1,7 @@
 import {
   checkEnvText,
   checkRows,
+  commentedVariable,
   type EnvProblem,
   type EnvRowInput,
   FORM_COMMENTS_NOTE,
@@ -74,16 +75,13 @@ export interface EnvTextPart {
   value: boolean;
 }
 
-/** `# NAME=value`: what reads as a comment and what was its value. */
-const COMMENTED_VARIABLE = /^(\s*#[\s#]*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*)(\S.*)$/;
-
 const QUOTE_CHARACTERS = ['"', "'", "`"];
 
 /**
  * The .env text cut into what stays readable and what is a value (spec 32.34), so hiding values
  * while the text is edited hides only them: names, `=`, comments and blank lines stay readable. A
  * commented-out variable (`# TOKEN=abc`) has a value too, often the last real one, so that is
- * hidden as any other (60.9).
+ * hidden as any other (60.9), with the comment lines a quoted one goes on over.
  * A value runs from after `=` (and any spaces) to the end of its line. One that opens a quote it
  * doesn't close runs on through the line holding the closing quote, as the readers take it. A
  * line with no `=` (a name being typed) stays readable. Joining the parts gives the text back.
@@ -98,19 +96,27 @@ export function envTextParts(text: string): EnvTextPart[] {
   };
   const lines = text.split("\n");
   let openQuote: string | null = null;
+  let covered = 0;
   lines.forEach((line, index) => {
     const end = index < lines.length - 1 ? "\n" : "";
+    if (covered > 0) {
+      covered -= 1;
+      push(line, true);
+      push(end, false);
+      return;
+    }
     if (openQuote !== null) {
       push(line, true);
       if (line.includes(openQuote)) openQuote = null;
       push(end, false);
       return;
     }
-    const commented = line.match(COMMENTED_VARIABLE);
+    const commented = commentedVariable(lines, index);
     if (commented) {
-      push(commented[1] ?? "", false);
-      push(commented[2] ?? "", true);
+      push(commented.before, false);
+      push(commented.value, true);
       push(end, false);
+      covered = commented.more;
       return;
     }
     const trimmed = line.trim();

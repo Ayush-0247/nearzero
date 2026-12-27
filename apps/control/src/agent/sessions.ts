@@ -188,16 +188,20 @@ export async function listSessions(services: ControlServices, actor: WorkspaceAc
 
 /**
  * Other people's chats this person may read, newest message first: the shared ones, or every one
- * with a message in it for an owner (60.7). `after` is the last chat already shown: the next ones
- * follow it.
+ * with a message in it for an owner (60.7). `after` is the time and id of the last chat already
+ * shown: the next ones follow it, also when that chat is gone by now.
  */
 export async function othersSessions(
   services: ControlServices,
   actor: WorkspaceActor,
-  after?: string,
+  after?: { at: string; id: string },
 ): Promise<{ shared: SessionView[]; more: boolean }> {
-  if (after !== undefined && !isId(after)) return { shared: [], more: false };
-  const newest = sql`coalesce(s.last_message_at, s.created_at)`;
+  const at = after === undefined ? null : new Date(after.at);
+  if (after !== undefined && (!isId(after.id) || at === null || Number.isNaN(at.getTime()))) {
+    return { shared: [], more: false };
+  }
+  // To the millisecond, as the answers say it.
+  const newest = sql`date_trunc('milliseconds', coalesce(s.last_message_at, s.created_at))`;
   let query = sessionQuery(services)
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.author_id", "!=", actor.personId);
@@ -208,8 +212,7 @@ export async function othersSessions(
     : query.where("s.shared", "=", true);
   if (after !== undefined) {
     query = query.where(
-      sql<boolean>`(${newest}, s.id) < (select coalesce(l.last_message_at, l.created_at), l.id
-        from agent_session l where l.id = ${after} and l.workspace_id = ${actor.workspace.id})`,
+      sql<boolean>`(${newest}, s.id) < (${at?.toISOString()}::timestamptz, ${after.id}::uuid)`,
     );
   }
   const rows = (await query

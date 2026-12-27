@@ -135,6 +135,11 @@ function askBeforeLeaving(preparation: TransitionBeforePreparationEvent): boolea
       void navigate(href);
     };
   }
+  // A picker that was changed to go there goes back to where the person still is.
+  dialog.onclose = () => {
+    for (const form of document.querySelectorAll<HTMLFormElement>("form[data-filter-form]"))
+      form.reset();
+  };
   closeOpenSheets();
   openDialog(dialog);
   return true;

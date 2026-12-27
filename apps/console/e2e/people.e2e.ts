@@ -383,6 +383,7 @@ describe("people and access, end to end", () => {
       expect(said).toContain(password);
       await dialog.getByRole("button", { name: "Done" }).click();
       await row.waitFor();
+      expect(await dialog.locator("[data-add-result-fields]").textContent()).toBe("");
       return { password, said };
     };
     const signIn = (password: string) =>
@@ -425,8 +426,27 @@ describe("people and access, end to end", () => {
     const reset = page.locator("#nz-member-password");
     await reset.getByRole("button", { name: "Generate" }).click();
     const fresh = await reset.locator("#nz-member-password-field").inputValue();
+    // Until the answer is there the dialog stays: its password can't be read anywhere else.
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/v1/workspace/members/*/password", async (route) => {
+      await held;
+      await route.continue();
+    });
     await reset.locator("button[type=submit]").click();
+    await reset.locator("form[data-busy]").waitFor();
+    await reset.getByRole("button", { name: "Cancel" }).click();
+    await page.mouse.click(5, 5);
+    expect(await reset.isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await reset.isVisible()).toBe(true);
+    // A browser closes it all the same on a second Escape: it opens again with what came of it.
+    await reset.evaluate((dialog) => (dialog as HTMLDialogElement).close());
+    answer();
     await reset.locator("[data-reset-password-result]").waitFor({ state: "visible" });
+    await page.unroute("**/api/v1/workspace/members/*/password");
     expect(await reset.textContent()).toContain("Nora Vale has a new password");
     expect(await reset.locator("[data-secret]").textContent()).toBe(fresh);
     await reset.getByRole("button", { name: "Done" }).click();
@@ -472,7 +492,42 @@ describe("people and access, end to end", () => {
     expect(saved.direct.capabilities).toEqual(["environments.create"]);
     access = await openAccess();
     expect(await can.locator("[data-access-value]").textContent()).toBe("2 allowed");
-    await page.keyboard.press("Escape");
+
+    // A project given whole beside a policy that names a part of it: both show, and it can go.
+    const projects = access.locator('[data-access-part="projects"]');
+    await projects.locator("summary").first().click();
+    const item = projects.locator("li", { hasText: "storefront" }).first();
+    const box = item.getByRole("checkbox").first();
+    const whole = item.locator("[data-tree-whole]").first();
+    const state = async () => [
+      await box.isChecked(),
+      await box.isDisabled(),
+      await whole.isVisible(),
+    ];
+    expect(await state()).toEqual([true, true, false]);
+    await access.getByRole("checkbox", { name: "Developers", exact: true }).uncheck();
+    await box.check();
+    await access.getByRole("checkbox", { name: "Developers", exact: true }).check();
+    expect(await state()).toEqual([true, false, true]);
+    await access.getByRole("button", { name: "Save access" }).click();
+    await access.waitFor({ state: "hidden" });
+    const direct = async () =>
+      (
+        (await (
+          await page.request.get(`${stack.consoleUrl}/api/v1/workspace/members/${id}/access`)
+        ).json()) as { direct: { scope: { projectIds: string[]; environmentIds: string[] } } }
+      ).direct.scope;
+    expect((await direct()).projectIds).toHaveLength(1);
+    expect((await direct()).environmentIds).toEqual([]);
+    access = await openAccess();
+    await projects.locator("summary").first().click();
+    expect(await state()).toEqual([true, false, true]);
+    await box.click();
+    // What the policy gives stays, and says whose it is.
+    expect(await state()).toEqual([true, true, false]);
+    await access.getByRole("button", { name: "Save access" }).click();
+    await access.waitFor({ state: "hidden" });
+    expect((await direct()).projectIds).toEqual([]);
   }, 60_000);
 
   test("the owner's settings: email, API keys, Agent policies and a workspace rename", async () => {

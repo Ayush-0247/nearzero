@@ -78,7 +78,7 @@ interface TurnView {
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /agent/sessions` | | `{ sessions: SessionView[] (yours, up to 50, by position, top first), shared: SessionView[] (others' shared sessions, up to 50, newest message first; for an owner every one of others' with a message in it), moreShared: boolean, everyChat: boolean (the viewer is an owner), limit: 50 }` |
-| `GET /agent/sessions/others?after=<session id>` | | `{ shared: SessionView[], more }`: the ones after that session, 50 at a time (spec 60.7) |
+| `GET /agent/sessions/others?at=<time>&after=<session id>` | | `{ shared: SessionView[], more }`: the ones after that session, 50 at a time (spec 60.7). `at` is its `lastMessageAt`, or its `createdAt` without one; the session itself may be gone by then |
 | `POST /agent/sessions` | `{}` | 201 `{ session }`: an empty chat |
 | `GET /agent/sessions/:id?before=<turnId>` | | `{ session, turns: TurnView[] (the newest 30, oldest first), more: boolean }`; `before` pages back |
 | `PATCH /agent/sessions/:id` | `{ title }` | `{ session }`. 1 to 80 characters on one line: "Enter a name for the session." / "Session names can be up to 80 characters." A title set here is never replaced by a generated one. |

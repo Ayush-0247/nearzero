@@ -116,7 +116,7 @@ describe("old addresses (G1-03, G1-04)", () => {
     );
     const pages: [string, string][] = [
       [`/${workspace}/dashboard/about-nearzero`, `/${workspace}/dashboard/settings`],
-      [`/${workspace}/dashboard/monitoring`, `/${workspace}/dashboard/settings`],
+      [`/${workspace}/dashboard/monitoring`, `/${workspace}/dashboard/settings?view=monitoring`],
       [
         `/${workspace}/dashboard/traefik?server=host`,
         `/${workspace}/dashboard/servers/traefik?server=host`,

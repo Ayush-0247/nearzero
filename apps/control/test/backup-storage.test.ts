@@ -19,6 +19,7 @@ import { destinationWords, wordsRedactor } from "../src/access/redact.ts";
 import { setResolver } from "../src/backups/addresses.ts";
 import { registerDestinationObjects } from "../src/backups/destinations.ts";
 import { oldRunnerMessage } from "../src/backups/places.ts";
+import { pruneRuns } from "../src/backups/runs.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
@@ -654,6 +655,32 @@ describe("back up now, without a schedule (spec 59.5)", () => {
     await runJobs();
     expect((await run(restored.body.run.id)).status).toBe("succeeded");
     expect(await audits()).toContain("backup.run-requested");
+  });
+
+  test("its record stays as long as its file: it says which database that holds", async () => {
+    const destination = await add(S3);
+    const db = await database();
+    const named = await now(db.id, { destinationId: destination.id, database: "reports" });
+    await runJobs();
+    const id = named.body.run.id as string;
+    const busy = await schedule(db.id, { destinationId: destination.id, folder: "hourly" });
+    await sql`
+      insert into backup_run (workspace_id, schedule_id, service_id, operation, kind, service_kind,
+        service_name, app_name, project_name, environment_name, destination_id, destination_name,
+        trigger, status, created_at, finished_at)
+      select workspace_id, ${busy.body.schedule.id}, service_id, operation, kind, service_kind,
+        service_name, app_name, project_name, environment_name, destination_id, destination_name,
+        trigger, 'succeeded', now() + n * interval '1 minute', now()
+      from backup_run, generate_series(1, 130) as n where id = ${id}`.execute(h.test.db);
+    expect(await pruneRuns(h.test.db)).toBeGreaterThan(0);
+    const panel = await owner.get(`/services/${db.id}/backups`);
+    expect(panel.body.oneTimeBackups.map((item: { id: string }) => item.id)).toEqual([id]);
+    const listed = await owner.get(
+      `/services/${db.id}/backup-files?destinationId=${destination.id}&folder=manual`,
+    );
+    expect(listed.body.files.map((file: { database: string }) => file.database)).toEqual([
+      "reports",
+    ]);
   });
 
   test("a click sent twice starts one, and a second waits for the first", async () => {

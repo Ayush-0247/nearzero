@@ -49,7 +49,7 @@ const data = JSON.stringify({ page, now }).replace(/</g, "\\u003c");
   <StatusMissing path={`/status/${name}`} />
 ) : (
 <StatusDocument preview={preview !== null} title={`${page.title} status`} description={`Whether ${page.title}'s services are up, and their downtime over the last 90 days.`}>
-  <main class="nz-statuspage" data-status-root data-status-json={json} data-status-preview={preview !== null}>
+  <main class="nz-statuspage" data-status-root data-status-json={json} data-status-preview={preview ? "" : undefined}>
     {preview && (
       <p class="nz-statuspage-note" data-status-note>
         <span>{STATUS_PAGE_TEXT.previewNote}</span>

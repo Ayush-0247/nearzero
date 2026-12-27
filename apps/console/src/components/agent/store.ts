@@ -21,6 +21,7 @@ import {
   uploadWithProgress,
 } from "../../lib/agent/http.ts";
 import { moveBy, orderRequest, withSwappedPositions } from "../../lib/agent/ordering.ts";
+import { chatTime, refreshedChats } from "../../lib/agent/others.ts";
 import { reconnectDelay, SseParser } from "../../lib/agent/sse.ts";
 import { applyEvent, emptyTurn, isWorking, turnFromView } from "../../lib/agent/turn-model.ts";
 import type {
@@ -483,16 +484,11 @@ export class AgentStore {
               state: live.state === "waiting" ? ("waiting" as const) : ("working" as const),
             }
           : session;
-      // What "Show more" added stays below the newest ones just read.
-      const read = new Set(list.shared.map((session) => session.id));
-      const older =
-        list.moreShared && this.state.shared.length > list.shared.length
-          ? this.state.shared.slice(list.shared.length).filter((session) => !read.has(session.id))
-          : [];
+      const others = refreshedChats(this.state, list);
       this.#set({
         sessions: list.sessions.map(fix),
-        shared: [...list.shared, ...older].map(fix),
-        moreShared: older.length > 0 ? this.state.moreShared : list.moreShared,
+        shared: others.shared.map(fix),
+        moreShared: others.moreShared,
         everyChat: list.everyChat,
       });
     } catch (error) {
@@ -508,7 +504,7 @@ export class AgentStore {
     try {
       const next = await agentApi<{ shared: SessionView[]; more: boolean }>(
         "GET",
-        `/agent/sessions/others?after=${encodeURIComponent(last.id)}`,
+        `/agent/sessions/others?${new URLSearchParams({ at: chatTime(last), after: last.id })}`,
       );
       const shown = new Set(this.state.shared.map((session) => session.id));
       this.#set({
@@ -665,7 +661,7 @@ export class AgentStore {
         "/agent/sessions/order",
         orderRequest(seen, shown),
       );
-      this.#set({ sessions: list.sessions, shared: list.shared });
+      this.#set({ sessions: list.sessions, ...refreshedChats(this.state, list) });
     } catch (error) {
       this.#set({ sessions: seen });
       this.showListError(

@@ -22,6 +22,7 @@ import { disableTwoFactor } from "../identity/two-factor.ts";
 import type { ControlServices } from "../services.ts";
 import { membershipRole } from "../workspaces/workspaces.ts";
 import {
+  aboveEverywhere,
   bringBack,
   mayChangeAccount,
   outranks,
@@ -101,9 +102,12 @@ export async function listMembers(
     canSetMemberEmail(services, actor),
   ]);
   const everyone = rows.map((row) => row.id);
-  const [images, onServer] = await Promise.all([
+  const [images, onServer, resettable] = await Promise.all([
     avatarImageIds(db, everyone),
     serverRoles(db, [...everyone, actor.personId]),
+    actor.access.can("members.reset-password")
+      ? aboveEverywhere(db, actor, everyone)
+      : new Set<string>(),
   ]);
   const directIds = new Set(direct.map((row) => row.person_id));
   // What each one's removal would stop, for the removal dialog (32.28f).
@@ -136,7 +140,7 @@ export async function listMembers(
       twoFactor: seesTwoFactor ? row.two_factor : null,
       can: {
         name: reach && actor.access.can("members.set-name"),
-        password: reach && actor.access.can("members.reset-password"),
+        password: reach && resettable.has(row.id),
         email: reach && mayEmail,
         twoFactor: reach && row.two_factor && actor.access.can("members.reset-two-factor"),
       },

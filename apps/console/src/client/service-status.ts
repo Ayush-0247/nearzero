@@ -97,6 +97,9 @@ const drawnAs = (service: StatusNow) =>
 
 /** Whether the page shows a service as it was before a deploy or a Stop made somewhere else. */
 function outdated(services: readonly StatusNow[]): boolean {
+  // One that answers again is drawn again the next time it doesn't.
+  for (const service of services)
+    if (service.live !== "silent") drawnFor.delete(drawnAs({ ...service, live: "silent" }));
   const old = services.filter((service) => {
     const id = CSS.escape(service.id);
     const drawn = document.querySelector<HTMLElement>(

@@ -10,6 +10,7 @@ import { HOST_TARGET } from "../runners/hub.ts";
 import { ServerOps } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
 import { appSockets, isLoopback } from "./listen-check.ts";
+import { DeployLog } from "./log.ts";
 import { routePrefix } from "./route-keys.ts";
 
 /**
@@ -52,8 +53,20 @@ export const NOBODY_YET: Omit<Unanswered, "since"> = {
 
 export const ANSWERS_JOB = "deploys.answers";
 
-/** For this long an app may still be starting before it is said not to answer. */
-export const SILENT_AFTER_MS = 60_000;
+/** For this long an app may still be starting after its deploy before it is said not to answer. */
+const SILENT_AFTER_MS = 60_000;
+
+/**
+ * An app that answered before is said not to answer only once a second look, a minute after the
+ * first, found the same: the first may have met it while it was starting again.
+ */
+const SILENT_AGAIN_AFTER_MS = 90_000;
+
+/** Whether an app without an answer has been so for long enough to say it. */
+export function saidSilent(unanswered: Unanswered, now = Date.now()): boolean {
+  const after = unanswered.fromDeploy ? SILENT_AFTER_MS : SILENT_AGAIN_AFTER_MS;
+  return now - Date.parse(unanswered.since) >= after;
+}
 
 /** How long after the last look the next one comes; after these, the minute's tick looks. */
 export const answerLooks = { delaysMs: [5_000, 10_000, 15_000, 30_000, 60_000] };
@@ -66,6 +79,9 @@ const TURNS = 8;
 
 /** A server that takes longer than this to answer for its apps is asked again next minute. */
 const SERVER_MS = 20_000;
+
+/** One app that takes longer than this doesn't hold up the others of its server. */
+export const answerWait = { appMs: 5_000 };
 
 const portsOf = (sockets: readonly ListeningSocket[]) =>
   [...new Set(sockets.map((item) => item.port))].sort((a, b) => a - b);
@@ -207,21 +223,28 @@ async function lookAt(
         item.labels[NEARZERO_LABELS.deployment] === app.id,
     );
   if (!container) return null;
-  const [routes, hostnames] = await Promise.all([
-    db
-      .selectFrom("router_route")
-      .select(["key", "spec"])
-      .where("target", "=", target)
-      .where("key", "like", `${routePrefix(app.service_id)}%`)
-      .execute(),
-    db
-      .selectFrom("hostname")
-      .select("route_key")
-      .where("service_id", "=", app.service_id)
-      .where("target", "=", target)
-      .where("port", "is not", null)
-      .execute(),
-  ]);
+  const readRoutes = async () =>
+    (
+      await db
+        .selectFrom("router_route")
+        .select(["key", "spec"])
+        .where("target", "=", target)
+        .where("key", "like", `${routePrefix(app.service_id)}%`)
+        .execute()
+    ).map((row) => ({ key: row.key, spec: row.spec as unknown as RouteSpec }));
+  /** The addresses whose port somebody chose. */
+  const fixedKeys = async () =>
+    new Set(
+      (
+        await db
+          .selectFrom("hostname")
+          .select("route_key")
+          .where("service_id", "=", app.service_id)
+          .where("target", "=", target)
+          .where("port", "is not", null)
+          .execute()
+      ).map((row) => row.route_key),
+    );
   const settle = async (unanswered: Unanswered | null) => {
     await db
       .updateTable("deployment")
@@ -230,7 +253,7 @@ async function lookAt(
       .execute();
     return unanswered === null;
   };
-  const specs = routes.map((row) => ({ key: row.key, spec: row.spec as unknown as RouteSpec }));
+  const specs = await readRoutes();
   if (specs.length === 0) return null;
 
   const ops = new ServerOps(services as ControlServices, target, signal);
@@ -249,7 +272,7 @@ async function lookAt(
   // before the web server's): traffic goes there, unless somebody chose the port.
   const [only] = gap.listening;
   const steady = gap.listening.length === 1 && before.listening.join() === String(only);
-  const fixed = new Set(hostnames.map((row) => row.route_key));
+  const fixed = await fixedKeys();
   const movable = specs.filter(
     ({ key, spec }) => gap.ports.includes(spec.upstream.port) && !fixed.has(key),
   );
@@ -262,13 +285,9 @@ async function lookAt(
     .where("status", "in", ["queued", "building"])
     .executeTakeFirst();
   if (open) return settle(next);
-  for (const { spec } of movable) {
-    await upsertRoute(services as ControlServices, target, {
-      ...spec,
-      upstream: { ...spec.upstream, port: only },
-    });
-  }
-  await db
+  // Reading the sockets took a while: a port somebody chose meanwhile stays, and so does every
+  // address as it is now, or its absence.
+  const chosen = await db
     .updateTable("service")
     .set({
       settings: sql`coalesce(settings, '{}'::jsonb) || jsonb_build_object('servicePort', ${only}::int, 'servicePortSource', 'listening'::text)`,
@@ -276,16 +295,31 @@ async function lookAt(
     })
     .where("id", "=", app.service_id)
     .where(sql<boolean>`settings -> 'servicePortAuto' = 'true'::jsonb`)
-    .execute();
+    .executeTakeFirst();
+  if (chosen.numUpdatedRows === 0n) return settle(next);
+  const left: number[] = [];
+  const [current, chosenPorts] = await Promise.all([readRoutes(), fixedKeys()]);
+  for (const { key, spec } of current) {
+    if (!gap.ports.includes(spec.upstream.port)) continue;
+    if (chosenPorts.has(key)) left.push(spec.upstream.port);
+    else {
+      await upsertRoute(services as ControlServices, target, {
+        ...spec,
+        upstream: { ...spec.upstream, port: only },
+      });
+    }
+  }
   (services.log ?? silentLogger).info("an app's traffic was sent to the port it listens on", {
     serviceId: app.service_id,
     port: only,
   });
-  const left = gapOf(
-    answer.sockets,
-    specs.filter((item) => !movable.includes(item)).map(({ spec }) => spec.upstream.port),
+  const log = await DeployLog.open(db, app.id);
+  log.line(
+    `The app listens on port ${only}, not ${gap.ports.join(" or ")}, so its visitors are sent to port ${only} now.`,
   );
-  return settle(left && { ...before, ...left });
+  await log.flush();
+  const rest = gapOf(answer.sockets, left);
+  return settle(rest && { ...before, ...rest });
 }
 
 /**
@@ -309,9 +343,14 @@ export async function watchAnswers(services: Services, now = Date.now()): Promis
   await Promise.all(
     [...servers.values()].map(async (apps) => {
       const signal = AbortSignal.timeout(SERVER_MS);
-      for (const app of apps) {
+      // In another order each time, so when time runs out it isn't always the same ones left.
+      for (const app of shuffled(apps)) {
         try {
-          await lookAt(services, app, signal);
+          await lookAt(
+            services,
+            app,
+            AbortSignal.any([signal, AbortSignal.timeout(answerWait.appMs)]),
+          );
         } catch (error) {
           if (signal.aborted) return;
           (services.log ?? silentLogger).warn(
@@ -322,6 +361,13 @@ export async function watchAnswers(services: Services, now = Date.now()): Promis
       }
     }),
   );
+}
+
+function shuffled<T>(items: readonly T[]): T[] {
+  return items
+    .map((item) => ({ item, at: Math.random() }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ item }) => item);
 }
 
 export function answersJob(services: ControlServices) {

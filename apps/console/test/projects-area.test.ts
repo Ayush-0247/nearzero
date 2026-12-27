@@ -318,6 +318,9 @@ describe("the variables editor (spec 05 5.5)", () => {
     // A commented-out variable's value is hidden too (60.9); words after a # stay readable.
     const commented = "# TOKEN=abc def\n#export KEY = 'x'\n## OLD_KEY=1\n# EMPTY=\n# see: a = b";
     expect(hidden(commented)).toEqual(["abc def", "'x'", "1"]);
+    // One that goes on over the next comment lines is hidden to its end, and no further.
+    const pem = '# KEY="-----BEGIN KEY-----\n# MIIEvQ\n# -----END KEY-----"\n# the next one\nA=1';
+    expect(hidden(pem)).toEqual(['"-----BEGIN KEY-----', "# MIIEvQ", '# -----END KEY-----"', "1"]);
     expect(
       envTextParts(commented)
         .map((part) => part.text)
@@ -445,6 +448,8 @@ describe("services on the Overview (spec 05 5.2)", () => {
     expect(says("running", "down")).toBe("Down");
     expect(says("running", "offline")).toBe("Server offline");
     expect(says("stopped")).toBe("Not running");
+    // No version of it ever ran, or none runs any more.
+    expect(says("failed")).toBe("Error");
     // A failing health check still gets its visitors, and so does the old version meanwhile.
     expect(says("running", "unhealthy")).toBe("Live");
     expect(says("deploying")).toBe("Live");

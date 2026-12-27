@@ -202,7 +202,14 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/agent/sessions/others", async (c) => {
     const actor = await workspaceActorFor(c, services);
     await actor.access.require("agent.use");
-    return c.json(await othersSessions(services, actor, c.req.query("after")));
+    const [at, id] = [c.req.query("at"), c.req.query("after")];
+    return c.json(
+      await othersSessions(
+        services,
+        actor,
+        at !== undefined && id !== undefined ? { at, id } : undefined,
+      ),
+    );
   });
 
   app.post("/agent/sessions", async (c) => {

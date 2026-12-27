@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { ONE_LINE_VALUES } from "@nearzero/shared/browser";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import {
@@ -216,6 +217,32 @@ describe("variables typed on the New application page all reach the app (spec 60
     expect(await created()).toEqual([...READ, { name: "SAID", value: "forgotten" }]);
   }, 60_000);
 
+  test("a value over several lines is refused, not joined into one", async () => {
+    await configure("several-lines");
+    await page.getByRole("button", { name: "Add variable" }).click();
+    const key = ["-----BEGIN KEY-----", "MIIEvQ", "-----END KEY-----"].join("\n");
+    const value = rows().last().locator("[data-env-value]");
+    const paste = async (text: string) => {
+      await page.evaluate((copied) => navigator.clipboard.writeText(copied), text);
+      await value.focus();
+      await page.keyboard.press("ControlOrMeta+v");
+    };
+    await paste(key);
+    await page.locator("[data-app-env-notes]").getByText(ONE_LINE_VALUES).waitFor();
+    expect(await value.inputValue()).toBe("");
+    await paste("one line\n");
+    expect(await value.inputValue()).toBe("one line");
+    // A whole file pasted over it: the keyboard goes on in the rows it filled.
+    await paste(ENV);
+    await page.locator("text=Added 3 variables from the paste.").waitFor();
+    expect(
+      await rows()
+        .last()
+        .locator("[data-env-value]")
+        .evaluate((field) => field === document.activeElement),
+    ).toBe(true);
+  }, 60_000);
+
   test("the rows fit a phone: the value is as wide as its name", async () => {
     const phone = await context.newPage();
     await phone.setViewportSize({ width: 390, height: 860 });
@@ -262,7 +289,9 @@ describe("an app that isn't answering says so (spec 60.10, 60.11)", () => {
     await second.close();
 
     server.runner.releaseBuilds();
-    await panel.locator("text=Deployment complete. It's live at:").waitFor({ timeout: 40_000 });
+    await panel
+      .locator("[data-build-message]", { hasText: "Deployment complete. It's live at:" })
+      .waitFor({ timeout: 40_000 });
   }, 120_000);
 
   test("Not answering, with why, on its page and its cards; Running again by itself", async () => {
@@ -278,8 +307,11 @@ describe("an app that isn't answering says so (spec 60.10, 60.11)", () => {
     server.runner.listeningAnswer = () => ({ readable: true, via: "namespace", sockets: [] });
     const gap = { ports: [3000], listening: [], inside: [], fromDeploy: false };
     const since = new Date(Date.now() - 5 * 60_000).toISOString();
-    await sql`update deployment set finished_at = ${since}, unanswered = ${JSON.stringify({ ...gap, since })}::text::jsonb
+    const silence = () => sql`update deployment set finished_at = ${since},
+      unanswered = ${JSON.stringify({ ...gap, since })}::text::jsonb
       where service_id = ${service} and status = 'active'`;
+    await silence();
+    await server.runner.sendState();
     const notice = page.locator("[data-not-answering]");
     await notice.waitFor({ state: "visible" });
     expect(await notice.textContent()).toContain(
@@ -302,7 +334,20 @@ describe("an app that isn't answering says so (spec 60.10, 60.11)", () => {
       state: "hidden",
     });
     await cards.close();
-  }, 120_000);
+
+    // The page, drawn again meanwhile, says why the second time too.
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = location.pathname;
+      document.body.append(link);
+      link.click();
+    });
+    await page.locator('[data-answers-was="true"]').waitFor({ state: "attached" });
+    await silence();
+    await notice.waitFor({ state: "visible", timeout: 40_000 });
+    await sql`update deployment set unanswered = null where service_id = ${service}`;
+    await notice.waitFor({ state: "hidden", timeout: 40_000 });
+  }, 180_000);
 });
 
 describe("Traefik per server, and About in parts (spec 60.8)", () => {
@@ -315,6 +360,58 @@ describe("Traefik per server, and About in parts (spec 60.8)", () => {
     await page.getByText("compress.yml").first().click();
     await page.locator("text=# Norwood").first().waitFor();
   }, 60_000);
+
+  test("changes to a file that aren't saved are asked about before another one opens", async () => {
+    const other = await addFakeServer(stack.controlUrl, api, { name: "Summerfield" });
+    try {
+      other.runner.extraHandlers.set("router.files", async () => ({
+        files: [{ name: "compress.yml", contents: "# Summerfield\nhttp: {}\n" }],
+      }));
+      server.runner.extraHandlers.set("router.files", async () => ({
+        files: ["compress.yml", "headers.yml"].map((name) => ({
+          name,
+          contents: `# Norwood ${name}\nhttp: {}\n`,
+        })),
+      }));
+      await open(page, "/acme/dashboard/servers");
+      await page.getByRole("button", { name: "Actions for Norwood" }).click();
+      await page.getByRole("menuitem", { name: "Traefik", exact: true }).click();
+      await page.getByRole("link", { name: "compress.yml" }).click();
+      const text = page.locator("[data-router-file-text]");
+      await page.locator("text=# Norwood compress.yml").waitFor();
+      const ask = page.locator("#nz-leave-unsaved");
+      const mine = "# mine\nhttp: {}\n";
+      await page.getByRole("switch", { name: "Edit" }).click();
+      await text.fill(mine);
+      await page.getByRole("link", { name: "headers.yml" }).click();
+      await ask.waitFor({ state: "visible" });
+      expect(await ask.textContent()).toContain("Your changes to compress.yml aren't saved.");
+      await ask.getByRole("button", { name: "Stay" }).click();
+      expect(await text.inputValue()).toBe(mine);
+      // The picker goes back to the server whose file this still is.
+      const picker = page.getByRole("combobox", { name: "Server" });
+      await picker.selectOption({ label: "Summerfield" });
+      await ask.waitFor({ state: "visible" });
+      await ask.getByRole("button", { name: "Stay" }).click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector<HTMLSelectElement>('select[name="server"]')?.selectedOptions[0]
+            ?.textContent === "Norwood",
+      );
+      expect(await text.inputValue()).toBe(mine);
+      // Written back as it was, there is nothing to lose.
+      await text.fill("# Norwood compress.yml\nhttp: {}\n");
+      await page.getByRole("link", { name: "headers.yml" }).click();
+      await page.locator("text=# Norwood headers.yml").waitFor();
+      await page.getByRole("switch", { name: "Edit" }).click();
+      await text.fill(mine);
+      await picker.selectOption({ label: "Summerfield" });
+      await ask.getByRole("button", { name: "Leave without saving" }).click();
+      await page.getByRole("heading", { name: "Traefik on Summerfield" }).waitFor();
+    } finally {
+      await other.close();
+    }
+  }, 90_000);
 
   test("About Nearzero shows one part at a time, the host's Traefik among them", async () => {
     await open(page, "/acme/dashboard/settings");

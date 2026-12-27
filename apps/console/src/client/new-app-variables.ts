@@ -2,8 +2,10 @@ import {
   COMMENTS_LEFT_OUT,
   checkRows,
   type EnvRowInput,
+  hasSeveralLines,
   looksLikeEnvFile,
   mergePaste,
+  ONE_LINE_VALUES,
   publicSecretWarnings,
 } from "@nearzero/shared/browser";
 import { iconSvg } from "../lib/icons.ts";
@@ -190,13 +192,21 @@ export function initNewAppVariables(): void {
     if (!page || !target?.matches("[data-env-name], [data-env-value], [data-app-env-paste-text]"))
       return;
     const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (!looksLikeEnvFile(text)) return;
+    if (!looksLikeEnvFile(text)) {
+      if (!target.matches("[data-env-value]") || !hasSeveralLines(text)) return;
+      event.preventDefault();
+      notes(page, [{ text: ONE_LINE_VALUES, tone: "warn" }]);
+      return;
+    }
     // With something in the paste box already, the paste belongs to it: it is read as a whole.
     if (target instanceof HTMLTextAreaElement && target.value.trim() !== "") return;
     event.preventDefault();
     fill(page, text);
     if (target instanceof HTMLTextAreaElement && target.value === "") {
       page.querySelector<HTMLElement>("[data-app-env-paste-toggle]")?.focus();
+    } else if (!target.isConnected) {
+      // The rows were drawn again: the keyboard goes on from the last one.
+      rowsOf(page).at(-1)?.querySelector<HTMLElement>("[data-env-value]")?.focus();
     }
   });
 

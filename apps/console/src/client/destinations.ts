@@ -315,14 +315,19 @@ function bodyOf(form: HTMLFormElement): Record<string, unknown> {
   return destinationBody(providerOf(form), values, shownOf(form));
 }
 
+/** An address pasted with its bucket on the end, as Cloudflare shows it, fills both fields. */
+function tidyAddress(form: HTMLFormElement): void {
+  const provider = providerOf(form);
+  if (!isS3Provider(provider) || !shownOf(form).endpoint) return;
+  const tidy = tidyEndpoint(provider, typedIn(form, "endpoint"), typedIn(form, "bucket"));
+  setValue(form, "endpoint", tidy.endpoint);
+  setValue(form, "bucket", tidy.bucket);
+}
+
 /** Checks what is typed before anything is sent, and says whether it can be. */
 function ready(form: HTMLFormElement): boolean {
   const provider = providerOf(form);
-  if (isS3Provider(provider) && shownOf(form).endpoint) {
-    const tidy = tidyEndpoint(provider, typedIn(form, "endpoint"), typedIn(form, "bucket"));
-    setValue(form, "endpoint", tidy.endpoint);
-    setValue(form, "bucket", tidy.bucket);
-  }
+  tidyAddress(form);
   if (!validateForm(form)) return false;
   const shown = shownOf(form);
   const missing = shown.endpoint ? null : regionMissing(provider, typedIn(form, "region"));
@@ -532,6 +537,8 @@ export function initDestinations(): void {
     if (!form) return;
     if (target.matches("[data-destination-provider]")) providerChanged(form);
     if (target.matches("[data-destination-sign-in]")) drawFields(form);
+    // Before Save looks at the fields: an empty bucket would be refused there.
+    if (target.matches('[name="endpoint"]')) tidyAddress(form);
   });
 
   document.addEventListener("input", (event) => {
@@ -557,6 +564,7 @@ export function initDestinations(): void {
         return;
       open = { ...NOTHING };
       asked = null;
+      event.target.querySelector<HTMLFormElement>("[data-destination-form]")?.reset();
     },
     true,
   );

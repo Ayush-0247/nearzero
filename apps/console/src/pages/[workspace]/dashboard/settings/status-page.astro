@@ -144,7 +144,7 @@ const now = new Date();
                   <Button variant="outline" href={`/status/${view.page.slug}`} target="_blank" data-sp-preview>
                     {STATUS_PAGE_TEXT.preview}
                   </Button>
-                  <form data-api="PUT /status-page" novalidate data-sp-publish>
+                  <form data-api="PUT /status-page" data-api-keep-typed novalidate data-sp-publish>
                     <input type="hidden" name="published" value="true" data-json="bool" />
                     <Button variant="primary" type="submit">{STATUS_PAGE_TEXT.publish}</Button>
                     <FormError />

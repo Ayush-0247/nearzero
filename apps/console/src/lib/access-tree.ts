@@ -157,7 +157,7 @@ export function emptyScope(): AccessScope {
  * marks: item keys ("capability:projects.create", "project:prj_1", "server:srv_1", "git:acc_1",
  * "backup_destination:bkd_1", "all:projects", "all:servers", "all:git", "all:dns_zone"…) → the
  * names of the policies that grant them. With the tree's `shape`, a project or environment given
- * whole (nothing under it named) also marks everything under it.
+ * whole (nothing under it named) also marks everything under it, each with a "whole:<key>" too.
  */
 export function grantSources(
   policies: readonly {
@@ -184,7 +184,11 @@ export function grantSources(
     for (const key of named) {
       add(key, policy.name);
       if (!shape || (shape.children.get(key) ?? []).some((child) => named.has(child))) continue;
-      for (const under of descendants(shape, key)) add(under, policy.name);
+      add(`whole:${key}`, policy.name);
+      for (const under of descendants(shape, key)) {
+        add(under, policy.name);
+        add(`whole:${under}`, policy.name);
+      }
     }
     if (scope.allServers) add("all:servers", policy.name);
     for (const id of scope.serverIds) add(`server:${id}`, policy.name);

@@ -1,4 +1,9 @@
-import { type EnvProblem, envTextNotes } from "@nearzero/shared/browser";
+import {
+  type EnvProblem,
+  envTextNotes,
+  hasSeveralLines,
+  ONE_LINE_VALUES,
+} from "@nearzero/shared/browser";
 import type { RevealedVariables } from "../lib/data/types.ts";
 import { iconSvg } from "../lib/icons.ts";
 import {
@@ -600,7 +605,13 @@ export function initVariables(): void {
       return;
     }
     const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (!shouldMergePaste(text)) return;
+    if (!shouldMergePaste(text)) {
+      if (!target.matches("[data-row-value]") || !hasSeveralLines(text)) return;
+      event.preventDefault();
+      editor.notes = [ONE_LINE_VALUES];
+      renderStatus(editor);
+      return;
+    }
     event.preventDefault();
     const kept = editor.rows.filter((row) => row.name.trim() !== "" || row.value !== "");
     const merged = pasteRows(kept, text);

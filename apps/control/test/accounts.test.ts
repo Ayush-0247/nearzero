@@ -347,6 +347,16 @@ describe("a new password for someone (spec 60.3)", () => {
     const refused = await reset(ada, "mia@example.com");
     expect(refused.status).toBe(403);
     expect(refused.body.error.message).toContain("a workspace you don't manage");
+    // So the list doesn't offer it, and still offers what isn't refused.
+    const canOf = async (viewer: Browser) =>
+      (
+        (await viewer.get("/workspace/members")).body.members as {
+          person: { email: string };
+          can: Record<string, boolean>;
+        }[]
+      ).find((item) => item.person.email === "mia@example.com")?.can;
+    expect(await canOf(ada)).toMatchObject({ name: true, password: false });
+    expect(await canOf(owner)).toMatchObject({ name: true, password: true });
     // Whoever stands above them in both may.
     expect((await reset(owner, "mia@example.com")).status).toBe(200);
   });

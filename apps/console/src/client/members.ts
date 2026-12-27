@@ -224,7 +224,10 @@ function showAddResult(
   const text = result.querySelector<HTMLElement>("[data-add-result-text]");
   if (text) text.textContent = input.text;
   result.querySelector<HTMLElement>("[data-add-result-fields]")?.replaceChildren(...input.fields);
-  root.closest("dialog")?.setAttribute("data-refresh-on-close", "");
+  const dialog = root.closest("dialog");
+  dialog?.setAttribute("data-refresh-on-close", "");
+  // Closed all the same: what it shows, a password say, can't be read anywhere else.
+  if (dialog && !dialog.open) openDialog(dialog);
   result.querySelector<HTMLElement>("[data-dialog-close]")?.focus();
 }
 
@@ -237,6 +240,7 @@ function resetAddUser(root: HTMLElement): void {
     form.hidden = false;
   }
   if (result) result.hidden = true;
+  result?.querySelector("[data-add-result-fields]")?.replaceChildren();
   closeInlinePolicy(root, false);
   createdHere.delete(root);
   showKeptPolicies(root);
@@ -540,10 +544,16 @@ async function submitResetPassword(form: HTMLFormElement): Promise<void> {
       `/workspace/members/${encodeURIComponent(personId)}/password`,
       { password },
     );
+    const done = `${answer.name} has a new password`;
+    // Closed all the same, and open for somebody else by now: theirs isn't shown there.
+    if ((formBody(form) as { personId?: string }).personId !== personId) {
+      showToast(done, { tone: "success" });
+      return;
+    }
     form.hidden = true;
     result.hidden = false;
     const title = result.querySelector<HTMLElement>("[data-result-title]");
-    if (title) title.textContent = `${answer.name} has a new password`;
+    if (title) title.textContent = done;
     result
       .querySelector<HTMLElement>("[data-result-fields]")
       ?.replaceChildren(
@@ -551,6 +561,8 @@ async function submitResetPassword(form: HTMLFormElement): Promise<void> {
         resultField("Email", answer.signIn.email),
         resultField("Password", password, "secret"),
       );
+    const dialog = root.closest("dialog");
+    if (dialog && !dialog.open) openDialog(dialog);
     result.querySelector<HTMLElement>("[data-dialog-close]")?.focus();
   } catch (error) {
     showErrors(form, asApiError(error));

@@ -134,10 +134,15 @@ async function prune(
     .sort(newestFirst);
   const cutOff = leftovers(listing.files, prefix);
   if (cutOff.length > 0) {
-    await ops.command("backup.prune", { destination: destination.runner, keys: cutOff }, 120_000);
-    log.line(
-      `Deleted ${cutOff.length} unfinished ${cutOff.length === 1 ? "upload" : "uploads"} left by an interrupted backup.`,
-    );
+    const what = `${cutOff.length} unfinished ${cutOff.length === 1 ? "upload" : "uploads"} left by an interrupted backup`;
+    try {
+      await ops.command("backup.prune", { destination: destination.runner, keys: cutOff }, 120_000);
+      log.line(`Deleted ${what}.`);
+    } catch (error) {
+      // Another schedule of the same folder may have just deleted them: this backup is whole.
+      if (!(error instanceof RunnerCommandError)) throw error;
+      log.line(`Couldn't delete ${what}. The next backup tries again.`);
+    }
   }
   const doomed = ours.slice(keep);
   if (doomed.length === 0) {

@@ -269,6 +269,13 @@ describe("storage and one-time backups through the console (spec 59)", () => {
     await where("cloudflare-r2");
     expect((await asked()).slice(2, 4)).toEqual(["Endpoint (URL)", "Bucket"]);
     await shot("cloudflare");
+    // Cloudflare shows its address with the bucket on the end: it fills both fields.
+    await dialog().locator("#nz-destination-bucket").fill("");
+    const endpoint = dialog().locator('[name="endpoint"]');
+    await endpoint.fill("https://0123456789abcdef.r2.cloudflarestorage.com/acme-backups");
+    await endpoint.press("Tab");
+    expect(await endpoint.inputValue()).toBe("https://0123456789abcdef.r2.cloudflarestorage.com");
+    expect(await dialog().locator("#nz-destination-bucket").inputValue()).toBe("acme-backups");
     await where("azure-blob");
     await dialog().locator("#nz-destination-account").fill("acmebackups");
     await dialog().locator("#nz-destination-container").fill("nightly");

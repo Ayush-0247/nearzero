@@ -97,12 +97,33 @@ function isAll(root: HTMLElement, name: string): boolean {
   return (input && own.get(input)) || (given.get(root)?.has(`all:${name}`) ?? false);
 }
 
+/**
+ * The projects and environments the grant itself gives whole while a policy or the role gives only
+ * part of them: they stay the grant's own, to be seen and unticked, and say "everything in it".
+ */
+function ownWhole(root: HTMLElement, sources: ReadonlyMap<string, string[]>): Set<string> {
+  const { children } = treeShape(root);
+  const granted = new Set(
+    inputs(root, "[data-tree-key]")
+      .filter((input) => own.get(input))
+      .map((input) => input.dataset.treeKey as TreeKey),
+  );
+  return new Set(
+    [...granted].filter(
+      (key) =>
+        !sources.has(`whole:${key}`) && !(children.get(key) ?? []).some((c) => granted.has(c)),
+    ),
+  );
+}
+
 /** Draws every box from what is granted and what is given already. */
 function draw(root: HTMLElement): void {
   const sources = given.get(root) ?? new Map<string, string[]>();
+  const whole = ownWhole(root, sources);
   for (const input of inputs(root, EVERY_BOX)) {
     const all = allOf(input);
-    const locked = sources.has(keyOf(input)) || (all !== null && isAll(root, all));
+    const key = keyOf(input);
+    const locked = (sources.has(key) && !whole.has(key)) || (all !== null && isAll(root, all));
     input.checked = locked || own.get(input) === true;
     input.disabled = locked;
     input.closest("label")?.toggleAttribute("data-covered", locked);
@@ -110,7 +131,7 @@ function draw(root: HTMLElement): void {
   for (const slot of root.querySelectorAll<HTMLElement>("[data-from]")) {
     const label = fromLabel(sources.get(slot.dataset.from ?? "") ?? []);
     slot.textContent = label;
-    slot.hidden = label === "";
+    slot.hidden = label === "" || whole.has(slot.dataset.from ?? "");
   }
   // A project or environment ticked with nothing under it ticked gives all of it.
   const everything = isAll(root, "projects");
@@ -124,7 +145,9 @@ function draw(root: HTMLElement): void {
     const note = input.closest("label")?.querySelector<HTMLElement>("[data-tree-whole]");
     const key = input.dataset.treeKey as TreeKey;
     const under = shape.children.get(key) ?? [];
-    if (note) note.hidden = everything || !ticked.has(key) || under.some((c) => ticked.has(c));
+    if (note)
+      note.hidden =
+        everything || !ticked.has(key) || (!whole.has(key) && under.some((c) => ticked.has(c)));
   }
   drawValues(root);
 }

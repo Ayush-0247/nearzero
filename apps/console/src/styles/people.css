@@ -565,6 +565,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* A long name wraps beside its box, not under it; the policy it comes from goes below. */
+  .nz-access-folds .nz-check > input + span,
+  .nz-option-list .nz-check > input + span {
+    max-width: calc(100% - 20px);
+  }
+
   .nz-option-list {
     display: flex;
     flex-direction: column;
@@ -1185,7 +1191,8 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .nz-result-field > :first-child {
+  .nz-result-field > :first-child,
+  .nz-result-plain {
     grid-column: 1 / -1;
   }
 

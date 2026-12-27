@@ -1,6 +1,6 @@
 import { NEARZERO_LABELS, type ServiceLive } from "@nearzero/shared";
 import { sql } from "kysely";
-import { SILENT_AFTER_MS, unansweredOf } from "../deploys/answers.ts";
+import { saidSilent, unansweredOf } from "../deploys/answers.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { isSwarmTask, type SeenContainer } from "../runners/ran.ts";
 import { restartsGoing } from "../server-setup/server-restart-state.ts";
@@ -112,7 +112,7 @@ export async function liveOf(
     // Its container runs, but nobody answers at its address (spec 60.10).
     const silent = live === "up" ? unanswered.get(row.id) : undefined;
     if (silent) {
-      if (Date.now() - Date.parse(silent.since) >= SILENT_AFTER_MS) live = "silent";
+      if (saidSilent(silent)) live = "silent";
       else if (silent.fromDeploy) live = "starting";
     }
     // The server is back and its services are being started again, or this one just was.

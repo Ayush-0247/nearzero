@@ -43,7 +43,7 @@ A bucket can be changed to another S3-compatible provider. A bucket never become
 ## 59.5 A backup right now, several destinations, and the first one
 
 - **Back up now** on a service's Backups tab makes one backup without a schedule, of a database or a volume. It asks for the destination and which database or volume. It works beside schedules too.
-- Its file goes to the folder `manual` of the service. It is kept until somebody deletes it: no Keep N counts it.
+- Its file goes to the folder `manual` of the service. It is kept until somebody deletes it: no Keep N counts it. Its run is kept as long, however many others follow: it says which database the file holds, which Restore goes by.
 - The five newest are listed under **One-time backups** with their live status, their log, what went wrong, and **Restore**, which opens on that very file.
 - One at a time runs for a database, or for a volume, to the same destination. Another is refused with that reason.
 - It sends the same notifications and asks for the same rights as Run now on a schedule ([17](17-backup-destinations.md) 17.5).

@@ -72,7 +72,7 @@ const inviteLabel = emailOn ? "Send invitation" : "Create invitation";
 const POLICY_FORM = "nz-add-user-policy-form";
 ---
 
-<Dialog id="nz-add-user" title="Add user" wide class="nz-add-user-dialog">
+<Dialog id="nz-add-user" title="Add user" wide waits class="nz-add-user-dialog">
   <div data-add-user data-invite-label={inviteLabel}>
     <form method="post" class="nz-form" data-add-user-form data-api="POST /workspace/invitations" data-api-manual data-validate novalidate>
       <FormError />
@@ -272,6 +272,7 @@ const POLICY_FORM = "nz-add-user-policy-form";
       <Dialog
         id="nz-member-password"
         title="Reset password"
+        waits
         info="For someone who forgot theirs. They're signed out everywhere and sign in with the new one, then can change it in Profile. Two-factor sign-in stays as it is."
       >
         <div data-reset-password>

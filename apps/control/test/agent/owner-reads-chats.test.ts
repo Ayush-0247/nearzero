@@ -151,20 +151,27 @@ describe("a workspace's owners read every chat in it (spec 60.7)", () => {
     expect(first.shared.length).toBe(AGENT_LIMITS.sessionsListed);
     expect(first.moreShared).toBe(true);
     const seen: string[] = others(first);
+    let last = first.shared.at(-1);
+    // The last chat shown is deleted before the next ones are asked for: they still come.
+    expect((await leo.delete(`/agent/sessions/${last.id}`)).status).toBe(200);
     for (let more = true; more; ) {
-      const next = await owner.get(`/agent/sessions/others?after=${seen.at(-1)}`);
+      const at = encodeURIComponent(last.lastMessageAt ?? last.createdAt);
+      const next = await owner.get(`/agent/sessions/others?at=${at}&after=${last.id}`);
       expect(next.status).toBe(200);
       seen.push(...others(next.body));
+      last = next.body.shared.at(-1);
       more = next.body.more;
     }
     expect(new Set(seen).size).toBe(seen.length);
     for (const { id } of made) expect(seen).toContain(id);
     expect(seen).toContain(chat.sessionId);
     expect(seen).not.toContain(empty.body.session.id);
-    expect((await owner.get("/agent/sessions/others?after=nonsense")).body).toEqual({
-      shared: [],
-      more: false,
-    });
+    for (const query of ["at=2026-01-01&after=nonsense", `at=nonsense&after=${seen[0]}`]) {
+      expect((await owner.get(`/agent/sessions/others?${query}`)).body).toEqual({
+        shared: [],
+        more: false,
+      });
+    }
   });
 
   test("a former member's chats stay readable, and another workspace's owner reads none", async () => {

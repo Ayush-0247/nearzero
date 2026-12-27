@@ -23,7 +23,7 @@ Add user also asks for a name (optional; without one they give it at their first
 ## 60.3 A new password for someone who forgot theirs
 
 - **Reset password** in a person's ⋯ menu gives them a new password: typed, or made by the dialog. It signs them out everywhere. Two-factor sign-in stays as it is.
-- The dialog ends with what to send them (the address, their email, the password), to copy once. The password is in no answer, log or email. When the workspace can send email they get a notice that their password was reset and by whom.
+- The dialog ends with what to send them (the address, their email, the password), to copy once. The password is in no answer, log or email. Until the answer is there the dialog stays open, as Add user does: what it shows can't be read anywhere else. When the workspace can send email they get a notice that their password was reset and by whom.
 - There is still no "Forgot your password?" on the sign-in page. `sudo nearzero reset-password` on the server works as before, for the owner too.
 
 ## 60.4 Who may change someone's account
@@ -42,6 +42,7 @@ Members lists only what the viewer may do. `can` on each member says it.
 - The workspace's own roles are cards: the name, what it is for, how many people have it, and its access in one line.
 - A new role starts from one of three starting points (Like a member, Deploys only, Read only) and every tick can be changed.
 - What a role, a policy or a person can do is folded by subject, with how many are ticked beside each heading. An ⓘ explains each right.
+- In a member's access, what a policy or the role gives is ticked and locked with its name. A project given to them whole, while a policy names only part of it, stays theirs: it says "everything in it" and can be unticked.
 
 ## 60.6 A status page that is easy to set up
 
@@ -54,7 +55,7 @@ Members lists only what the viewer may do. `can` on each member says it.
 
 ## 60.7 Owners read every chat
 
-- A workspace's owner reads every Agent chat in it, shared or not. The list on the Agent page has them under "Everyone else's sessions", newest message first, and loads more on scrolling.
+- A workspace's owner reads every Agent chat in it, shared or not. The list on the Agent page has them under "Everyone else's sessions", newest message first, and loads more on scrolling. A refresh keeps the older ones that are shown, and the next ones follow the last one's time, also when that chat is gone by then.
 - Only the person who started a chat writes in it, renames it, shares it or deletes it.
 - What an owner reads of someone else's chat is redacted by the same rules as a shared one ([19](19-agent.md) 19.5).
 - Stopping sharing a chat tells its author the truth: "Only you and this workspace's owners can see this session now". Admins and members read shared chats only, as before.
@@ -64,6 +65,7 @@ Members lists only what the viewer may do. `can` on each member says it.
 - The menu of Settings is in groups: General (About Nearzero, Profile, Domain, Status page), People and access, and Connections.
 - About Nearzero shows one part at a time: Overview, Monitoring, Cleanup and Traefik. Choices between two things are radio buttons, explained behind an ⓘ.
 - A server's Traefik files open from its ⋯ menu on Servers, as a page of their own with a server picker. The Nearzero host's are the Traefik part of About Nearzero. Settings → Traefik is gone and its address leads to the right one of the two.
+- Changes to a file that aren't saved are asked about before another file, server or page opens.
 
 ## 60.9 Variables that are never lost
 
@@ -77,16 +79,19 @@ In every place that reads `.env` text ([05](05-projects-environments-variables.m
 
 - `export NAME=value` is read as `NAME=value`.
 - A comment after a closing quote (`KEY="value" # note`) is a comment, as the tools these files are written for read it. It was refused before.
-- A variable that is commented out (`# OLD_SECRET=…`) has its value covered like any other until values are shown.
+- A variable that is commented out (`# OLD_SECRET=…`) has its value covered like any other until values are shown, over all its lines when it is a quoted one. A copy of the variables in another environment gets its name without its value, as for the others.
+- A value with a space before a `#` is written in quotes, so the text means the same when it is pasted anywhere else.
+- Changing a value in the form keeps the comment beside it.
+- A value over several lines pasted into a field is refused with that reason. A browser would join its lines without a word.
 
 ## 60.10 An app that isn't answering
 
 An app can run and still accept no connections: it waits for a database or a variable it was never given, or listens on another port or only on 127.0.0.1. Its address then shows Bad Gateway while the console said Running and Live.
 
 - **The deploy says so.** When nothing in the first version accepts connections, or the version before was silent too, the log ends with "Deployment complete. `<address>` answers as soon as the app accepts connections on port N", after the app's own last output, and after "This app has no variables" when it has none. It said "It's live at" before.
-- **The console says so.** One minute after going live the app's status is **Not answering**, on its page, its cards and its domain's card. In that first minute it is Starting. A notice above its tabs says which port gets no answer, what the app listens on instead, and leads to its logs and its variables or port. The Agent knows it too and never calls such an app live.
-- **It goes away by itself.** After a deploy the app is looked at after 5, 10, 15, 30 and 60 seconds, then every minute until it answers. Every other app with an address is looked at once in eight minutes, so one that stops listening later is found as well. Looking is reading the open ports inside the container: nothing is sent to the app.
-- **A wrong port is put right once.** An app that never answered since its deploy, whose port was picked by Nearzero, and that listens on exactly one other port twice in a row gets its visitors there, with a line in the deployment's log. A port a person chose is never changed, and neither is that of an app that has answered before.
+- **The console says so.** One minute after going live the app's status is **Not answering**, on its page, its cards and its domain's card. In that first minute it is Starting. One that answered before is said not to answer once a second look, a minute after the first, finds the same: it may just have been starting again. A notice above its tabs says which port gets no answer, what the app listens on instead, and leads to its logs and its variables or port. The Agent knows it too and never calls such an app live.
+- **It goes away by itself.** After a deploy the app is looked at after 5, 10, 15, 30 and 60 seconds, then every minute until it answers. Every other app with an address is looked at once in eight minutes, so one that stops listening later is found as well. An app whose container is slow to read holds up none of the others. Looking is reading the open ports inside the container: nothing is sent to the app.
+- **A wrong port is put right once.** An app that never answered since its deploy, whose port was picked by Nearzero, and that listens on exactly one other port twice in a row gets its visitors there, with a line in the deployment's log. A port a person chose, also in that very moment, is never changed, and neither is that of an app that has answered before.
 - Only apps with an address are watched. A worker without a domain is Running.
 - A project's card names the framework the last build found ("Express"), or what built it. It said "Unknown" for every app, since nothing filled in the setting it read.
 

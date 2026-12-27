@@ -5,6 +5,7 @@ import { sendForm } from "./api.ts";
  * can go wrong and enables Save, which sends the text exactly as typed (no trimming: whitespace
  * is YAML's structure). The control plane refuses invalid YAML or configuration with the line and reason,
  * shown under the editor; a saved file shows "Router config updated" and the page reloads.
+ * Another file or server asks first while there are changes that aren't saved.
  */
 
 function partsOf(form: HTMLFormElement) {
@@ -15,7 +16,30 @@ function partsOf(form: HTMLFormElement) {
   };
 }
 
+/** Whether leaving would lose something (client/navigation.ts asks then). */
+function setUnsaved(form: HTMLFormElement, unsaved: boolean): void {
+  const mark = form
+    .closest("[data-router-files-page]")
+    ?.querySelector<HTMLElement>("[data-router-unsaved]");
+  if (mark) mark.hidden = !unsaved;
+}
+
+const oneNewline = (text: string) => text.replace(/\r\n?/g, "\n");
+
 export function initRouterFiles(): void {
+  document.addEventListener("input", (event) => {
+    const text = event.target;
+    if (!(text instanceof HTMLTextAreaElement) || text.dataset.routerFileText === undefined) return;
+    const form = text.closest<HTMLFormElement>("[data-router-file-form]");
+    if (form) setUnsaved(form, oneNewline(text.value) !== oneNewline(text.defaultValue));
+  });
+
+  document.addEventListener("nz:api-success", (event) => {
+    const form = event.target;
+    if (form instanceof HTMLFormElement && form.dataset.routerFileForm !== undefined)
+      setUnsaved(form, false);
+  });
+
   document.addEventListener("change", (event) => {
     const toggle = event.target;
     if (!(toggle instanceof HTMLInputElement) || toggle.dataset.routerEditMode === undefined)

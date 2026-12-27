@@ -372,13 +372,16 @@ describe("the status page (spec 47)", () => {
         await visitor.close();
       }
 
-      // One button publishes it.
+      // One button publishes it, and leaves what isn't saved yet in its field.
+      await page.locator("#nz-sp-title").fill("Acme, half written");
       await page.locator("[data-sp-publish] button").click();
       await toast(page, STATUS_PAGE_TEXT.published);
       const open = page.locator("[data-sp-open]");
       await open.waitFor({ state: "visible" });
       expect(await open.getAttribute("href")).toMatch(/\/status\/acme$/);
       expect(await open.getAttribute("target")).toBe("_blank");
+      expect(await page.locator("#nz-sp-title").inputValue()).toBe("Acme, half written");
+      await page.locator("#nz-sp-title").fill("Acme");
       await page.screenshot({ path: `${SHOTS}/public-light-1440.png`, fullPage: true });
     } finally {
       await context.close();

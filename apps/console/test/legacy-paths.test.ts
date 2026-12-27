@@ -89,7 +89,12 @@ describe("old addresses", () => {
 
   test("31a G1-03: 0.1.79's own page addresses and the retired setup wizard", () => {
     expect(movedDashboardPage("acme", "about-nearzero")).toBe("/acme/dashboard/settings");
-    expect(movedDashboardPage("acme", "monitoring")).toBe("/acme/dashboard/settings");
+    expect(movedDashboardPage("acme", "monitoring")).toBe(
+      "/acme/dashboard/settings?view=monitoring",
+    );
+    expect(movedDashboardPage("acme", "monitoring", "?range=1h")).toBe(
+      "/acme/dashboard/settings?view=monitoring&range=1h",
+    );
     expect(movedDashboardPage("acme", "traefik", "?server=s1")).toBe(
       "/acme/dashboard/servers/traefik?server=s1",
     );

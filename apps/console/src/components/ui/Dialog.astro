@@ -17,6 +17,8 @@ interface Props {
   wide?: boolean;
   /** Opens as the page loads, for a form the server sent back with errors. */
   openOnLoad?: boolean;
+  /** Stays open while its form is on its way, for one that then shows what came of it. */
+  waits?: boolean;
   class?: string;
 }
 
@@ -27,6 +29,7 @@ const {
   info,
   wide = false,
   openOnLoad = false,
+  waits = false,
   class: className,
 } = Astro.props;
 ---
@@ -38,6 +41,7 @@ const {
   aria-describedby={description || info ? `${id}-desc` : undefined}
   data-dialog
   data-open-on-load={openOnLoad ? "" : undefined}
+  data-dialog-waits={waits ? "" : undefined}
 >
   <div class="nz-dialog-body">
     <div class="nz-dialog-head">

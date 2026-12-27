@@ -77,14 +77,25 @@ export async function usedWorkspaces(
   personId: string,
   exceptId: string,
 ): Promise<{ id: string; role: Role }[]> {
+  return (await usedWorkspacesOf(db, [personId], exceptId)).get(personId) ?? [];
+}
+
+/** The same for several people at once. */
+async function usedWorkspacesOf(
+  db: Db,
+  personIds: readonly string[],
+  exceptId: string,
+): Promise<Map<string, { id: string; role: Role }[]>> {
+  const out = new Map<string, { id: string; role: Role }[]>();
+  if (personIds.length === 0) return out;
   const first = await firstWorkspaceId(db);
   const inIt = (table: string) =>
     sql`exists (select 1 from ${sql.table(table)} x where x.workspace_id = w.id)`;
-  return db
+  const rows = await db
     .selectFrom("membership as m")
     .innerJoin("workspace as w", "w.id", "m.workspace_id")
-    .select(["w.id", "m.role"])
-    .where("m.person_id", "=", personId)
+    .select(["m.person_id", "w.id", "m.role"])
+    .where("m.person_id", "in", [...personIds])
     .where("w.id", "!=", exceptId)
     .where(
       sql<boolean>`not (
@@ -97,6 +108,40 @@ export async function usedWorkspaces(
       )`,
     )
     .execute();
+  for (const { person_id, id, role } of rows) {
+    const list = out.get(person_id);
+    if (list) list.push({ id, role });
+    else out.set(person_id, [{ id, role }]);
+  }
+  return out;
+}
+
+/**
+ * Which of these people use, besides this workspace, only workspaces where the viewer is above
+ * them: a new password reaches all of them (spec 60.4).
+ */
+export async function aboveEverywhere(
+  db: Db,
+  actor: Pick<WorkspaceActor, "personId" | "workspace">,
+  personIds: readonly string[],
+): Promise<Set<string>> {
+  const used = await usedWorkspacesOf(db, personIds, actor.workspace.id);
+  const ids = [...new Set([...used.values()].flat().map((workspace) => workspace.id))];
+  const mine =
+    ids.length === 0
+      ? []
+      : await db
+          .selectFrom("membership")
+          .select(["workspace_id", "role"])
+          .where("person_id", "=", actor.personId)
+          .where("workspace_id", "in", ids)
+          .execute();
+  const roles = new Map(mine.map((row) => [row.workspace_id, row.role]));
+  return new Set(
+    personIds.filter((id) =>
+      (used.get(id) ?? []).every((other) => outranks(roles.get(other.id) ?? null, other.role)),
+    ),
+  );
 }
 
 /** What makes a workspace more than an empty one: things someone made or connected in it. */
@@ -147,25 +192,11 @@ export async function resetPassword(
     );
   }
   await requireAccountReach(db, actor, target.id);
-  const elsewhere = await usedWorkspaces(db, target.id, actor.workspace.id);
-  if (elsewhere.length > 0) {
-    const mine = await db
-      .selectFrom("membership")
-      .select(["workspace_id", "role"])
-      .where("person_id", "=", actor.personId)
-      .where(
-        "workspace_id",
-        "in",
-        elsewhere.map((workspace) => workspace.id),
-      )
-      .execute();
-    const roles = new Map(mine.map((row) => [row.workspace_id, row.role]));
-    if (!elsewhere.every((other) => outranks(roles.get(other.id) ?? null, other.role))) {
-      throw new AppError(
-        "forbidden",
-        "They also use a workspace you don't manage, so their password isn't yours to reset. They can change it in Profile, or someone with access to the server can run sudo nearzero reset-password.",
-      );
-    }
+  if (!(await aboveEverywhere(db, actor, [target.id])).has(target.id)) {
+    throw new AppError(
+      "forbidden",
+      "They also use a workspace you don't manage, so their password isn't yours to reset. They can change it in Profile, or someone with access to the server can run sudo nearzero reset-password.",
+    );
   }
   const hash = await services.passwords.hash(password);
   const sessionsEnded = await db

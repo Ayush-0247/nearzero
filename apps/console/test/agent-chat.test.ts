@@ -35,6 +35,7 @@ import {
   passedThreshold,
   withSwappedPositions,
 } from "../src/lib/agent/ordering.ts";
+import { refreshedChats } from "../src/lib/agent/others.ts";
 import {
   filterOptions,
   moveHighlight,
@@ -63,6 +64,7 @@ import {
 } from "../src/lib/agent/turn-model.ts";
 import type {
   PersonMessage,
+  SessionView,
   StepPart,
   TurnModel,
   TurnPart,
@@ -503,6 +505,47 @@ describe("Markdown (spec 19.4)", () => {
   test("raw HTML stays text", () => {
     const tokens = lexAnswer("<script>alert(1)</script>");
     expect(JSON.stringify(tokens)).toContain("html");
+  });
+});
+
+describe("other people's chats after a refresh (spec 60.7)", () => {
+  const chat = (name: string, minute: number): SessionView =>
+    ({
+      id: name,
+      lastMessageAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString(),
+    }) as SessionView;
+  const ids = (list: { shared: SessionView[] }) => list.shared.map((item) => item.id);
+  const shown = {
+    shared: [chat("e", 5), chat("d", 4), chat("c", 3), chat("b", 2)],
+    moreShared: false,
+  };
+
+  test("a newer chat pushes none out of sight", () => {
+    // The page holds two: "d" is still shown, below what was just read, though it isn't in it.
+    const next = refreshedChats(shown, { shared: [chat("f", 6), chat("e", 5)], moreShared: true });
+    expect(ids(next)).toEqual(["f", "e", "d", "c", "b"]);
+    expect(next.moreShared).toBe(false);
+  });
+
+  test("one that moved up is shown once, and one that is gone from the page read goes", () => {
+    const read = { shared: [chat("c", 7), chat("d", 4)], moreShared: true };
+    expect(ids(refreshedChats({ ...shown, moreShared: true }, read))).toEqual(["c", "d", "b"]);
+    expect(refreshedChats({ ...shown, moreShared: true }, read).moreShared).toBe(true);
+    // The whole list was read: nothing of before is added to it.
+    expect(ids(refreshedChats(shown, { shared: [chat("e", 5)], moreShared: false }))).toEqual([
+      "e",
+    ]);
+  });
+
+  test("with a gap between them the older ones wait for Show more, which finds the gap", () => {
+    const read = { shared: [chat("z", 60), chat("y", 50)], moreShared: true };
+    expect(refreshedChats(shown, read)).toEqual(read);
+  });
+
+  test("the id settles the order of the same moment", () => {
+    const read = { shared: [chat("f", 6), chat("d", 5)], moreShared: true };
+    const same = { shared: [chat("d", 5), chat("c", 5), chat("a", 5)], moreShared: true };
+    expect(ids(refreshedChats(same, read))).toEqual(["f", "d", "c", "a"]);
   });
 });
 

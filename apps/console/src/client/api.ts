@@ -342,7 +342,8 @@ export async function sendForm(
           : null);
       if (message) showToast(message, { tone: "success" });
       form.closest("dialog")?.close();
-      await refreshPage();
+      // A form beside others on its page leaves what is typed in them.
+      await refreshPage({ keepTyped: form.dataset.apiKeepTyped !== undefined });
     }
     return answer;
   } catch (error) {
