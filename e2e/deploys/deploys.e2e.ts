@@ -280,8 +280,9 @@ async function ranBefore(deploymentId: string, printed: string): Promise<string>
   const text = await deployLog(deploymentId);
   expect(text).toContain(printed);
   expect(text).toContain("The command before going live finished in");
+  // The version's own start is the last one: a build may have started a builder before it.
   expect(text.indexOf("The command before going live finished in")).toBeLessThan(
-    text.indexOf("\nStarting "),
+    text.lastIndexOf("\nStarting "),
   );
   const left = await HOST.must("docker ps -aq --filter label=dev.nearzero.before-deploy");
   expect(left.trim()).toBe("");
