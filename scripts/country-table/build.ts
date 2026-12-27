@@ -86,22 +86,34 @@ function fileName(source: RegistrySource): string {
   return basename(new URL(source.url).pathname);
 }
 
-async function download(source: RegistrySource): Promise<string> {
-  let last: unknown = null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const response = await fetch(source.url, {
-        signal: AbortSignal.timeout(180_000),
-        headers: { "user-agent": "nearzero-country-table-build" },
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.text();
-    } catch (error) {
-      last = error;
-      await Bun.sleep(attempt * 2_000);
+/** RIPE NCC publishes a copy of every registry's file, for when a registry's own site is down. */
+function copyAtRipe(source: RegistrySource): string {
+  return `https://ftp.ripe.net/pub/stats/${source.id}/${fileName(source)}`;
+}
+
+export async function download(
+  source: RegistrySource,
+  waitMs = (attempt: number) => attempt * 2_000,
+): Promise<string> {
+  const failures: string[] = [];
+  for (const url of new Set([source.url, copyAtRipe(source)])) {
+    let last: unknown = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(180_000),
+          headers: { "user-agent": "nearzero-country-table-build" },
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.text();
+      } catch (error) {
+        last = error;
+        await Bun.sleep(waitMs(attempt));
+      }
     }
+    failures.push(`${url}: ${(last as Error)?.message ?? last}`);
   }
-  throw new Error(`Couldn't download ${source.url}: ${(last as Error)?.message ?? last}`);
+  throw new Error(`Couldn't download ${failures.join("; ")}`);
 }
 
 /** Refuses files that aren't the registry's, or that look cut short. */

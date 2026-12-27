@@ -232,7 +232,7 @@ In the owner's request log, a long path (an mp3 file name of about 150 character
 ## 32.20 Countries for request traffic, with no third party (added 2026-11-29)
 
 - **Lookups never leave the server.** Each request in Analytics gets its client's country from a table that ships inside Nearzero. No address is ever sent anywhere to look it up, and no outside service, account or key is needed.
-- **The data.** The table is built at release time from the five regional internet registries' public delegation files (AFRINIC, APNIC, ARIN, LACNIC, RIPE NCC). They list which country each IPv4 and IPv6 block is registered to.
+- **The data.** The table is built at release time from the five regional internet registries' public delegation files (AFRINIC, APNIC, ARIN, LACNIC, RIPE NCC). They list which country each IPv4 and IPv6 block is registered to. When a registry's own site doesn't answer, its file comes from the copy RIPE NCC publishes, so one site that is down can't stop a release.
   - The build records the files' dates.
   - The table is refreshed with every release.
   - Its license and source are listed in THIRD_PARTY_NOTICES (32.16).

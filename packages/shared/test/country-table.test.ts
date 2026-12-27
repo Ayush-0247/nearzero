@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { download } from "../../../scripts/country-table/build.ts";
 import {
   buildBreakpoints,
   buildCountryTable,
@@ -372,6 +373,53 @@ describe("the builder script (scripts/country-table/build.ts) on fixture files",
     } finally {
       await rm(out, { recursive: true, force: true });
     }
+  });
+});
+
+describe("downloading a registry's file", () => {
+  const at = (id: string) => {
+    const source = REGISTRY_SOURCES.find((item) => item.id === id);
+    if (!source) throw new Error(id);
+    return source;
+  };
+  /** Downloads with some addresses down; answers what was asked for, in order. */
+  async function downloadWith(id: string, down: (url: string) => boolean) {
+    const asked: string[] = [];
+    const fetching = spyOn(globalThis, "fetch").mockImplementation((async (url: string) => {
+      asked.push(url);
+      if (down(url)) throw new Error("unknown certificate verification error");
+      return new Response("2|a file");
+    }) as unknown as typeof fetch);
+    try {
+      const text = await download(at(id), () => 0).catch((error: Error) => error.message);
+      return { asked, text };
+    } finally {
+      fetching.mockRestore();
+    }
+  }
+
+  test("comes from the registry itself while its site works", async () => {
+    const { asked, text } = await downloadWith("afrinic", () => false);
+    expect(text).toBe("2|a file");
+    expect(asked).toEqual([at("afrinic").url]);
+  });
+
+  test("comes from RIPE NCC's copy when the registry's site is down", async () => {
+    const { asked, text } = await downloadWith("apnic", (url) => url.includes("apnic.net"));
+    expect(text).toBe("2|a file");
+    expect(asked).toEqual([
+      ...Array(3).fill(at("apnic").url),
+      "https://ftp.ripe.net/pub/stats/apnic/delegated-apnic-extended-latest",
+    ]);
+  });
+
+  test("names every address that failed, and asks RIPE NCC for its own file once over", async () => {
+    const both = await downloadWith("arin", () => true);
+    expect(both.asked).toHaveLength(6);
+    expect(both.text).toContain("ftp.arin.net");
+    expect(both.text).toContain("ftp.ripe.net");
+    expect(both.text).toContain("unknown certificate verification error");
+    expect((await downloadWith("ripencc", () => true)).asked).toHaveLength(3);
   });
 });
 

@@ -131,6 +131,8 @@ async function addServer(host: DindHost, name: string, address: string): Promise
     "/var/log/nearzero-runner.log",
     {
       NEARZERO_RUNNER_STATE_DIR: "/var/lib/nearzero-runner",
+      // As setup writes it on a server; this one is a container with its own Docker beside it.
+      NEARZERO_RUNNER_CONTAINERIZED: "false",
       NEARZERO_ROUTER_DIR: "/etc/nearzero/router",
       NEARZERO_ROUTER_HOST_DIR: "/etc/nearzero/router",
       NEARZERO_ROUTER_IMAGE: ROUTER_IMAGE,
