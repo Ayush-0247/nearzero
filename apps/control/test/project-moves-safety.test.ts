@@ -454,6 +454,37 @@ describe("what a move waits for, and what ends it (spec 55.5)", () => {
     expect(s.from.running(s.web)).toBe(1);
   });
 
+  test("a connected server whose Docker doesn't answer ends it as well", async () => {
+    const s = await shop();
+    s.to.dockerDown = true;
+    moveTimes.waitMs = 1_500;
+    const id = await start(s, copy(s));
+    // It says so all the while, though the old server answers everything it is asked.
+    const said = new Set<string | null>();
+    const move = await eventually("the move to end", async () => {
+      const now = await viewOf(id);
+      if (now.phase === "copying" && (said.size > 0 || now.waitingFor)) said.add(now.waitingFor);
+      return now.state === "running" ? null : now;
+    });
+    expect([...said]).toHaveLength(1);
+    expect([...said][0]).toStartWith("On new-1: Docker isn't reachable");
+    expect(move.state).toBe("failed");
+    expect(move.error).toContain("for half an hour");
+    expect(s.from.running(s.web)).toBe(1);
+    expect(s.from.running(s.db)).toBe(1);
+  });
+
+  test("and once its Docker answers again, the move goes on", async () => {
+    const s = await shop();
+    s.to.dockerDown = true;
+    const id = await start(s, copy(s));
+    await eventually("the wait", async () => (await viewOf(id)).waitingFor);
+    s.to.dockerDown = false;
+    expect(await over(id)).toMatchObject({ state: "done", error: null, waitingFor: null });
+    expect([...s.from.torn]).toEqual([]);
+    expect(s.to.running(s.web)).toBe(1);
+  });
+
   test("what changed in the new workspace meanwhile is said in words", async () => {
     const s = await shop();
     const second = await secondServer(s, "cache-data");

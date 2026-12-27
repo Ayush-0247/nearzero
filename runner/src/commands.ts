@@ -877,7 +877,10 @@ export function handlerFor<K extends CommandKind>(kind: K): Handler<K> {
 
 /** Turns anything a handler threw into the protocol's error, in plain words. */
 export function toRunnerError(error: unknown, signal: AbortSignal): RunnerError {
-  if (error instanceof CommandError) return { code: error.code, message: error.message };
+  // The reason a command was stopped for has its own words below.
+  if (error instanceof CommandError && error !== signal.reason) {
+    return { code: error.code, message: error.message };
+  }
   if (signal.aborted && (error instanceof BuildError || error instanceof GitError)) {
     return { code: "cancelled", message: "The command was cancelled." };
   }

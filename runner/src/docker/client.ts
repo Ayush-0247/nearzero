@@ -47,11 +47,35 @@ function compareVersions(a: string, b: string): number {
   return aMajor === bMajor ? aMinor - bMinor : aMajor - bMajor;
 }
 
+/** Files below this are read whole before they are sent. */
+const READ_WHOLE_BELOW = 1024 * 1024;
+
+/**
+ * A file as a request's body: its bytes when it is small, a stream of them otherwise. `fetch` is
+ * never given the file itself (Bun 1.3.10): one of less than 32 KB ends the whole process with a
+ * "Floating point error" on x64 servers, as Bun frees memory that isn't its own, and a larger one
+ * fails with EAGAIN whenever the socket is full for a moment.
+ */
+export async function fileBody(path: string): Promise<Uint8Array | ReadableStream<Uint8Array>> {
+  const file = Bun.file(path);
+  if (file.size < READ_WHOLE_BELOW) return new Uint8Array(await file.arrayBuffer());
+  const reader = file.stream().getReader();
+  // A stream of our own: Bun turns a file's own stream back into the file.
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
 export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
-  /** A body sent as it is (an archive), instead of JSON. */
-  rawBody?: { bytes: Uint8Array | Blob; contentType: string };
+  /** A body sent as it is (an archive), instead of JSON: bytes, or the path of a file. */
+  rawBody?: ({ bytes: Uint8Array } | { file: string }) & { contentType: string };
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
@@ -269,10 +293,11 @@ export class DockerClient {
       if (value !== undefined) url.searchParams.set(key, String(value));
     }
     const headers: Record<string, string> = { ...options.headers };
-    let body: string | Uint8Array | Blob | undefined;
+    let body: string | Uint8Array | ReadableStream<Uint8Array> | undefined;
     if (options.rawBody) {
       headers["content-type"] = options.rawBody.contentType;
-      body = options.rawBody.bytes;
+      body =
+        "file" in options.rawBody ? await fileBody(options.rawBody.file) : options.rawBody.bytes;
     } else if (options.body !== undefined) {
       headers["content-type"] = "application/json";
       body = JSON.stringify(options.body);
@@ -287,7 +312,10 @@ export class DockerClient {
         ...(options.signal ? { signal: options.signal } : {}),
       });
     } catch (error) {
-      if ((error as Error).name === "AbortError") throw error;
+      const { name } = error as Error;
+      // The caller stopped it, which says nothing about Docker; a time limit of its own does.
+      const stopped = error === options.signal?.reason && name !== "TimeoutError";
+      if (name === "AbortError" || stopped) throw error;
       throw new DockerUnavailableError(
         `Docker isn't reachable on ${this.socketPath}. Check that Docker is running.`,
         { cause: error },

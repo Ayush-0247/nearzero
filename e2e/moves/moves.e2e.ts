@@ -68,7 +68,12 @@ let login = { user: "", database: "" };
 
 /** What Nearzero logged, for the story of a move that didn't go as it should. */
 const logged: string[] = [];
-const log = createLogger({ level: "info", write: (line) => void logged.push(line) });
+const log = createLogger({
+  level: "info",
+  write: (line) => {
+    if (!line.includes('"msg":"request"')) logged.push(line);
+  },
+});
 
 const act = (workspaceId: string) => owner.post(`/workspaces/${workspaceId}/switch`);
 

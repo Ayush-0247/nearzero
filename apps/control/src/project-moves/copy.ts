@@ -1,6 +1,11 @@
 import { AppError, type DataCopied } from "@nearzero/shared";
 import type { MovePiece } from "../db/schema.ts";
-import { HubStopping, LOST_TO_RUNNER_RESTART, targetOf } from "../runners/hub.ts";
+import {
+  HubStopping,
+  LOST_TO_RUNNER_RESTART,
+  RunnerCommandError,
+  targetOf,
+} from "../runners/hub.ts";
 import { reasonOf } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
 import { moveRelay, type TransferProgress } from "./relay.ts";
@@ -41,6 +46,8 @@ export interface CopyInput {
   from: string | null;
   to: string;
   piece: MovePiece;
+  /** What a person calls one of the two servers. */
+  nameOf(serverId: string | null): Promise<string>;
   onProgress(progress: TransferProgress): void;
   signal: AbortSignal;
 }
@@ -65,6 +72,20 @@ export async function copyPiece(services: ControlServices, input: CopyInput): Pr
   }
 }
 
+interface Failure {
+  /** The server it came from. */
+  serverId: string | null;
+  error: unknown;
+}
+
+/** Two servers take part, so one whose Docker doesn't answer is named. */
+async function named(input: CopyInput, { serverId, error }: Failure): Promise<unknown> {
+  if (!(error instanceof RunnerCommandError) || error.runnerCode !== "docker_unavailable") {
+    return error;
+  }
+  return new AppError("unavailable", `On ${await input.nameOf(serverId)}: ${error.message}`);
+}
+
 async function copyOnce(services: ControlServices, input: CopyInput): Promise<void> {
   const from = targetOf(input.from);
   const { to, piece } = input;
@@ -75,12 +96,12 @@ async function copyOnce(services: ControlServices, input: CopyInput): Promise<vo
     signal: AbortSignal.any([input.signal, stop.signal]),
   };
   // What went wrong first; stopping the other side only makes it say it was stopped.
-  let first: { error: unknown } | null = null;
-  const side = async (work: Promise<unknown>) => {
+  let first: Failure | null = null;
+  const side = async (serverId: string | null, work: Promise<unknown>) => {
     try {
       return (await work) as DataCopied;
     } catch (error) {
-      first ??= { error };
+      first ??= { serverId, error };
       stop.abort();
       transfer.close();
       return null;
@@ -89,6 +110,7 @@ async function copyOnce(services: ControlServices, input: CopyInput): Promise<vo
   try {
     const [sent, received] = await Promise.all([
       side(
+        input.from,
         services.runners.command(
           from,
           "data.send",
@@ -97,6 +119,7 @@ async function copyOnce(services: ControlServices, input: CopyInput): Promise<vo
         ),
       ),
       side(
+        to,
         services.runners.command(
           to,
           "data.receive",
@@ -111,7 +134,7 @@ async function copyOnce(services: ControlServices, input: CopyInput): Promise<vo
         ),
       ),
     ]);
-    if (first) throw (first as { error: unknown }).error;
+    if (first) throw await named(input, first);
     if (!sent || !received || sent.sha256 !== received.sha256) {
       throw new Error("What arrived doesn't match what the other server sent.");
     }

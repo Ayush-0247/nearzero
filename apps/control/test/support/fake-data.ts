@@ -34,6 +34,8 @@ export class FakeData {
   freeBytes = 1_000_000_000;
   /** Why it can't take a copy, once per entry. */
   readonly refuses: string[] = [];
+  /** Its runner is connected, but its Docker doesn't take what arrives. */
+  dockerDown = false;
   /** While set, a copy to it waits. */
   gate: Promise<void> | null = null;
   /** Volumes whose newest copy was read while a container that mounts them ran. */
@@ -76,6 +78,11 @@ export class FakeData {
     runner.extraHandlers.set("data.receive", async (params) => {
       const text = await crossing(String(params.transferId)).data;
       if (this.gate) await this.gate;
+      if (this.dockerDown) {
+        const message =
+          "Docker isn't reachable on /var/run/docker.sock. Check that Docker is running.";
+        throw Object.assign(new Error(message), { code: "docker_unavailable" });
+      }
       const refusal = this.refuses.shift();
       if (refusal) throw new Error(refusal);
       const name = nameOf(params.place as Place);

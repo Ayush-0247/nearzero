@@ -598,7 +598,7 @@ const restoreVolume: Handler<"volume.restore"> = async (params, context) => {
     // copyUIDGID off: the archive's own owners stay (a database's files keep its user).
     await docker.call("PUT", `/containers/${encodeURIComponent(holder)}/archive`, {
       query: { path: RESTORE_PATH, noOverwriteDirNonDir: true },
-      rawBody: { bytes: Bun.file(file), contentType: "application/x-tar" },
+      rawBody: { file, contentType: "application/x-tar" },
       signal: context.signal,
     });
     return { volume: params.volume, bytes: params.sizeBytes };

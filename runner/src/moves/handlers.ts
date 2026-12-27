@@ -540,7 +540,7 @@ async function unpack(
     // copyUIDGID off: the archive's own owners stay (a database's files keep its user).
     await docker.call("PUT", `/containers/${encodeURIComponent(id)}/archive`, {
       query: { path: "/", noOverwriteDirNonDir: true },
-      rawBody: { bytes: Bun.file(file), contentType: "application/x-tar" },
+      rawBody: { file, contentType: "application/x-tar" },
       signal: context.signal,
     });
   } finally {

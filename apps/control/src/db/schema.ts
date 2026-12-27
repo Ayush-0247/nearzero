@@ -634,6 +634,8 @@ export interface MovePiece {
   labels: Record<string, string>;
   bytes: number | null;
   copied: boolean;
+  /** Docker on a connected server didn't answer while it was copied, and it isn't copied yet. */
+  failing?: boolean;
 }
 
 /** What a push, a tag or a deploy webhook asked for while the service was held. */

@@ -103,9 +103,9 @@ class PretendDocker {
     const data = this.#ofPath(path).data;
     return new Response(this.cutAt === null ? data : data.slice(0, this.cutAt));
   };
-  call = async (_method: string, path: string, options: { rawBody: { bytes: Blob } }) => {
+  call = async (_method: string, path: string, options: { rawBody: { file: string } }) => {
     if (this.refuseUnpack) throw new Error("no space left on device");
-    const packed = new Uint8Array(await options.rawBody.bytes.arrayBuffer());
+    const packed = new Uint8Array(await Bun.file(options.rawBody.file).arrayBuffer());
     this.#ofPath(path).data = new Uint8Array(gunzipSync(packed));
   };
 }

@@ -153,9 +153,14 @@ const serversOf = (items: readonly MoveItemRow[]) =>
     items.flatMap((item) => (item.way === "copy" ? [item.from_server_id, item.to_server_id] : [])),
   );
 
-/** Nothing is waited for any more, once every server a copy needs is there. */
+/**
+ * Nothing is waited for any more, once every server a copy needs is there. Data that couldn't be
+ * copied although they were is waited for until it is: that a server answers other things says
+ * nothing about it, and the half hour would begin again with every try.
+ */
 async function answered(ctx: Ctx, items: readonly MoveItemRow[]): Promise<void> {
   const { db, runners } = ctx.services;
+  if (items.some((item) => item.pieces.some((piece) => piece.failing))) return;
   if ([...serversOf(items)].some((id) => !runners.isOnline(targetOf(id)))) return;
   await db
     .updateTable("project_move")
@@ -404,6 +409,7 @@ async function copyData(ctx: Ctx): Promise<void> {
     if (item.state !== "copying") await setItem(db, item, { state: "copying" });
     const waited = await copyWatched(ctx, item, piece, bytesCopied(item.pieces));
     piece.copied = true;
+    piece.failing = false;
     await setItem(db, item, { pieces: item.pieces, copied_bytes: bytesCopied(item.pieces) });
     await answered(ctx, items);
     if (waited) await stopServices(ctx);
@@ -470,6 +476,7 @@ async function copyWatched(
       from: item.from_server_id,
       to: item.to_server_id as string,
       piece,
+      nameOf: (serverId) => serverName(services, serverId),
       onProgress: (progress) => {
         read = progress.readBytes;
       },
@@ -480,7 +487,13 @@ async function copyWatched(
     if (stopping(ctx, error)) throw error;
     if (lost !== null) throw new AppError("unavailable", lost);
     if (cancel.signal.aborted) throw new MoveCancelled();
-    if (isAway(error)) throw error;
+    if (isAway(error)) {
+      if ([...serversOf([item])].every((id) => services.runners.isOnline(targetOf(id)))) {
+        piece.failing = true;
+        await setItem(services.db, item, { pieces: item.pieces });
+      }
+      throw error;
+    }
     throw new MoveStopped(
       `The data of ${item.service_name} couldn't be copied: ${reasonOf(error)}`,
     );

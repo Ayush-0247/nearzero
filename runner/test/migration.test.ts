@@ -136,10 +136,10 @@ describe("volume.restore (moving to another machine, spec 29.5)", () => {
       call: async (
         method: string,
         path: string,
-        options: { query: Record<string, unknown>; rawBody: { bytes: Blob } },
+        options: { query: Record<string, unknown>; rawBody: { file: string } },
       ) => {
         calls.push(`${method} ${path} ${JSON.stringify(options.query)}`);
-        uploaded = new Uint8Array(await options.rawBody.bytes.arrayBuffer());
+        uploaded = new Uint8Array(await Bun.file(options.rawBody.file).arrayBuffer());
       },
       removeContainer: async (id: string) => {
         calls.push(`remove ${id}`);
