@@ -33,7 +33,7 @@ import {
   listedFiles,
   rcloneConfig,
   statSize,
-  testStep,
+  testSteps,
   uploadStep,
 } from "../src/backups/rclone.ts";
 import { runSteps, type Step } from "../src/backups/steps.ts";
@@ -403,15 +403,15 @@ describe("dump and load steps (spec 08 8.3, R3-50)", () => {
   });
 
   test("a destination test from the Nearzero host reaches only the address it was checked at (R3-49)", () => {
-    const step = testStep("tools", DESTINATION, 10, [
+    const [step] = testSteps("tools", DESTINATION, 10, [
       { host: "minio.internal", address: "203.0.113.7" },
     ]);
+    const [unpinned] = testSteps("tools", DESTINATION, 10);
+    if (!step || !unpinned) throw new Error("no test step");
     expect(helperConfig(step, "11111111-2222-4333-8444-555555555555")).toMatchObject({
       HostConfig: { ExtraHosts: ["minio.internal:203.0.113.7"] },
     });
-    expect(
-      helperConfig(testStep("tools", DESTINATION, 10), "x").HostConfig as object,
-    ).not.toHaveProperty("ExtraHosts");
+    expect(helperConfig(unpinned, "x").HostConfig as object).not.toHaveProperty("ExtraHosts");
   });
 });
 

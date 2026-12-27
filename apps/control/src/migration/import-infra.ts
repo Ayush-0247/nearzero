@@ -1,13 +1,13 @@
 import {
   AppError,
-  BACKUP_PROVIDERS,
-  type BackupProvider,
   type ChannelType,
   checkChannel,
   checkHostnameInput,
   checkZoneName,
   DNS_RECORD_TYPES,
   type NotificationEvent,
+  S3_PROVIDERS,
+  type S3Provider,
   SERVER_LABEL_MAX,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -606,9 +606,9 @@ async function importAcmeStates(run: ImportRun): Promise<void> {
 // ---- Backup destinations and notification channels
 
 /** The provider as the person chose it ("AWS", "Cloudflare") to 1.0's presets; else "other". */
-function providerOf(given: string | null | undefined): BackupProvider | null {
+function providerOf(given: string | null | undefined): S3Provider | null {
   const text = (given ?? "").trim().toLowerCase();
-  const table: [RegExp, BackupProvider][] = [
+  const table: [RegExp, S3Provider][] = [
     [/^(aws|amazon|s3|amazon s3)$/, "aws"],
     [/cloudflare|^r2$/, "cloudflare-r2"],
     [/digital ?ocean|spaces/, "digitalocean"],
@@ -619,7 +619,7 @@ function providerOf(given: string | null | undefined): BackupProvider | null {
     [/^other$|^custom|^s3.compatible/, "other"],
   ];
   for (const [pattern, provider] of table) if (pattern.test(text)) return provider;
-  return (BACKUP_PROVIDERS as readonly string[]).includes(text) ? (text as BackupProvider) : null;
+  return (S3_PROVIDERS as readonly string[]).includes(text) ? (text as S3Provider) : null;
 }
 
 async function importDestination(

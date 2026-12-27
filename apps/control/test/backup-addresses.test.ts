@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { publicEndpoint, setResolver } from "../src/backups/addresses.ts";
+import { publicHost, setResolver } from "../src/backups/addresses.ts";
+import { hostOf } from "../src/backups/places.ts";
 
 /**
  * A destination tested from the Nearzero host for a workspace without a server (R3-49, spec 17.1,
@@ -8,6 +9,8 @@ import { publicEndpoint, setResolver } from "../src/backups/addresses.ts";
  */
 
 afterEach(() => setResolver(null));
+
+const publicEndpoint = (endpoint: string) => publicHost(hostOf({ provider: "other", endpoint }));
 
 function answers(table: Record<string, string[]>): void {
   setResolver(async (host) => {

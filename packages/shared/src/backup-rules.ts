@@ -9,9 +9,41 @@ import { ACCESS_MESSAGES } from "./access.ts";
 import { formatBytes } from "./bytes.ts";
 import { SERVICE_NAME_MAX } from "./project-rules.ts";
 
-// ---- Destinations (spec 17.1)
+// ---- Destinations (spec 17.1, 59)
 
-export const BACKUP_PROVIDERS = [
+/** Stores that speak S3. Audit log copies go only to these (spec 52). */
+export const S3_PROVIDERS = [
+  "aws",
+  "cloudflare-r2",
+  "google-cloud",
+  "backblaze-b2",
+  "digitalocean",
+  "hetzner",
+  "wasabi",
+  "scaleway",
+  "akamai",
+  "minio",
+  "other",
+] as const;
+export type S3Provider = (typeof S3_PROVIDERS)[number];
+
+export const BACKUP_PROVIDERS = [...S3_PROVIDERS, "azure-blob", "sftp"] as const;
+export type BackupProvider = (typeof BACKUP_PROVIDERS)[number];
+
+/** What a destination is, which says which fields it has: a bucket, a container or a folder. */
+export type DestinationKind = "s3" | "azure" | "sftp";
+
+export function destinationKind(provider: BackupProvider): DestinationKind {
+  if (provider === "azure-blob") return "azure";
+  return provider === "sftp" ? "sftp" : "s3";
+}
+
+export function isS3Provider(provider: string): provider is S3Provider {
+  return (S3_PROVIDERS as readonly string[]).includes(provider);
+}
+
+/** The providers runners before 1.4.13 know; they refuse work for any other. */
+const FIRST_PROVIDERS: readonly BackupProvider[] = [
   "aws",
   "cloudflare-r2",
   "digitalocean",
@@ -20,38 +52,140 @@ export const BACKUP_PROVIDERS = [
   "akamai",
   "minio",
   "other",
-] as const;
-export type BackupProvider = (typeof BACKUP_PROVIDERS)[number];
+];
+
+export function needsNewRunner(provider: BackupProvider): boolean {
+  return !FIRST_PROVIDERS.includes(provider);
+}
 
 export interface ProviderPreset {
   label: string;
-  /** The sample endpoint the form fills in when the provider is picked. */
+  /** An example of its endpoint, or the endpoint itself where it is always the same. */
   endpoint: string;
   region: string;
+  /** The endpoint for a region, where nothing else differs: only the region is asked. */
+  endpointOf?: string;
+  /** Fields this provider's stores don't need asked: always the same, or read from the endpoint. */
+  hides?: readonly ("endpoint" | "region")[];
+  /** Where the provider shows the keys to paste, in its own words. */
+  keysHint?: string;
+  /** Where the provider shows the endpoint, for those whose endpoint is asked. */
+  endpointHint?: string;
 }
 
 export const PROVIDER_PRESETS: Record<BackupProvider, ProviderPreset> = {
-  aws: { label: "Amazon S3", endpoint: "https://s3.us-east-1.amazonaws.com", region: "us-east-1" },
+  aws: {
+    label: "Amazon S3",
+    endpoint: "https://s3.us-east-1.amazonaws.com",
+    region: "us-east-1",
+    endpointOf: "https://s3.{region}.amazonaws.com",
+    keysHint:
+      "In the AWS console: your name at the top right, Security credentials, Create access key.",
+  },
   "cloudflare-r2": {
     label: "Cloudflare R2",
     endpoint: "https://<account-id>.r2.cloudflarestorage.com",
     region: "auto",
+    hides: ["region"],
+    keysHint:
+      "In Cloudflare: R2, Overview, Manage next to API Tokens. Make one with Object Read and Write.",
+    endpointHint: "Cloudflare shows it with the keys, when the API token is made.",
+  },
+  "google-cloud": {
+    label: "Google Cloud Storage",
+    endpoint: "https://storage.googleapis.com",
+    region: "auto",
+    hides: ["endpoint", "region"],
+    keysHint:
+      "In the Google Cloud console: Cloud Storage, Settings, Interoperability, Create a key for a service account.",
+  },
+  "backblaze-b2": {
+    label: "Backblaze B2",
+    endpoint: "https://s3.us-west-004.backblazeb2.com",
+    region: "auto",
+    hides: ["region"],
+    keysHint:
+      "In Backblaze: Application Keys, Add a New Application Key. Its keyID is the access key ID, its applicationKey the secret.",
+    endpointHint: "The region in it is the bucket's own.",
   },
   digitalocean: {
     label: "DigitalOcean Spaces",
     endpoint: "https://nyc3.digitaloceanspaces.com",
     region: "nyc3",
+    endpointOf: "https://{region}.digitaloceanspaces.com",
+    keysHint: "In DigitalOcean: Spaces Object Storage, Access Keys, Create Access Key.",
   },
-  wasabi: { label: "Wasabi", endpoint: "https://s3.us-east-1.wasabisys.com", region: "us-east-1" },
-  scaleway: { label: "Scaleway", endpoint: "https://s3.fr-par.scw.cloud", region: "fr-par" },
+  hetzner: {
+    label: "Hetzner Object Storage",
+    endpoint: "https://fsn1.your-objectstorage.com",
+    region: "fsn1",
+    endpointOf: "https://{region}.your-objectstorage.com",
+    keysHint:
+      "In the Hetzner Console: the project, Security, S3 Credentials, Generate credentials.",
+  },
+  wasabi: {
+    label: "Wasabi",
+    endpoint: "https://s3.us-east-1.wasabisys.com",
+    region: "us-east-1",
+    endpointOf: "https://s3.{region}.wasabisys.com",
+  },
+  scaleway: {
+    label: "Scaleway",
+    endpoint: "https://s3.fr-par.scw.cloud",
+    region: "fr-par",
+    endpointOf: "https://s3.{region}.scw.cloud",
+    keysHint:
+      "In the Scaleway console: Identity and Access Management, API keys, Generate API key.",
+  },
   akamai: {
     label: "Akamai (Linode)",
     endpoint: "https://us-east-1.linodeobjects.com",
     region: "us-east-1",
+    endpointOf: "https://{region}.linodeobjects.com",
+    keysHint: "In Cloud Manager: Object Storage, Access Keys, Create Access Key.",
   },
   minio: { label: "MinIO", endpoint: "https://minio.example.com:9000", region: "us-east-1" },
   other: { label: "Other S3-compatible", endpoint: "https://s3.example.com", region: "auto" },
+  "azure-blob": {
+    label: "Azure Blob Storage",
+    endpoint: "",
+    region: "auto",
+    keysHint: "In the Azure portal: the storage account, Security + networking, Access keys.",
+  },
+  sftp: { label: "SFTP server", endpoint: "", region: "auto" },
 };
+
+/** The order they are offered in: the best known first, and what fits anything else last. */
+export const PROVIDER_ORDER: readonly BackupProvider[] = [
+  "aws",
+  "cloudflare-r2",
+  "google-cloud",
+  "azure-blob",
+  "backblaze-b2",
+  "digitalocean",
+  "hetzner",
+  "wasabi",
+  "scaleway",
+  "akamai",
+  "minio",
+  "other",
+  "sftp",
+];
+
+/**
+ * The region requests are signed for. Backblaze and Hetzner name it in the endpoint and refuse
+ * "auto", so it is read from there when nothing else was typed.
+ */
+export function signingRegion(provider: BackupProvider, endpoint: string, region: string): string {
+  if (region !== "" && region !== "auto") return region;
+  if (provider === "backblaze-b2") {
+    return /^https?:\/\/s3\.([a-z0-9-]+)\.backblazeb2\.com/i.exec(endpoint)?.[1] ?? "auto";
+  }
+  if (provider === "hetzner") {
+    return /^https?:\/\/([a-z0-9-]+)\.your-objectstorage\.com/i.exec(endpoint)?.[1] ?? "auto";
+  }
+  return "auto";
+}
 
 export const DESTINATION_NAME_MAX = 100;
 export const BUCKET_MAX = 255;
@@ -94,15 +228,153 @@ export function endpointProblem(value: string): string | null {
   return null;
 }
 
+// Azure Blob Storage (spec 59.3)
+
+const AZURE_ACCOUNT = /^[a-z0-9]{3,24}$/;
+const AZURE_CONTAINER = /^(?=.{3,63}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function azureAccountProblem(value: string): string | null {
+  if (value === "") return "Enter the storage account's name.";
+  return AZURE_ACCOUNT.test(value)
+    ? null
+    : "Enter the storage account's name: 3 to 24 lowercase letters and numbers, without the rest of its address.";
+}
+
+export function azureContainerProblem(value: string): string | null {
+  if (value === "") return "Enter the container's name.";
+  return AZURE_CONTAINER.test(value)
+    ? null
+    : "Enter a container name: 3 to 63 lowercase letters, numbers and single dashes.";
+}
+
+export function azureKeyProblem(value: string): string | null {
+  if (/AccountKey=/i.test(value))
+    return "That's the whole connection string. Paste only the key from it, the part after AccountKey=.";
+  return /^[A-Za-z0-9+/]{16,}={0,2}$/.test(value)
+    ? null
+    : "Paste one of the storage account's access keys, from Security + networking in Azure.";
+}
+
+export function azureEndpoint(account: string): string {
+  return `https://${account}.blob.core.windows.net`;
+}
+
+// SFTP (spec 59.4)
+
+export const SFTP_HOST_MAX = 253;
+export const SFTP_USER_MAX = 128;
+export const SFTP_FOLDER_MAX = 255;
+export const SFTP_PASSWORD_MAX = 512;
+export const SFTP_KEY_MAX = 16_384;
+
+const HOST_NAME =
+  /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*$/;
+/** Nothing rclone's settings file or a shell would read as more than text. */
+const SFTP_USER = /^[A-Za-z0-9_][A-Za-z0-9._@+=/-]*$/;
+
+/** An IPv6 address as it is written, without brackets; null for anything else. */
+function plainIpv6(value: string): string | null {
+  const bare = value.replace(/^\[|\]$/g, "");
+  if (!/^[0-9a-f:.]+$/i.test(bare) || !bare.includes(":")) return null;
+  try {
+    return new URL(`http://[${bare}]`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+}
+
+/** The host as it is kept and written in the known hosts: lowercase, an IPv6 without brackets. */
+export function cleanSftpHost(value: string): string {
+  const host = value.trim().toLowerCase().replace(/\.$/, "");
+  return plainIpv6(host) ?? host;
+}
+
+export function sftpHostProblem(value: string): string | null {
+  if (value === "") return "Enter the server's address, like backup.example.com.";
+  if (/^[a-z]+:\/\//i.test(value) || value.includes("/") || value.includes("@"))
+    return "Enter only the server's address, like backup.example.com. The port, user name and folder have their own fields.";
+  if (plainIpv6(value) !== null || HOST_NAME.test(value)) return null;
+  return "Enter the server's address: a name like backup.example.com, or an IP address.";
+}
+
+export function sftpPortProblem(value: number): string | null {
+  return Number.isInteger(value) && value >= 1 && value <= 65_535
+    ? null
+    : "Enter a port from 1 to 65535. SFTP is usually on 22.";
+}
+
+export function sftpUserProblem(value: string): string | null {
+  if (value === "") return "Enter the user name to sign in with.";
+  return SFTP_USER.test(value)
+    ? null
+    : "Enter a user name without spaces: letters, numbers and . _ @ + = / -";
+}
+
+/** The folder as it is kept: no slash at its end, one between its parts. */
+export function cleanSftpFolder(value: string): string {
+  const folder = value.trim().replace(/\/{2,}/g, "/");
+  return folder === "/" ? folder : folder.replace(/\/$/, "");
+}
+
+export function sftpFolderProblem(value: string): string | null {
+  if (value === "") return "Enter the folder backups go to, like backups or /mnt/backups.";
+  if (value === "/") return "Enter a folder inside the server, like /backups.";
+  const parts = value.replace(/^\//, "").split("/");
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: that is what is refused
+  if (parts.some((part) => part === "." || part === "..") || /[\u0000-\u001f\u007f\\]/.test(value))
+    return "Enter a plain folder path, like backups or /mnt/backups, without . or .. parts.";
+  if (/^~/.test(value))
+    return "Leave out the ~: a folder without a slash in front is in the user's home folder.";
+  return null;
+}
+
+/** Host key types Nearzero accepts, with the names people know them by. */
+export const HOST_KEY_TYPES: Record<string, string> = {
+  "ssh-ed25519": "ED25519",
+  "ecdsa-sha2-nistp256": "ECDSA",
+  "ecdsa-sha2-nistp384": "ECDSA",
+  "ecdsa-sha2-nistp521": "ECDSA",
+  "ssh-rsa": "RSA",
+};
+
+/** What to run on a server to see its own key, for "Is this your server?" (spec 59.4). */
+export const HOST_KEY_COMMAND: readonly { type: string; command: string }[] = [
+  { type: "ED25519", command: "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" },
+  { type: "ECDSA", command: "ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub" },
+  { type: "RSA", command: "ssh-keygen -lf /etc/ssh/ssh_host_rsa_key.pub" },
+];
+
+/** "ssh-ed25519 AAAA…": a host key as one line, as it is saved. */
+export function hostKeyProblem(value: string): string | null {
+  const [type = "", body = "", ...rest] = value.split(" ");
+  if (rest.length === 0 && type in HOST_KEY_TYPES && /^[A-Za-z0-9+/]{40,2800}={0,2}$/.test(body))
+    return null;
+  return DESTINATION_MESSAGES.hostKeyFirst;
+}
+
+/** Where a destination's files go, in words: "the bucket acme-backups". */
+export function destinationPlace(provider: BackupProvider, bucket: string): string {
+  const kind = destinationKind(provider);
+  return `the ${kind === "azure" ? "container" : kind === "sftp" ? "folder" : "bucket"} ${bucket}`;
+}
+
 export const DESTINATION_MESSAGES = {
   keysHint: "Use a key that can only reach this bucket. Nearzero never shows the keys again.",
+  hostKeyFirst: "Check the server's key first, so backups only ever go to that server.",
+  hostKeyChanged:
+    "The server showed another key than the one saved here, so nothing was sent to it. If the server was set up again, edit this destination and check its new key.",
+  passwordOrKey: "Enter the user's password or a private key.",
+  passwordAgain:
+    "Type the password again. A saved one only ever goes to the server it was saved for.",
+  kindStays:
+    "A destination keeps its kind of storage. Add a new destination for another kind instead.",
   keysSaved: "Saved, leave blank to keep",
-  regionHint: "Or auto",
   added: "Destination added",
   saved: "Destination saved",
-  deleteText:
-    "Backup schedules that write to it are removed too. Files already in the bucket stay there.",
+  deleteText: "Backup schedules that write to it are removed too. Files already there stay.",
   testFailed: "Could not reach the bucket. Check the endpoint, bucket, region and keys.",
+  testFailedAzure: "Could not reach the container. Check the account, its key and the container.",
+  testFailedSftp: "Could not use the server. Check the address, user name, sign in and folder.",
   noServer:
     "Nearzero tests a destination from one of your servers, and none is connected. Add a server, or connect its runner, then test again.",
   keysUnreadable:
@@ -116,8 +388,15 @@ export const DESTINATION_MESSAGES = {
     "Other backups use this destination too, so you can't change where it points or remove it.",
 } as const;
 
-export function destinationTestOk(bucket: string): string {
-  return `Connected. Nearzero can list ${bucket}.`;
+export function destinationTestOk(bucket: string, kind: DestinationKind = "s3"): string {
+  return kind === "sftp"
+    ? `Connected. Nearzero can write to ${bucket}.`
+    : `Connected. Nearzero can list ${bucket}.`;
+}
+
+export function destinationTestFailed(kind: DestinationKind): string {
+  if (kind === "azure") return DESTINATION_MESSAGES.testFailedAzure;
+  return kind === "sftp" ? DESTINATION_MESSAGES.testFailedSftp : DESTINATION_MESSAGES.testFailed;
 }
 
 /**
@@ -134,8 +413,8 @@ export function duplicateDestinationMessage(_name?: string): string {
 }
 
 export function destinationDeletedMessage(schedules: number): string {
-  if (schedules === 0) return "Destination deleted. Files already in the bucket stay there.";
-  return `Destination deleted with the ${schedules === 1 ? "backup schedule" : `${schedules} backup schedules`} that wrote to it. Files already in the bucket stay there.`;
+  if (schedules === 0) return "Destination deleted. Files already there stay.";
+  return `Destination deleted with the ${schedules === 1 ? "backup schedule" : `${schedules} backup schedules`} that wrote to it. Files already there stay.`;
 }
 
 // ---- Schedules (spec 08 8.3, 17.3)
@@ -850,6 +1129,9 @@ export function keepWords(keep: number | null): string {
   return `Keeps last ${keep}`;
 }
 
+/** The folder one-time backups go to (spec 59.5): no schedule's Keep ever deletes them. */
+export const ONCE_FOLDER = "manual";
+
 export const BACKUP_MESSAGES = {
   noDestination: "Add a destination first",
   askAdmin: "Ask an owner or admin to add a backup destination.",
@@ -864,8 +1146,12 @@ export const BACKUP_MESSAGES = {
   runReplaced: "A backup was already waiting; this one takes its place.",
   scheduleAdded: "Backup schedule added",
   scheduleSaved: "Backup schedule saved",
-  scheduleDeleted: "Backup schedule deleted. Backups already in the bucket stay.",
-  deleteScheduleText: "Backups already in the bucket stay.",
+  scheduleDeleted: "Backup schedule deleted. Backups already made stay.",
+  deleteScheduleText: "Backups already made stay where they are.",
+  /** Back up now, without a schedule (spec 59.5). */
+  onceStarted: "Backup started. Follow it under One-time backups.",
+  onceRunning:
+    "A one-time backup to that destination is already running. Start another when it has finished.",
   restoreDatabaseWarning: "The restore overwrites the data in this database. It can't be undone.",
   restoreVolumeWarning: "This overwrites the volume. It can't be undone.",
   libsqlRestoreLimit:

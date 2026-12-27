@@ -1,9 +1,11 @@
 import {
   AppError,
   BACKUP_MESSAGES,
+  backUpNowRequestSchema,
   createDestinationRequestSchema,
   createScheduleRequestSchema,
   listFilesQuerySchema,
+  readHostKeyRequestSchema,
   restoreRequestSchema,
   testDestinationRequestSchema,
   testDestinationValuesRequestSchema,
@@ -26,6 +28,7 @@ import {
   destinationTarget,
   getDestination,
   listDestinations,
+  readHostKey,
   testDestination,
   testDestinationValues,
   updateDestination,
@@ -35,8 +38,9 @@ import { RunReaders } from "./readers.ts";
 import { testRestoreNow } from "./restore-tests.ts";
 import { type RunEvent, type RunRow, type RunView, readRunLog, runBus, runView } from "./runs.ts";
 import {
+  backUpNow,
   backupsPanel,
-  createSchedule,
+  createSchedules,
   deleteSchedule,
   runScheduleNow,
   serviceFor,
@@ -139,6 +143,13 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json(await testDestinationValues(services, actor, input));
   });
 
+  // An SFTP server's own key, read before anything is sent to it (spec 59.4).
+  app.post("/backup-destinations/host-key", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = await readBody(c, readHostKeyRequestSchema);
+    return c.json(await readHostKey(services, actor, input));
+  });
+
   app.post("/backup-destinations/:id/test", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const raw = c.req.header("content-type")?.includes("json")
@@ -158,8 +169,21 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
   app.post("/services/:serviceId/backup-schedules", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const input = await readBody(c, createScheduleRequestSchema);
-    const schedule = await createSchedule(services, actor, c.req.param("serviceId"), input);
-    return c.json({ schedule, message: "Backup schedule added" }, 201);
+    const schedules = await createSchedules(services, actor, c.req.param("serviceId"), input);
+    const [schedule] = schedules;
+    const message =
+      schedules.length === 1
+        ? BACKUP_MESSAGES.scheduleAdded
+        : `${schedules.length} backup schedules added`;
+    return c.json({ schedule, schedules, message }, 201);
+  });
+
+  // Back up now without a schedule (spec 59.5): answers at once, as Run now does.
+  app.post("/services/:serviceId/backup-now", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = await readBody(c, backUpNowRequestSchema);
+    const key = requestKeyOf(c.req.header("idempotency-key"));
+    return c.json(await backUpNow(services, actor, c.req.param("serviceId"), input, key), 202);
   });
 
   app.patch("/backup-schedules/:id", async (c) => {

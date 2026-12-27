@@ -38,12 +38,19 @@ const fillFor = (destination: DestinationList["destinations"][number]) =>
     id: destination.id,
     name: destination.name,
     provider: destination.provider,
-    endpoint: destination.endpoint,
-    bucket: destination.bucket,
-    region: destination.region,
-    accessKeyId: "",
-    secretAccessKey: "",
+    ...(destination.sftp
+      ? { ...destination.sftp, port: String(destination.sftp.port) }
+      : (destination.azure ?? {
+          endpoint: destination.endpoint,
+          bucket: destination.bucket,
+          region: destination.region,
+        })),
   });
+/** Where it is, in one line: a server is named the way people sign in to it. */
+const addressOf = ({ sftp, endpoint }: DestinationList["destinations"][number]) =>
+  sftp
+    ? `${sftp.user}@${sftp.host.includes(":") ? `[${sftp.host}]` : sftp.host}${sftp.port === 22 ? "" : `:${sftp.port}`}`
+    : endpoint;
 const savedOn = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", {
     year: "numeric",
@@ -53,7 +60,7 @@ const savedOn = (iso: string) =>
   });
 ---
 
-<SettingsLayout ctx={ctx} current="backups" title="Backup destinations" info="Backups are written to these buckets. Schedule them from an app's or a database's Backups tab.">
+<SettingsLayout ctx={ctx} current="backups" title="Backup destinations" info="Backups are written to these places. Make them from an app's or a database's Backups tab.">
   <Fragment slot="actions">
     {
       list?.can.manage && list.destinations.length > 0 && (
@@ -73,7 +80,7 @@ const savedOn = (iso: string) =>
             title="No destinations yet"
             text={
               can.manage
-                ? "Add an S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO and others) to back up databases and volumes."
+                ? "Add a bucket, an Azure container or your own server over SFTP to back up databases and volumes."
                 : "Ask an owner or admin to add a backup destination."
             }
           >
@@ -84,9 +91,9 @@ const savedOn = (iso: string) =>
             <thead role="rowgroup">
               <tr role="row">
                 <th role="columnheader">Name</th>
-                <th role="columnheader">Provider</th>
-                <th role="columnheader">Bucket</th>
-                <th role="columnheader">Endpoint</th>
+                <th role="columnheader">Storage</th>
+                <th role="columnheader">Bucket or folder</th>
+                <th role="columnheader">Address</th>
                 <th role="columnheader" class="nz-col-actions">Actions</th>
               </tr>
             </thead>
@@ -108,12 +115,12 @@ const savedOn = (iso: string) =>
                       {destination.name}
                     </p>
                   </td>
-                  <td role="cell" data-label="Provider" class="nz-dim">{destination.providerLabel}</td>
-                  <td role="cell" data-label="Bucket">
+                  <td role="cell" data-label="Storage" class="nz-dim">{destination.providerLabel}</td>
+                  <td role="cell" data-label={destination.kind === "sftp" ? "Folder" : destination.kind === "azure" ? "Container" : "Bucket"}>
                     <code class="nz-code nz-dim">{destination.bucket}</code>
                   </td>
-                  <td role="cell" data-label="Endpoint" class="nz-backup-endpoint">
-                    <span class="nz-truncate nz-code nz-dim">{destination.endpoint}</span>
+                  <td role="cell" data-label="Address" class="nz-backup-endpoint">
+                    <span class="nz-truncate nz-code nz-dim">{addressOf(destination)}</span>
                     {!destination.keys.readable && (
                       <span class="nz-small nz-inline-error">The keys can't be read any more. Edit it and paste them again.</span>
                     )}

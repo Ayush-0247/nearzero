@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import type { RunnerDestination } from "@nearzero/shared";
+import type { S3Destination } from "@nearzero/shared";
 
 /**
  * One signed upload to an S3 compatible bucket (spec 52.2), for copies of the audit log. The
@@ -84,7 +84,7 @@ const HOST_BUCKET = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
  * recommends, and every other store by path (endpoint/bucket/key), as rclone does for them.
  */
 export function objectAddress(
-  destination: Pick<RunnerDestination, "provider" | "endpoint" | "bucket">,
+  destination: Pick<S3Destination, "provider" | "endpoint" | "bucket">,
   key: string,
 ): { url: URL; path: string } {
   const endpoint = new URL(destination.endpoint);
@@ -110,7 +110,7 @@ export interface ObjectRequest {
 
 /** A PUT of one object, signed and ready to send. */
 export function putObjectRequest(
-  destination: RunnerDestination,
+  destination: S3Destination,
   key: string,
   body: Uint8Array,
   contentType: string,

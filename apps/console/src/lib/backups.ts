@@ -1,4 +1,5 @@
 import { type BackupRunStatus, formatBytes } from "@nearzero/shared/browser";
+import type { BackupRunView } from "./data/backups.ts";
 import { calendarTime } from "./time.ts";
 
 /**
@@ -47,6 +48,31 @@ export function testLine(
     return { text: `Restore not tested ${when}`, detail: test.error ?? "" };
   }
   return { text: "Testing a restore", detail: "" };
+}
+
+/** What Restore opens on when it is pressed on a row (R3-46, spec 59.5). */
+export interface RestoreFill {
+  destinationId: string;
+  folder: string;
+  database: string;
+  volume: string;
+  /** The one file to pick; else the newest in the folder. */
+  key?: string;
+}
+
+export function onceRestoreFill(run: BackupRunView): RestoreFill {
+  return {
+    destinationId: run.destination.id ?? "",
+    folder: run.folder ?? "",
+    database: run.database ?? "",
+    volume: run.volume ?? "",
+    key: run.file?.key ?? "",
+  };
+}
+
+/** A finished one-time backup in a few words: "2 hours ago · 48.0 MB". */
+export function onceText(run: BackupRunView, when: string): string {
+  return [when, sizeText(run.file?.sizeBytes)].filter(Boolean).join(" · ");
 }
 
 export function sizeText(bytes: number | null | undefined): string {

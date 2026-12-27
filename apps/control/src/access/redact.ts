@@ -181,7 +181,8 @@ export function redacts(redact: Redactor): boolean {
 
 /**
  * Everything that names a destination in a log, a notification or a chat (32.23a, 32.28f): its
- * name, its bucket, and its endpoint's host, alone and in path-style and virtual-hosted addresses.
+ * name, its bucket (or container, or folder), and its endpoint's host, alone and in path-style and
+ * virtual-hosted addresses; for Azure the account too (spec 59.3).
  */
 export function destinationWords(
   row: { name: string; bucket: string | null; endpoint: string | null } | undefined,
@@ -208,6 +209,10 @@ export function destinationWords(
       }
       words.push(`${url.protocol}//${host}`, host);
     }
+    // An SFTP server by its IPv6 address, as errors write it without its brackets.
+    if (url.hostname.startsWith("[")) words.push(url.hostname.slice(1, -1));
+    const [, account] = /^([a-z0-9]+)\.blob\.core\.windows\.net$/.exec(url.hostname) ?? [];
+    if (account) words.push(account);
   }
   return words;
 }

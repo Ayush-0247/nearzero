@@ -1,0 +1,68 @@
+---
+import type { BackupsPanelView } from "../../lib/data/index.ts";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+import Switch from "../ui/Switch.astro";
+
+/**
+ * Back up now, without a schedule (spec 59.5): where to, and which database or volume. The file
+ * goes to the folder "manual" and stays until somebody deletes it there. client/backups.ts starts
+ * it and the Backups tab lists it under One-time backups.
+ */
+interface Props {
+  panel: BackupsPanelView;
+}
+
+const { panel } = Astro.props;
+const database = panel.kind === "database";
+const kind = panel.service.kind;
+const destinations = panel.destinations.map((item, index) => ({
+  value: item.id,
+  label: `${item.name} (${item.bucket})`,
+  selected: index === 0,
+}));
+const volumes = (panel.volumes?.volumes ?? []).map((volume, index) => ({
+  value: volume.name,
+  label: volume.name,
+  selected: index === 0,
+}));
+---
+
+<Dialog id="nz-backup-now" title="Back up now" info="One backup, right away. It stays in your storage until you delete it there.">
+  <form method="post" class="nz-form" data-backup-now-form data-service-id={panel.service.id} data-scripted novalidate>
+    <FormError />
+    <Field id="nz-backup-now-destination" name="destinationId" label="Destination" as="select" options={destinations} />
+    {
+      database && kind !== "libsql" && (
+        <Field
+          id="nz-backup-now-database"
+          name="database"
+          label="Database"
+          value={panel.defaultDatabase ?? ""}
+          placeholder={kind === "mongodb" ? "All databases" : ""}
+          autocomplete="off"
+          spellcheck="false"
+        />
+      )
+    }
+    {
+      !database && (
+        <>
+          <Field id="nz-backup-now-volume" name="volume" label="Volume" as="select" options={volumes} />
+          <Switch
+            id="nz-backup-now-stop"
+            name="stopService"
+            label="Stop the service while copying"
+            description="For consistent copies. It starts again as soon as the copy is made."
+          />
+        </>
+      )
+    }
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" type="submit">Back up now</Button>
+    </div>
+  </form>
+</Dialog>

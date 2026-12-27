@@ -12,6 +12,9 @@ import Switch from "../ui/Switch.astro";
  * volume to copy (with "Stop the service while copying"), the schedule (a preset or a 5-field
  * cron, in the server's time zone), the folder, Keep, and On. One dialog serves both;
  * client/backups.ts switches it and keeps the cron field in step with the preset.
+ *
+ * With several destinations to choose from, adding ticks one or more and each gets a schedule of
+ * its own (spec 59.5); a saved schedule has one.
  */
 interface Props {
   panel: BackupsPanelView;
@@ -47,21 +50,38 @@ const databaseHint =
     : "Which database to dump.";
 ---
 
-<Dialog id="nz-schedule" title="Add backup" info={database ? "A scheduled dump of this database." : "A scheduled copy of one of this service's volumes."}>
+<Dialog id="nz-schedule" title="Add schedule" info={database ? "A scheduled dump of this database." : "A scheduled copy of one of this service's volumes."}>
   <form
     method="post"
     class="nz-form"
     data-schedule-form
     data-service-id={panel.service.id}
     data-api={`POST /services/${panel.service.id}/backup-schedules`}
-    data-api-toast="Backup schedule saved"
     data-cron-presets={cronByPreset}
     data-validate
     novalidate
   >
     <FormError />
     <input type="hidden" name="id" value="" />
-    <Field id="nz-schedule-destination" name="destinationId" label="Destination" as="select" options={destinations} />
+    {
+      destinations.length > 1 && (
+        <fieldset class="nz-choice-list" data-field data-schedule-several>
+          <legend class="nz-label">Destinations</legend>
+          {panel.destinations.map((item, index) => (
+            <label class="nz-check">
+              <input type="checkbox" name="destinationIds" value={item.id} data-json="list" checked={index === 0} />
+              <span class="nz-wrap-any">
+                {item.name} <span class="nz-dim">{item.bucket}</span>
+              </span>
+            </label>
+          ))}
+          <p class="nz-field-error" data-field-error hidden />
+        </fieldset>
+      )
+    }
+    <div data-schedule-one hidden={destinations.length > 1}>
+      <Field id="nz-schedule-destination" name="destinationId" label="Destination" as="select" options={destinations} />
+    </div>
     {
       database && kind !== "libsql" && (
         <Field
@@ -138,7 +158,7 @@ const databaseHint =
     <Switch id="nz-schedule-enabled" name="enabled" label="On" description="Paused schedules don't run until switched on again." checked />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>
-      <Button variant="primary" type="submit" data-schedule-submit>Add backup</Button>
+      <Button variant="primary" type="submit" data-schedule-submit>Add schedule</Button>
     </div>
   </form>
 </Dialog>

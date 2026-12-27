@@ -3,12 +3,13 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
-import { FakeRunner } from "../test-support/fake-runner.ts";
+import { addBackupDatabase } from "../test-support/backup-database.ts";
+import type { FakeRunner } from "../test-support/fake-runner.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
  * Backups end to end through the console (spec 08 8.3, 17.1, 17.2): the owner adds a
- * destination in Settings → Backups and tests it, adds a backup to a Postgres database, runs it
+ * destination in Settings → Backups and tests it, schedules backups of a Postgres database, runs it
  * now and watches its row turn Succeeded without a reload, tests a restore of it (spec 53.2),
  * restores it into a new database (53.4), then over the live one with the typed name, following
  * the live log to "Restored". The server is a pretend runner that speaks the
@@ -74,56 +75,7 @@ beforeAll(async () => {
   });
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
-  await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/finish");
-  // A server whose runner is the pretend one, and a Postgres database on it.
-  const generated = await api.call<{ publicKey: string; privateKey: string }>(
-    "POST",
-    "/ssh-keys/generate",
-    { type: "ed25519", name: "fake" },
-  );
-  const key = await api.call<{ key: { id: string } }>("POST", "/ssh-keys", {
-    name: "fake",
-    publicKey: generated.publicKey,
-    privateKey: generated.privateKey,
-  });
-  const server = await api.call<{ server: { id: string } }>("POST", "/servers", {
-    name: "Fake server",
-    sshKeyId: key.key.id,
-    address: "203.0.113.10",
-    port: 22,
-    sshUser: "root",
-  });
-  const join = await api.call<{ token: string }>(
-    "POST",
-    `/servers/${server.server.id}/join-command`,
-  );
-  runner = await FakeRunner.join(stack.controlUrl, join.token);
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const view = await api.call<{ server: { readiness: string } }>(
-      "GET",
-      `/servers/${server.server.id}`,
-    );
-    if (view.server.readiness === "ready") break;
-    if (Date.now() > deadline)
-      throw new Error(`the fake server never became ready (${view.server.readiness})`);
-    await Bun.sleep(300);
-  }
-  const project = await api.call<{ project: { id: string }; environmentId: string }>(
-    "POST",
-    "/projects",
-    {
-      name: "storefront",
-    },
-  );
-  const database = await api.call<{ service: { id: string } }>(
-    "POST",
-    `/environments/${project.environmentId}/services`,
-    { kind: "postgres", name: "db", serverId: server.server.id },
-  );
-  runner.services.add(database.service.id);
-  databasePath = `/acme/dashboard/projects/${project.project.id}/${project.environmentId}/services/${database.service.id}/backups`;
+  ({ runner, backupsPath: databasePath } = await addBackupDatabase(stack, api));
 
   browser = await chromium.launch();
   context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -151,7 +103,7 @@ describe("backups through the console", () => {
     await dialog.waitFor({ state: "visible" });
     await dialog.locator("#nz-destination-name").fill("Offsite");
     await dialog.locator("#nz-destination-provider").selectOption("minio");
-    expect(await dialog.locator("#nz-destination-endpoint").inputValue()).toBe(
+    expect(await dialog.locator("#nz-destination-endpoint").getAttribute("placeholder")).toBe(
       "https://minio.example.com:9000",
     );
     await dialog.locator("#nz-destination-endpoint").fill("http://minio.internal:9000");
@@ -170,7 +122,7 @@ describe("backups through the console", () => {
 
   test("a backup is added, run now, and its row turns Succeeded without a reload", async () => {
     await page.goto(`${stack.consoleUrl}${databasePath}`);
-    await page.getByRole("button", { name: "Add backup", exact: true }).click();
+    await page.getByRole("button", { name: "Add schedule", exact: true }).click();
     const dialog = page.locator("#nz-schedule");
     await dialog.waitFor({ state: "visible" });
     expect(await dialog.locator("#nz-schedule-cron-hint").textContent()).toContain(
@@ -179,13 +131,15 @@ describe("backups through the console", () => {
     await dialog.locator("#nz-schedule-keep").fill("2");
     // Weekly restore tests are on for a new schedule (spec 53.2).
     expect(await dialog.locator("#nz-schedule-test").isChecked()).toBe(true);
-    await dialog.getByRole("button", { name: "Add backup", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add schedule", exact: true }).click();
     expect(await toast("Backup schedule added")).toContain("added");
     const row = page.locator("[data-schedule-row]").first();
     await row.waitFor();
     expect(await row.textContent()).toContain("Every day at 03:00");
     expect(await row.textContent()).toContain("Keeps last 2");
     expect(await row.textContent()).toContain("Not run yet");
+    // Nothing to test yet, so testing isn't offered.
+    expect(await row.locator("[data-backup-test]").getAttribute("hidden")).not.toBeNull();
     const marker = await page.evaluate(() => {
       (window as unknown as { nzMarker: number }).nzMarker = 42;
       return 42;
@@ -256,7 +210,7 @@ describe("backups through the console", () => {
     await row.getByRole("button", { name: "Restore", exact: true }).click();
     const dialog = page.locator("#nz-restore");
     await dialog.waitFor({ state: "visible" });
-    await dialog.getByRole("button", { name: "Find backups" }).click();
+    // Pressed on a row, it lists that schedule's backups at once (spec 59.5).
     await dialog.locator('input[name="restoreKey"]').first().waitFor();
     await dialog.getByRole("button", { name: "Continue", exact: true }).click();
     // The new database comes first: a name, and nothing to confirm.

@@ -1,25 +1,34 @@
-import { restoreIntoWarning } from "@nearzero/shared/browser";
+import { BACKUP_MESSAGES, restoreIntoWarning } from "@nearzero/shared/browser";
 import { apiErrorFrom, unreachableError } from "../lib/api-error.ts";
-import { pillOfRun, sizeText, testLine } from "../lib/backups.ts";
+import {
+  onceRestoreFill,
+  onceText,
+  pillOfRun,
+  type RestoreFill,
+  sizeText,
+  testLine,
+} from "../lib/backups.ts";
 import type { BackupRunView } from "../lib/data/backups.ts";
 import { plainLog } from "../lib/log-text.ts";
 import { randomId } from "../lib/random-id.ts";
-import { asApiError, callApi, clearErrors, refreshPage, showErrors } from "./api.ts";
+import {
+  asApiError,
+  callApi,
+  clearErrors,
+  formBody,
+  refreshPage,
+  setBusy,
+  showErrors,
+} from "./api.ts";
 import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
 /**
- * Backups in the browser (spec 08 8.3, 17): the destination dialog (add or edit, the provider's
- * sample endpoint, Test), the schedule dialog (presets and cron), Run now (answers at once; the
- * row then follows the run live), each run's log, and the restore steps with their live log.
- * Requests that start a run carry an Idempotency-Key, so a retry never starts a second one.
+ * A service's backups in the browser (spec 08 8.3, 17, 59.5): the schedule dialog (one or several
+ * destinations, presets and cron), Run now and Back up now (they answer at once; the row then
+ * follows the run live), each run's log, and the restore steps with their live log. Requests that
+ * start a run carry an Idempotency-Key, so a retry never starts a second one.
  */
-
-interface ProviderPreset {
-  label: string;
-  endpoint: string;
-  region: string;
-}
 
 /** POST with an Idempotency-Key header (the shared callApi has no header option). */
 async function startRun<T>(path: string, body: unknown): Promise<T> {
@@ -49,171 +58,11 @@ async function startRun<T>(path: string, body: unknown): Promise<T> {
   return parsed as T;
 }
 
-// ---------- Destinations (Settings → Backups)
-
-function destinationDialog(): HTMLDialogElement | null {
-  return document.querySelector<HTMLDialogElement>("#nz-destination");
-}
-
 function setValue(form: HTMLFormElement, name: string, value: string): void {
   const field = form.querySelector<HTMLInputElement | HTMLSelectElement>(
     `[name="${CSS.escape(name)}"]`,
   );
   if (field) field.value = value;
-}
-
-function openDestination(trigger: HTMLElement): void {
-  const dialog = destinationDialog();
-  const form = dialog?.querySelector<HTMLFormElement>("[data-destination-form]");
-  if (!dialog || !form) return;
-  const edit = trigger.dataset.destinationOpen === "edit";
-  form.reset();
-  clearErrors(form);
-  let values: Record<string, string> = {};
-  try {
-    values = JSON.parse(trigger.dataset.dialogFill ?? "{}") as Record<string, string>;
-  } catch {
-    values = {};
-  }
-  for (const [name, value] of Object.entries(values)) setValue(form, name, String(value ?? ""));
-  if (!edit) setValue(form, "id", "");
-  form.dataset.api = edit ? "PATCH /backup-destinations/{id}" : "POST /backup-destinations";
-  form.dataset.apiToast = edit ? "Destination saved" : "Destination added";
-  const title = dialog.querySelector<HTMLElement>(".nz-dialog-title");
-  if (title) title.textContent = edit ? "Edit destination" : "Add destination";
-  const submit = form.querySelector<HTMLElement>("[data-destination-submit]");
-  if (submit) submit.textContent = edit ? "Save destination" : "Add destination";
-  for (const key of form.querySelectorAll<HTMLInputElement>("[data-destination-key]")) {
-    key.value = "";
-    // Blank keeps the saved keys when editing (spec 17.1).
-    if (edit) {
-      key.placeholder = "Saved, leave blank to keep";
-      key.dataset.keepRequired = key.dataset.required ?? key.dataset.keepRequired ?? "";
-      delete key.dataset.required;
-    } else {
-      key.placeholder = " ";
-      if (key.dataset.keepRequired) key.dataset.required = key.dataset.keepRequired;
-    }
-  }
-  form.dataset.lastPreset =
-    form.querySelector<HTMLSelectElement>("[data-destination-provider]")?.value ?? "";
-  const check = form.querySelector<HTMLElement>("[data-destination-check]");
-  if (check) {
-    check.hidden = true;
-    check.textContent = "";
-  }
-  openDialog(dialog, trigger);
-}
-
-function presetsOf(form: HTMLFormElement): Record<string, ProviderPreset> {
-  try {
-    return JSON.parse(form.dataset.presets ?? "{}") as Record<string, ProviderPreset>;
-  } catch {
-    return {};
-  }
-}
-
-/** Picking a provider fills its sample endpoint and region, unless the person typed their own. */
-function providerChanged(select: HTMLSelectElement): void {
-  const form = select.closest<HTMLFormElement>("[data-destination-form]");
-  if (!form) return;
-  const presets = presetsOf(form);
-  const endpoint = form.querySelector<HTMLInputElement>("[data-destination-endpoint]");
-  const region = form.querySelector<HTMLInputElement>("[data-destination-region]");
-  const samples = Object.values(presets);
-  const next = presets[select.value];
-  if (!next) return;
-  if (
-    endpoint &&
-    (endpoint.value.trim() === "" ||
-      samples.some((item) => item.endpoint === endpoint.value.trim()))
-  ) {
-    endpoint.value = next.endpoint;
-  }
-  if (
-    region &&
-    (region.value.trim() === "" || samples.some((item) => item.region === region.value.trim()))
-  ) {
-    region.value = next.region;
-  }
-}
-
-async function testDestination(button: HTMLElement): Promise<void> {
-  const id = button.dataset.destinationTest ?? "";
-  const result = document.querySelector<HTMLElement>(
-    `[data-destination-result="${CSS.escape(id)}"]`,
-  );
-  button.setAttribute("aria-disabled", "true");
-  const before = button.textContent;
-  button.textContent = "Testing…";
-  try {
-    const answer = await callApi<{
-      ok: boolean;
-      message: string;
-      detail: string | null;
-      server: string;
-    }>("POST", `/backup-destinations/${encodeURIComponent(id)}/test`, {});
-    if (result) {
-      result.hidden = false;
-      result.dataset.ok = String(answer.ok);
-      result.textContent = answer.ok
-        ? `${answer.message} (from ${answer.server})`
-        : `${answer.message}${answer.detail ? ` ${answer.detail}` : ""}`;
-    }
-    showToast(answer.message, { tone: answer.ok ? "success" : "error" });
-  } catch (error) {
-    showToast(asApiError(error).message, { tone: "error" });
-  } finally {
-    button.removeAttribute("aria-disabled");
-    button.textContent = before;
-  }
-}
-
-/**
- * Test connection in the Add / Edit dialog (spec 17.1): the typed values, before saving; on edit
- * blank keys use the saved ones (POST /backup-destinations/test). Nothing is saved.
- */
-async function testTypedDestination(button: HTMLElement): Promise<void> {
-  const form = button.closest<HTMLFormElement>("[data-destination-form]");
-  const result = form?.querySelector<HTMLElement>("[data-destination-check]");
-  if (!form || !result || button.getAttribute("aria-disabled") === "true") return;
-  const field = (name: string) =>
-    form.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)?.value ?? "";
-  const id = field("id").trim();
-  clearErrors(form);
-  button.setAttribute("aria-disabled", "true");
-  const before = button.textContent;
-  button.textContent = "Testing…";
-  result.hidden = false;
-  result.removeAttribute("data-ok");
-  result.textContent = "Listing the bucket…";
-  try {
-    const answer = await callApi<{
-      ok: boolean;
-      message: string;
-      detail: string | null;
-      server: string;
-    }>("POST", "/backup-destinations/test", {
-      ...(id ? { destinationId: id } : {}),
-      provider: field("provider"),
-      endpoint: field("endpoint").trim(),
-      bucket: field("bucket").trim(),
-      region: field("region").trim() || "auto",
-      accessKeyId: field("accessKeyId"),
-      secretAccessKey: field("secretAccessKey"),
-    });
-    result.dataset.ok = String(answer.ok);
-    result.textContent = answer.ok
-      ? `${answer.message} (from ${answer.server})`
-      : `${answer.message}${answer.detail ? ` ${answer.detail}` : ""}`;
-  } catch (error) {
-    const problem = asApiError(error);
-    result.hidden = true;
-    showErrors(form, problem);
-  } finally {
-    button.removeAttribute("aria-disabled");
-    button.textContent = before;
-  }
 }
 
 // ---------- Schedules
@@ -281,11 +130,18 @@ function openSchedule(trigger: HTMLElement): void {
   form.dataset.api = edit
     ? "PATCH /backup-schedules/{id}"
     : `POST /services/${serviceId}/backup-schedules`;
-  form.dataset.apiToast = edit ? "Backup schedule saved" : "Backup schedule added";
+  // The answer says how many were added, one for each destination ticked.
+  if (edit) form.dataset.apiToast = BACKUP_MESSAGES.scheduleSaved;
+  else delete form.dataset.apiToast;
+  // A new schedule can be added for several destinations at once; a saved one has its own.
+  const several = form.querySelector<HTMLElement>("[data-schedule-several]");
+  const one = form.querySelector<HTMLElement>("[data-schedule-one]");
+  if (several) several.hidden = edit;
+  if (one) one.hidden = several !== null && !edit;
   const title = dialog.querySelector<HTMLElement>(".nz-dialog-title");
-  if (title) title.textContent = edit ? "Edit backup" : "Add backup";
+  if (title) title.textContent = edit ? "Edit schedule" : "Add schedule";
   const submit = form.querySelector<HTMLElement>("[data-schedule-submit]");
-  if (submit) submit.textContent = edit ? "Save backup" : "Add backup";
+  if (submit) submit.textContent = edit ? "Save schedule" : "Add schedule";
   syncPreset(form, !edit);
   openDialog(dialog, trigger);
 }
@@ -316,9 +172,36 @@ function setTest(run: BackupRunView): void {
   }
 }
 
+/** A one-time backup's own row (spec 59.5). One started elsewhere shows after a reload. */
+function setOnce(run: BackupRunView): void {
+  const row = document.querySelector<HTMLElement>(`[data-once-row="${CSS.escape(run.id)}"]`);
+  if (!row) return;
+  const pill = row.querySelector<HTMLElement>(".nz-pill");
+  if (pill) {
+    pill.dataset.status = pillOfRun(run);
+    pill.textContent = run.statusLabel;
+  }
+  const when = row.querySelector<HTMLElement>("[data-once-when]");
+  if (when) when.textContent = run.open ? "In progress" : onceText(run, "just now");
+  const error = row.querySelector<HTMLElement>("[data-once-error]");
+  if (error) {
+    error.hidden = !(run.status === "failed" && run.error);
+    error.textContent = run.status === "failed" ? (run.error ?? "") : "";
+  }
+  const restore = row.querySelector<HTMLElement>("[data-restore-open]");
+  if (restore && run.file) {
+    restore.hidden = run.status !== "succeeded";
+    restore.dataset.restoreFill = JSON.stringify(onceRestoreFill(run));
+  }
+}
+
 function setRow(run: BackupRunView): void {
   if (run.operation === "test") {
     setTest(run);
+    return;
+  }
+  if (run.operation === "backup" && run.folder !== null) {
+    setOnce(run);
     return;
   }
   if (!run.scheduleId || run.operation !== "backup") return;
@@ -353,6 +236,9 @@ function setRow(run: BackupRunView): void {
   for (const link of row?.querySelectorAll<HTMLElement>("[data-run-log]:not([data-run-log-of])") ??
     [])
     link.dataset.runLog = run.id;
+  // A schedule that has run has something to test.
+  const test = row?.querySelector<HTMLElement>("[data-backup-test]");
+  if (test) test.hidden = false;
 }
 
 let rowEvents: EventSource | null = null;
@@ -392,6 +278,36 @@ async function runNow(button: HTMLElement, what: "run" | "test"): Promise<void> 
     showToast(asApiError(error).message, { tone: "error" });
   } finally {
     button.removeAttribute("aria-disabled");
+  }
+}
+
+function openBackUpNow(trigger: HTMLElement): void {
+  const dialog = document.querySelector<HTMLDialogElement>("#nz-backup-now");
+  const form = dialog?.querySelector<HTMLFormElement>("[data-backup-now-form]");
+  if (!dialog || !form) return;
+  form.reset();
+  clearErrors(form);
+  setBusy(form, false);
+  openDialog(dialog, trigger);
+}
+
+/** Back up now, without a schedule (spec 59.5): starts it, then shows it in its list. */
+async function backUpNow(form: HTMLFormElement): Promise<void> {
+  if (form.hasAttribute("data-busy")) return;
+  setBusy(form, true);
+  clearErrors(form);
+  try {
+    const answer = await startRun<{ run: BackupRunView; message: string }>(
+      `/services/${encodeURIComponent(form.dataset.serviceId ?? "")}/backup-now`,
+      formBody(form),
+    );
+    showToast(answer.message, { tone: "success" });
+    form.closest("dialog")?.close();
+    await refreshPage();
+  } catch (error) {
+    showErrors(form, asApiError(error));
+  } finally {
+    setBusy(form, false);
   }
 }
 
@@ -484,16 +400,9 @@ function restoreStep(root: HTMLElement, step: "find" | "files" | "confirm" | "pr
   if (progress) progress.hidden = step !== "progress";
 }
 
-interface RestoreFill {
-  destinationId?: string;
-  folder?: string;
-  database?: string;
-  volume?: string;
-}
-
 /**
- * Opens Restore. From a schedule's row (R3-46) it starts on that schedule's destination, folder
- * and database or volume; from the header, on the first destination and schedule.
+ * Opens Restore. From a row (R3-46) it starts on that backup's destination, folder and database or
+ * volume, and lists what is there at once; from the header, on the first destination and schedule.
  */
 function openRestore(trigger: HTMLElement): void {
   const dialog = document.querySelector<HTMLDialogElement>("#nz-restore");
@@ -510,10 +419,10 @@ function openRestore(trigger: HTMLElement): void {
   const open = root.querySelector<HTMLElement>("[data-restore-open-new]");
   if (open) open.hidden = true;
   showRestoreWhere(root);
-  let fill: RestoreFill = {};
+  let fill: Partial<RestoreFill> = {};
   try {
     fill = trigger.dataset.restoreFill
-      ? (JSON.parse(trigger.dataset.restoreFill) as RestoreFill)
+      ? (JSON.parse(trigger.dataset.restoreFill) as Partial<RestoreFill>)
       : {};
   } catch {
     fill = {};
@@ -530,7 +439,11 @@ function openRestore(trigger: HTMLElement): void {
     if (volume && fill.volume) volume.value = fill.volume;
   }
   root.dataset.fillDatabase = fill.database ?? "";
+  root.dataset.fillKey = fill.key ?? "";
+  search += 1;
+  readyToFind(root.querySelector<HTMLElement>("[data-restore-find-button]"));
   openDialog(dialog, trigger);
+  if (find && fill.destinationId) void findBackups(find);
 }
 
 /** Whether the backup goes into a new database (spec 53.4) rather than over this one. */
@@ -560,9 +473,20 @@ function showRestoreTarget(root: HTMLElement): void {
   if (warning) warning.textContent = restoreIntoWarning(name);
 }
 
+function readyToFind(button: HTMLElement | null): void {
+  if (!button) return;
+  button.removeAttribute("aria-disabled");
+  button.textContent = "Find backups";
+}
+
+/** Counts the searches: an answer to an earlier one never replaces what is looked at now. */
+let search = 0;
+
 async function findBackups(form: HTMLFormElement): Promise<void> {
   const root = restoreRoot();
   if (!root) return;
+  search += 1;
+  const mine = search;
   const serviceId = root.dataset.serviceId ?? "";
   const data = new FormData(form);
   const query = new URLSearchParams();
@@ -572,6 +496,7 @@ async function findBackups(form: HTMLFormElement): Promise<void> {
   }
   const button = form.querySelector<HTMLElement>("[data-restore-find-button]");
   button?.setAttribute("aria-disabled", "true");
+  if (button) button.textContent = "Finding backups…";
   clearErrors(form);
   try {
     const answer = await callApi<{
@@ -584,11 +509,16 @@ async function findBackups(form: HTMLFormElement): Promise<void> {
         database: string | null;
       }[];
     }>("GET", `/services/${encodeURIComponent(serviceId)}/backup-files?${query.toString()}`);
+    if (mine !== search) return;
     const list = root.querySelector<HTMLElement>("[data-restore-list]");
     const empty = root.querySelector<HTMLElement>("[data-restore-empty]");
     const next = root.querySelector<HTMLButtonElement>("[data-restore-next]");
     for (const item of list?.querySelectorAll(".nz-choice") ?? []) item.remove();
-    for (const [index, file] of answer.files.entries()) {
+    // The backup Restore was pressed on, or the newest.
+    const wanted = answer.files.some((file) => file.key === root.dataset.fillKey)
+      ? root.dataset.fillKey
+      : answer.files[0]?.key;
+    for (const file of answer.files) {
       const label = document.createElement("label");
       label.className = "nz-choice";
       const input = document.createElement("input");
@@ -597,7 +527,7 @@ async function findBackups(form: HTMLFormElement): Promise<void> {
       input.value = file.key;
       input.dataset.name = file.name;
       input.dataset.database = file.database ?? "";
-      if (index === 0) input.checked = true;
+      input.checked = file.key === wanted;
       const text = document.createElement("span");
       const name = document.createElement("span");
       name.className = "font-medium nz-code";
@@ -615,9 +545,9 @@ async function findBackups(form: HTMLFormElement): Promise<void> {
     root.dataset.destinationId = String(data.get("destinationId") ?? "");
     root.dataset.volume = String(data.get("volume") ?? "");
   } catch (error) {
-    showErrors(form, asApiError(error));
+    if (mine === search) showErrors(form, asApiError(error));
   } finally {
-    button?.removeAttribute("aria-disabled");
+    if (mine === search) readyToFind(button);
   }
 }
 
@@ -692,35 +622,10 @@ async function startRestore(form: HTMLFormElement): Promise<void> {
 export function initBackups(): void {
   document.addEventListener("click", (event) => {
     const target = event.target as Element | null;
-    const destination = target?.closest<HTMLElement>("[data-destination-open]");
-    if (destination) {
+    const now = target?.closest<HTMLElement>("[data-backup-now-open]");
+    if (now) {
       event.preventDefault();
-      openDestination(destination);
-      return;
-    }
-    const typed = target?.closest<HTMLElement>("[data-destination-check-run]");
-    if (typed) {
-      event.preventDefault();
-      void testTypedDestination(typed);
-      return;
-    }
-    const test = target?.closest<HTMLElement>("[data-destination-test]");
-    if (test) {
-      event.preventDefault();
-      void testDestination(test);
-      return;
-    }
-    const remove = target?.closest<HTMLElement>("[data-destination-delete]");
-    if (remove) {
-      const note = document.querySelector<HTMLElement>("[data-destination-delete-count]");
-      const count = Number(remove.dataset.destinationDelete ?? "0");
-      if (note) {
-        note.hidden = count === 0;
-        note.textContent =
-          count === 1
-            ? "1 backup schedule writes to it."
-            : `${count} backup schedules write to it.`;
-      }
+      openBackUpNow(now);
       return;
     }
     const schedule = target?.closest<HTMLElement>("[data-schedule-open]");
@@ -792,8 +697,9 @@ export function initBackups(): void {
 
   document.addEventListener("change", (event) => {
     const target = event.target;
-    if (target instanceof HTMLSelectElement && target.matches("[data-destination-provider]")) {
-      providerChanged(target);
+    if (target instanceof HTMLInputElement && target.name === "destinationIds") {
+      const form = target.closest<HTMLFormElement>("[data-schedule-form]");
+      if (form) clearErrors(form);
     }
     if (target instanceof HTMLInputElement && target.matches("[data-restore-where]")) {
       const root = restoreRoot();
@@ -832,6 +738,9 @@ export function initBackups(): void {
     } else if (form.matches("[data-restore-confirm]")) {
       event.preventDefault();
       void startRestore(form);
+    } else if (form.matches("[data-backup-now-form]")) {
+      event.preventDefault();
+      void backUpNow(form);
     }
   });
 

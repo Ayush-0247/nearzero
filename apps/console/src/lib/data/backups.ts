@@ -1,4 +1,4 @@
-import type { BackupProvider, BackupRunStatus } from "@nearzero/shared/browser";
+import type { BackupProvider, BackupRunStatus, DestinationKind } from "@nearzero/shared/browser";
 import { ApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
 import type { DataContext } from "./types.ts";
@@ -12,11 +12,22 @@ import type { DataContext } from "./types.ts";
 export interface DestinationView {
   id: string;
   name: string;
+  kind: DestinationKind;
   provider: BackupProvider;
   providerLabel: string;
   endpoint: string;
+  /** The bucket, the container or the folder. */
   bucket: string;
   region: string;
+  sftp: {
+    host: string;
+    port: number;
+    user: string;
+    folder: string;
+    signIn: "password" | "key";
+    hostKey: { type: string; fingerprint: string };
+  } | null;
+  azure: { account: string; container: string } | null;
   keys: { savedAt: string; savedBy: string | null; readable: boolean };
   schedules: number;
   createdAt: string;
@@ -41,6 +52,8 @@ export interface BackupRunView {
   database: string | null;
   volume: string | null;
   file: { key: string; name: string; sizeBytes: number | null } | null;
+  /** One-time backups (spec 59.5): the folder the file goes to; null for every other run. */
+  folder: string | null;
   error: string | null;
   /** What a restore test found: "12 tables, 48.0 MB". */
   note: string | null;
@@ -99,7 +112,13 @@ export interface BackupsPanelView {
   kind: "database" | "volume";
   service: { id: string; name: string; appName: string; kind: string };
   schedules: BackupScheduleView[];
-  destinations: { id: string; name: string; bucket: string; providerLabel: string }[];
+  destinations: {
+    id: string;
+    name: string;
+    bucket: string;
+    kind: DestinationKind;
+    providerLabel: string;
+  }[];
   hasDestinations: boolean;
   notice: { text: string; action: "add-destination" | "ask-admin" | "ask-permission" } | null;
   timeZone: string;
@@ -113,6 +132,8 @@ export interface BackupsPanelView {
     note: string | null;
   } | null;
   recentRestores: BackupRunView[];
+  /** Backups made without a schedule, newest first (spec 59.5). */
+  oneTimeBackups: BackupRunView[];
   /** The name offered for a new database made from a backup (spec 53.4); null: not offered. */
   newDatabaseName: string | null;
   can: { manage: boolean; restore: boolean; addDestination: boolean };

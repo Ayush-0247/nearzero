@@ -24,6 +24,14 @@ interface BucketFile {
   modifiedAt: string;
 }
 
+/** An SSH server's own ED25519 key as one line, made of one byte. */
+export function fakeHostKey(byte: number): string {
+  const type = Buffer.from("ssh-ed25519");
+  const length = (of: number) => Buffer.from([0, 0, 0, of]);
+  const blob = Buffer.concat([length(type.length), type, length(32), Buffer.alloc(32, byte)]);
+  return `ssh-ed25519 ${blob.toString("base64")}`;
+}
+
 export class FakeRunner {
   readonly commands: string[] = [];
   /** The parameters of the last command of each kind. */
@@ -34,6 +42,10 @@ export class FakeRunner {
   readonly #made = new Map<string, string>();
   /** What the next restore test answers; null: it passes. */
   testAnswer: Record<string, unknown> | null = null;
+  /** The key an SFTP server shows (spec 59.4). */
+  hostKey = fakeHostKey(7);
+  /** Why the next Test connection fails; null: it works. */
+  testRefusal: string | null = null;
   #socket: WebSocket | null = null;
   #beat: ReturnType<typeof setInterval> | null = null;
   #seq = 0;
@@ -175,7 +187,13 @@ export class FakeRunner {
         ];
       }
       case "backup.test":
+        if (this.testRefusal) throw new Error(this.testRefusal);
         return { entries: this.bucket.size };
+      // An SFTP server's own key (spec 59.4).
+      case "backup.host-key": {
+        const [type, key] = this.hostKey.split(" ");
+        return { type, key };
+      }
       case "backup.files": {
         const prefix = String(params.prefix);
         return {

@@ -1633,10 +1633,10 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
           await page.locator("#nz-destination").waitFor({ state: "visible" });
           await page.locator("#nz-destination-provider").selectOption("cloudflare-r2");
           expect(
-            (await page.locator("#nz-destination-endpoint").inputValue()).includes(
+            (await page.locator("#nz-destination-endpoint").getAttribute("placeholder"))?.includes(
               "r2.cloudflarestorage.com",
-            ),
-            "picking Cloudflare R2 didn't fill its sample endpoint",
+            ) ?? false,
+            "picking Cloudflare R2 didn't show its sample endpoint",
           );
           await page.waitForTimeout(150);
           await fits(page, "#nz-destination");
@@ -1655,7 +1655,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
           await page.goto(`${BASE}${dev}/services/${ids.database}/backups`, {
             waitUntil: "networkidle",
           });
-          await page.getByRole("button", { name: "Add backup", exact: true }).click();
+          await page.getByRole("button", { name: "Add schedule", exact: true }).click();
           await page.locator("#nz-schedule").waitFor({ state: "visible" });
           await page.locator("#nz-schedule-preset").selectOption("custom");
           expect(

@@ -18,24 +18,24 @@ A restore test proves that a backup file can be read and loaded. It never touche
 
 **Databases** (Postgres, MySQL, MariaDB, MongoDB, libSQL), on the service's own server:
 
-1. The file is read from the bucket once, whole, as a restore does.
+1. The file is read from its destination once, whole, as a restore does.
 2. Nearzero starts a second database from the same image, with a password of its own, on a network of its own that nothing else joins, with no public port.
 3. The backup is loaded into it with the same steps a restore uses.
 4. The tables (MongoDB: collections) are counted. A libSQL backup of a data folder is unpacked before its database starts, and the tables of every namespace in it are counted; a namespace that can't be read fails the test.
 5. The second database, its data and its network are deleted, whether the test passed or not.
 
-**Volumes** (apps, Compose services, Redis): the archive is read from the bucket whole and every file in it is listed. It isn't unpacked, so it needs no disk.
+**Volumes** (apps, Compose services, Redis): the archive is read from its destination whole and every file in it is listed. It isn't unpacked, so it needs no disk.
 
 - **When**: once a week, right after a backup of the schedule succeeded, when its last test is more than six and a half days old. A schedule that runs less often is tested after every backup.
 - **On for new schedules**, off for those that existed before this version, with one switch in the schedule's form: "Test a restore every week".
-- **By hand**: "Test restore now" in the schedule's menu, for whoever may run the backup. It tests the schedule's newest file.
+- **By hand**: "Test restore now" in the schedule's menu, for whoever may run the backup. It tests the schedule's newest file, and is offered once the schedule has run.
 - **It gives way to everything else.** One test runs at a time on a server. A test never makes a backup or a restore wait, and doesn't wait for them. The second database may use 512 MB of memory (Postgres, libSQL) or 1 GB (MySQL, MariaDB, MongoDB), a quarter of the usual share of the processor, and is the first thing the system stops when memory runs out.
 - **It never fills a server.** Before the second database starts, the server must have free disk for three times the size of the unpacked dump and 1 GB more, and 256 MB of memory beyond what that database may use. Otherwise nothing is started and the test ends as **Not tested**, with the reason in one sentence. The same goes for a second database that doesn't start. While that database is there, the server's free disk is read every two seconds: under 512 MB the test stops, everything it made is deleted and it ends as Not tested. A load that fails because the disk filled up is never taken for a bad backup.
 - **The second database is set up for the load.** It gets the variables the service's own database was made with (`POSTGRES_INITDB_ARGS`, the locale, the time zone), because they decide what it can load, and none of the service's others. MySQL and MariaDB run without their binary log, which would write everything a second time.
 - **Results**: Passed, with what was found ("12 tables, 48.0 MB"); Failed, with the reason; Not tested, with the reason. A failed test sends a message through the channels that get the backup's own messages. A passed test and one that couldn't run send nothing.
 - A file that Keep N deleted while it was tested isn't a failure: the test ends as Not tested.
 - **It is never taken for the live database.** The second database and a backup's helpers run the service's own image, and Docker hands a container its image's labels, the service's id among them. The runner blanks those labels, and the control plane leaves such containers out wherever it looks for a service's own: a restore, a backup, the logs, the terminal, a deploy or the health watch started during a test goes to the live database.
-- What a runner that stopped halfway left behind is removed when it starts again, before it takes any work: the second database with its data and its network, and the helpers of every backup, restore and test, which hold the bucket's keys, with their scratch volumes.
+- What a runner that stopped halfway left behind is removed when it starts again, before it takes any work: the second database with its data and its network, and the helpers of every backup, restore and test, which hold the destination's keys, with their scratch volumes.
 - **A Nearzero that restarts doesn't end a test, a backup or a restore.** Its server goes on with the work, and Nearzero follows it again once that server is connected, for which it waits up to a minute.
 
 ## 53.3 Roles in a Postgres backup

@@ -1,8 +1,12 @@
 import {
   BACKUP_HELPER_LABEL,
+  type BackupCommandKind,
+  type BackupProvider,
+  backupCommandSchemas,
   type ControlMessage,
   encodeChunk,
   NEARZERO_LABELS,
+  needsNewRunner,
   parseControlMessage,
   type RestoreTestAnswer,
   RUNNER_PROTOCOL_MIN_SUPPORTED,
@@ -21,6 +25,18 @@ import { type RunnerHub, workIds } from "../../src/runners/hub.ts";
  * so schedules, runs, pruning, listings and restores run end to end without a server. Tests
  * steer it: a dump that fails or is empty, a run held until released, a bucket that refuses.
  */
+
+/** An SSH server's own key, as `backup.host-key` reads it: an ED25519 one made of a byte. */
+export function hostKeyOf(byte: number): string {
+  const type = Buffer.from("ssh-ed25519");
+  const length = (of: number) => Buffer.from([0, 0, 0, of]);
+  const blob = Buffer.concat([length(type.length), type, length(32), Buffer.alloc(32, byte)]);
+  return `ssh-ed25519 ${blob.toString("base64")}`;
+}
+export const HOST_KEY = hostKeyOf(7);
+
+const isNewStorage = (provider: string | undefined) =>
+  provider !== undefined && needsNewRunner(provider as BackupProvider);
 
 export interface FakeBackupContainer {
   id: string;
@@ -48,12 +64,15 @@ export class BackupRunner {
   /** What each volume "holds". */
   readonly volumeData = new Map<string, string>();
   testFails = false;
+  /** An SFTP server's own key, as it is read, and why reading it failed. */
+  hostKey = HOST_KEY;
+  hostKeyFails: string | null = null;
   dumpFails: string | null = null;
   emptyDump = false;
   pruneFails: string | null = null;
   /** What restore tests answer; null: passed, with 12 tables or files. */
   testAnswer: RestoreTestAnswer | null = null;
-  /** A runner from before restore tests and restores into a new database (spec 53). */
+  /** A runner from before restore tests, restores into a new database and SFTP (spec 53, 59). */
   old = false;
   timeZone = "UTC";
   /**
@@ -168,6 +187,8 @@ export class BackupRunner {
     this.data.clear();
     this.volumeData.clear();
     this.testFails = false;
+    this.hostKey = HOST_KEY;
+    this.hostKeyFails = null;
     this.dumpFails = null;
     this.emptyDump = false;
     this.pruneFails = null;
@@ -320,9 +341,18 @@ export class BackupRunner {
   }
 
   async #handle(kind: string, params: Record<string, unknown>, write: (text: string) => void) {
-    const destination = params.destination as
-      | { bucket: string; secretAccessKey: string }
-      | undefined;
+    const destination = (params.destination ?? {}) as Record<string, string | undefined>;
+    if (this.old && (kind === "backup.host-key" || isNewStorage(destination.provider))) {
+      throw Object.assign(new Error("Invalid input"), {
+        code: kind === "backup.host-key" ? "unsupported" : "invalid",
+      });
+    }
+    // The real runner reads every command through these, and refuses what they don't take.
+    const read = backupCommandSchemas[kind as BackupCommandKind]?.safeParse(params);
+    if (read && !read.success) {
+      throw Object.assign(new Error(JSON.stringify(read.error.issues)), { code: "invalid" });
+    }
+    const root = destination.bucket ?? destination.container ?? destination.folder ?? "";
     switch (kind) {
       case "container.list": {
         const labels = (params.labels as string[]) ?? [];
@@ -398,19 +428,23 @@ export class BackupRunner {
         return { exitCode: 0, output: "1\n" };
       case "backup.test":
         if (this.testFails) throw new Error("The store refused the listing (rclone exit code 1).");
-        return { entries: this.bucket(destination?.bucket ?? "").size };
+        return { entries: this.bucket(root).size };
+      case "backup.host-key": {
+        if (this.hostKeyFails) throw new Error(this.hostKeyFails);
+        const [type, key] = this.hostKey.split(" ");
+        return { type, key };
+      }
       case "backup.files": {
         const prefix = String(params.prefix);
         return {
-          files: [...this.bucket(destination?.bucket ?? "")]
+          files: [...this.bucket(root)]
             .filter(([key]) => key.startsWith(prefix))
             .map(([key, file]) => ({ key, size: file.size, modifiedAt: file.modifiedAt })),
         };
       }
       case "backup.prune": {
         if (this.pruneFails) throw new Error(this.pruneFails);
-        for (const key of params.keys as string[])
-          this.bucket(destination?.bucket ?? "").delete(key);
+        for (const key of params.keys as string[]) this.bucket(root).delete(key);
         return { deleted: params.keys };
       }
       case "backup.database":
@@ -442,13 +476,15 @@ export class BackupRunner {
             : (this.data.get(String(params.container)) ?? "");
         const key = String(params.key);
         this.#clock++;
-        this.bucket(destination?.bucket ?? "").set(key, {
+        this.bucket(root).set(key, {
           size: source.length + 10,
           modifiedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, this.#clock)).toISOString(),
           content: source,
         });
         // A secret printed by a tool must never reach the log.
-        write(`✓ Uploaded with key ${destination?.secretAccessKey}\n`);
+        for (const name of ["secretAccessKey", "accountKey", "password", "privateKey"]) {
+          if (destination[name]) write(`✓ Uploaded with key ${destination[name]}\n`);
+        }
         return { key, bytes: source.length + 10, stopped: params.stop ?? [] };
       }
       case "restore.test-database":
@@ -457,7 +493,7 @@ export class BackupRunner {
         write(`→ Testing with password ${params.password ?? "none"}\n`);
         if (this.#testGate) await this.#testGate;
         if (this.testAnswer) return this.testAnswer;
-        const file = this.bucket(destination?.bucket ?? "").get(String(params.key));
+        const file = this.bucket(root).get(String(params.key));
         if (!file) return { result: "not-tested", reason: "The backup file was deleted." };
         return { result: "passed", bytes: file.size, unpackedBytes: 48 * 1024 * 1024, items: 12 };
       }
@@ -468,7 +504,7 @@ export class BackupRunner {
           throw Object.assign(new Error("Unknown command."), { code: "unsupported" });
         write("→ Restoring\n");
         if (this.#gate) await this.#gate;
-        const file = this.bucket(destination?.bucket ?? "").get(String(params.key));
+        const file = this.bucket(root).get(String(params.key));
         if (!file)
           throw Object.assign(new Error("The backup file isn't in the bucket."), {
             code: "failed",

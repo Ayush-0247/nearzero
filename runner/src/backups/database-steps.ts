@@ -2,12 +2,12 @@
 import type { DatabaseBackupKind, RunnerDestination } from "@nearzero/shared";
 import { NAMED_ROLES_AWK } from "./dump-roles.ts";
 import { HELPER_FILES_DIR, type HelperStep, SCRATCH_PATH } from "./helpers.ts";
-import { rcloneConfig, remote } from "./rclone.ts";
+import { destinationFiles, remote, streamFlags } from "./rclone.ts";
 
 /**
  * How each database is dumped and loaded (spec 08 8.3, 23.1; R3-50), as helper steps.
  *
- * Dumps stream straight to the bucket and restores stream straight from it, so a database bigger
+ * Dumps stream straight to their destination and restores stream straight from it, so a database bigger
  * than the server's free disk still backs up and restores. The helper runs in the database's own
  * image (so the client matches the server), on the database's network, reaching it by name, with
  * rclone (a static program, copied from the backup tools image into the run's scratch volume
@@ -17,7 +17,7 @@ import { rcloneConfig, remote } from "./rclone.ts";
  * helper's standard input, and every program's exit status is written down and checked before
  * the script ends.
  *
- * A restore first reads the whole file from the bucket once, to check it arrives whole and
+ * A restore first reads the whole file from its destination once, to check it arrives whole and
  * decompresses, and to tell its format; then it loads it: a plain SQL dump, a Postgres archive
  * (pg_restore), a MongoDB archive, or an archive of a libSQL data folder. That reads the backups
  * 0.1.x wrote as well as 1.0's (R2-06, R3-44).
@@ -113,10 +113,7 @@ function rclone(args: readonly string[]): string {
   return `"$RC" \${CA:+--ca-cert "$CA"} ${command(args)}`;
 }
 
-/**
- * rclone's upload of a stream of unknown size: in parts of 32 MB, two at a time (64 MB of memory,
- * and up to 10,000 parts: about 300 GB per file).
- */
+/** rclone's upload of a stream of unknown size: in parts of 32 MB, two at a time (64 MB of memory). */
 function rcat(destination: RunnerDestination, key: string): string {
   return rclone([
     "rcat",
@@ -124,20 +121,13 @@ function rcat(destination: RunnerDestination, key: string): string {
     "--config",
     CONFIG,
     ...TRANSFER,
-    "--s3-chunk-size",
-    "32M",
-    "--s3-upload-concurrency",
-    "2",
+    ...streamFlags(destination),
     ...PROGRESS,
   ]);
 }
 
 function rcloneCat(destination: RunnerDestination, key: string, extra: string[] = []): string {
   return rclone(["cat", remote(destination, key), "--config", CONFIG, ...TRANSFER, ...extra]);
-}
-
-function rcloneFile(destination: RunnerDestination) {
-  return { name: "rclone.conf", content: rcloneConfig(destination) };
 }
 
 /** Copies rclone and its certificate list from the tools image into the scratch volume. */
@@ -256,14 +246,14 @@ export function dumpScript(
   ].join("\n");
 }
 
-/** Dumps the database straight into the bucket (Postgres, MySQL, MariaDB, MongoDB). */
+/** Dumps the database straight to its destination (Postgres, MySQL, MariaDB, MongoDB). */
 export function dumpStep(
   target: DatabaseTarget,
   destination: RunnerDestination,
   key: string,
 ): HelperStep {
   return {
-    title: `Dumping the database into the bucket (${dumpProgram(target).argv[0]})`,
+    title: `Dumping the database to its destination (${dumpProgram(target).argv[0]})`,
     image: target.image,
     network: target.network,
     argv: ["sh", `${HELPER_FILES_DIR}/${SCRIPT}`],
@@ -271,7 +261,7 @@ export function dumpStep(
     mounts: scratchMount(true),
     files: [
       ...credentialFiles(target),
-      rcloneFile(destination),
+      ...destinationFiles(destination),
       { name: SCRIPT, content: dumpScript(target, destination, key) },
     ],
   };
@@ -307,7 +297,7 @@ export function libsqlRequestHead(
 export const LIBSQL_DUMP_CUT =
   "libSQL stopped its dump before the end, so this backup wasn't kept. A table with a double quote in its name does this: rename it, then back up again.";
 
-/** Where a libSQL answer goes: a file in the scratch volume, or compressed into the bucket. */
+/** Where a libSQL answer goes: a file in the scratch volume, or compressed to its destination. */
 export type LibsqlAnswer = string | { destination: RunnerDestination; key: string };
 
 /**
@@ -315,7 +305,7 @@ export type LibsqlAnswer = string | { destination: RunnerDestination; key: strin
  * output connected to libSQL, so it reads only the server's answer, never anyone's input. It
  * sends the request's head (the only place the credentials are, a file written into the helper)
  * and the body from the scratch volume, then keeps the answer's body when libSQL says 200 and
- * stops with libSQL's status line otherwise. A dump's body goes compressed into the bucket.
+ * stops with libSQL's status line otherwise. A dump's body goes compressed to its destination.
  *
  * libSQL stops a dump where it runs into trouble (a table whose name holds a double quote does
  * it) and only closes the connection, so nothing says the dump is short. A whole one ends with
@@ -399,12 +389,12 @@ export function libsqlExchangeStep(
       },
       ...(typeof options.answerFile === "string"
         ? []
-        : [rcloneFile(options.answerFile.destination)]),
+        : destinationFiles(options.answerFile.destination)),
     ],
   };
 }
 
-/** libSQL's /dump, compressed and streamed into the bucket. */
+/** libSQL's /dump, compressed and streamed to its destination. */
 export function libsqlDumpStep(
   toolsImage: string,
   target: DatabaseTarget,
@@ -412,7 +402,7 @@ export function libsqlDumpStep(
   key: string,
 ): HelperStep {
   return libsqlExchangeStep(toolsImage, target, {
-    title: "Dumping the database into the bucket (libSQL /dump)",
+    title: "Dumping the database to its destination (libSQL /dump)",
     method: "GET",
     path: "/dump",
     answerFile: { destination, key },
@@ -469,7 +459,7 @@ export function checkScript(
     ...(roles ? ["  wait"] : []),
     '  echo 0 > "$S/archive"',
     "fi",
-    needs("download", "Reading the backup from the bucket failed", 12),
+    needs("download", "Reading the backup from its destination failed", 12),
     needs("gzip", "The backup file is damaged: it doesn't decompress", 11),
     needs("archive", "The backup file is damaged: its archive can't be read", 11),
     ...(roles ? ['cat "$S/names" 2>/dev/null'] : []),
@@ -484,7 +474,7 @@ const LIST_AND_MEASURE = `${stage("tar -t -v -f -", "archive")} | awk '{ if (sub
 const SAY_MEASURED = 'echo "unpacked $(cat "$S/measured")"';
 
 /**
- * Reads a volume's archive from the bucket to its end and lists it (spec 53.2), writing nothing
+ * Reads a volume's archive from its destination to its end and lists it (spec 53.2), writing nothing
  * to the server's disk. `plain`: an uncompressed one, as 0.1.x wrote them.
  */
 export function checkArchiveScript(
@@ -496,7 +486,7 @@ export function checkArchiveScript(
   return [
     ...preamble(),
     `${download} | ${plain ? "" : `${stage("gzip -dc", "gzip")} | `}${LIST_AND_MEASURE}`,
-    needs("download", "Reading the backup from the bucket failed", 12),
+    needs("download", "Reading the backup from its destination failed", 12),
     ...(plain ? [] : [needs("gzip", "The backup file is damaged: it doesn't decompress", 11)]),
     needs("archive", "The backup file is damaged: its archive can't be read", 11),
     SAY_MEASURED,
@@ -511,7 +501,7 @@ export function measured(stdout: string): { bytes: number; files: number | null 
   return { bytes: Number(match[1]), files: match[2] === undefined ? null : Number(match[2]) };
 }
 
-/** Reads the backup from the bucket once, whole, and answers its format (on standard output). */
+/** Reads the backup from its destination once, whole, and answers its format (on standard output). */
 export function checkStep(
   toolsImage: string,
   kind: DatabaseBackupKind | "volume",
@@ -526,7 +516,7 @@ export function checkStep(
     env: { HOME: "/tmp" },
     captureStdout: true,
     files: [
-      rcloneFile(destination),
+      ...destinationFiles(destination),
       {
         name: SCRIPT,
         content:
@@ -638,7 +628,7 @@ function trustFunctions(client: string): string[] {
   ];
 }
 
-/** The script that streams the backup from the bucket into the database. */
+/** The script that streams the backup from its destination into the database. */
 export function loadScript(
   target: DatabaseTarget,
   destination: RunnerDestination,
@@ -728,7 +718,7 @@ export function loadScript(
       ? "psql stopped, so nothing was changed"
       : `${clientName(target, format)} stopped`;
   lines.push(
-    needs("download", "Reading the backup from the bucket failed", 12),
+    needs("download", "Reading the backup from its destination failed", 12),
     ...(target.kind === "mongodb" ? [] : [needs("gzip", "The backup file doesn't decompress", 11)]),
     ...(target.kind === "postgres" && format === "pgdump"
       ? [needs("convert", "pg_restore couldn't read the archive, so nothing was changed", 15)]
@@ -739,7 +729,7 @@ export function loadScript(
   return lines.join("\n");
 }
 
-/** Streams the backup from the bucket into the database with its own client. */
+/** Streams the backup from its destination into the database with its own client. */
 export function loadStep(
   target: DatabaseTarget,
   destination: RunnerDestination,
@@ -759,7 +749,7 @@ export function loadStep(
     files: [
       ...credentialFiles(target),
       ...(target.kind === "postgres" ? [{ name: "ensure.sql", content: POSTGRES_ENSURE }] : []),
-      rcloneFile(destination),
+      ...destinationFiles(destination),
       { name: SCRIPT, content: loadScript(target, destination, key, format, source, options) },
     ],
   };
@@ -827,7 +817,7 @@ export function archiveRolesStep(
     argv: ["sh", `${HELPER_FILES_DIR}/${SCRIPT}`],
     env: { HOME: "/tmp" },
     mounts: scratchMount(true),
-    files: [rcloneFile(destination), { name: SCRIPT, content: script }],
+    files: [...destinationFiles(destination), { name: SCRIPT, content: script }],
     captureStdout: true,
   };
 }
@@ -930,7 +920,7 @@ export function countedItems(stdout: string): number | null {
 }
 
 /**
- * Unpacks a data-folder archive (libSQL) from the bucket into the data volume, which the caller
+ * Unpacks a data-folder archive (libSQL) from its destination into the data volume, which the caller
  * emptied with the database stopped.
  */
 export function unpackFromBucketStep(
@@ -942,7 +932,7 @@ export function unpackFromBucketStep(
   const script = [
     ...preamble(),
     `${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc", "gzip")} | ${stage("tar -x -p --numeric-owner -f - -C /target", "archive")}`,
-    needs("download", "Reading the backup from the bucket failed", 12),
+    needs("download", "Reading the backup from its destination failed", 12),
     needs("gzip", "The backup file doesn't decompress", 11),
     needs("archive", "Unpacking the archive failed", 14),
     "",
@@ -953,7 +943,7 @@ export function unpackFromBucketStep(
     argv: ["sh", `${HELPER_FILES_DIR}/${SCRIPT}`],
     env: { HOME: "/tmp" },
     mounts: [{ source: volume, target: "/target" }],
-    files: [rcloneFile(destination), { name: SCRIPT, content: script }],
+    files: [...destinationFiles(destination), { name: SCRIPT, content: script }],
   };
 }
 

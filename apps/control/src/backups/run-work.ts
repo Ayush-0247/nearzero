@@ -4,11 +4,13 @@ import {
   type DatabaseBackupKind,
   type DatabaseKind,
 } from "@nearzero/shared";
+import { RunnerCommandError } from "../runners/hub.ts";
 import { readDatabaseSettings } from "../service-runtime/databases.ts";
 import { reasonOf, type ServerOps } from "../service-runtime/server-ops.ts";
 import { loadService, type ServiceRow, secretsContext } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { type LoadedDestination, loadDestination } from "./destinations.ts";
+import { runnerTooOld } from "./places.ts";
 import type { RunRow } from "./runs.ts";
 
 /** What the jobs of backups, restores and restore tests share: a run's service and destination. */
@@ -137,9 +139,19 @@ export function rolesSource(row: ServiceRow, secrets: Secrets, container: string
   };
 }
 
-/** A server whose runner doesn't know a command of this version yet. */
-export function oldRunnerMessage(what: string): string {
-  return `This server's runner is older than ${what}. It updates itself after Nearzero is upgraded, or use Update runner on the server's page.`;
+/** "Update the runner", when a run failed because its server's runner is older than its storage. */
+export async function tooOldReason(
+  services: ControlServices,
+  run: RunRow,
+  error: unknown,
+): Promise<string | null> {
+  if (!(error instanceof RunnerCommandError) || !run.destination_id) return null;
+  const row = await services.db
+    .selectFrom("backup_destination")
+    .select("provider")
+    .where("id", "=", run.destination_id)
+    .executeTakeFirst();
+  return row ? runnerTooOld(row.provider, error) : null;
 }
 
 /** libSQL with namespaces is backed up as an archive of its data folder (R3-51). */

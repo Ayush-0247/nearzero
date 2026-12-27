@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { BACKUP_PROVIDERS } from "./backup-rules.ts";
+import {
+  hostKeyProblem,
+  S3_PROVIDERS,
+  sftpFolderProblem,
+  sftpHostProblem,
+  sftpUserProblem,
+} from "./backup-rules.ts";
 
 /**
  * Runner commands for backups and restores (spec 08 8.3, 17, 23.1, 25 D5: rclone called by the
@@ -37,16 +43,75 @@ export function isBackupHelper(labels: Readonly<Record<string, string>>): boolea
   return labels[BACKUP_HELPER_LABEL] !== undefined || labels[RESTORE_TEST_LABEL] !== undefined;
 }
 
-/** A destination as the runner gets it. The keys are secrets: never logged, never returned. */
-export const runnerDestinationSchema = z.object({
-  provider: z.enum(BACKUP_PROVIDERS),
+const s3Destination = z.object({
+  provider: z.enum(S3_PROVIDERS),
   endpoint: z.string().url().max(500),
   bucket: z.string().min(1).max(255),
   region: z.string().max(64).default("auto"),
   accessKeyId: z.string().min(1).max(256),
   secretAccessKey: z.string().min(1).max(512),
 });
+
+const azureDestination = z.object({
+  provider: z.literal("azure-blob"),
+  account: z.string().regex(/^[a-z0-9]{3,24}$/),
+  container: z.string().regex(/^[a-z0-9-]{3,63}$/),
+  accountKey: z.string().regex(/^[A-Za-z0-9+/]{16,512}={0,2}$/),
+});
+
+const ruled = (max: number, problem: (value: string) => string | null) =>
+  z
+    .string()
+    .max(max)
+    .refine((value) => problem(value) === null, "Not a value the runner can use.");
+
+const sftpDestination = z
+  .object({
+    provider: z.literal("sftp"),
+    host: ruled(253, sftpHostProblem),
+    port: z.number().int().min(1).max(65535),
+    user: ruled(128, sftpUserProblem),
+    folder: ruled(255, sftpFolderProblem),
+    password: z.string().min(1).max(512).nullable(),
+    privateKey: z.string().min(1).max(16_384).nullable(),
+    /** The server's own key ("ssh-ed25519 AAAA…"). Nothing is sent to a server with another. */
+    hostKey: ruled(3_000, hostKeyProblem),
+  })
+  .refine((value) => value.password !== null || value.privateKey !== null, "Needs a way in.");
+
+/** A destination as the runner gets it. The keys are secrets: never logged, never returned. */
+export const runnerDestinationSchema = z.discriminatedUnion("provider", [
+  s3Destination,
+  azureDestination,
+  sftpDestination,
+]);
 export type RunnerDestination = z.input<typeof runnerDestinationSchema>;
+export type S3Destination = z.input<typeof s3Destination>;
+export type AzureDestination = z.input<typeof azureDestination>;
+export type SftpDestination = z.input<typeof sftpDestination>;
+
+/**
+ * A destination's secrets, to cut out of anything a program prints. A private key counts whole and
+ * line by line.
+ */
+export function destinationSecrets(destination: RunnerDestination): string[] {
+  if (destination.provider === "azure-blob") return [destination.accountKey];
+  if (destination.provider !== "sftp") {
+    return [destination.accessKeyId, destination.secretAccessKey];
+  }
+  const { password, privateKey } = destination;
+  return [
+    ...(password === null ? [] : [password]),
+    ...(privateKey === null
+      ? []
+      : [
+          privateKey,
+          ...privateKey
+            .split("\n")
+            .filter((line) => line.length >= 16 && !line.startsWith("-----")),
+        ]),
+  ];
+}
 
 /**
  * Volumes that are Nearzero's own (spec 22.4 rule 4, 24 G3): the control plane's database, the
@@ -75,7 +140,7 @@ export function isReservedVolume(name: string): boolean {
 const runId = z.string().regex(/^[0-9a-f-]{36}$/);
 const containerRef = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/);
 const volumeName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/);
-/** A key inside the bucket: relative, no dot segments. */
+/** A key inside the destination: relative, no dot segments. */
 const objectKey = z
   .string()
   .min(1)
@@ -145,7 +210,7 @@ const restoreDatabase = {
 };
 
 export const backupCommandSchemas = {
-  /** Lists the bucket (spec 17.1 Test). */
+  /** Lists the bucket or container, or writes to and clears up in the folder (spec 17.1 Test). */
   "backup.test": z.object({
     destination: runnerDestinationSchema,
     toolsImage: z.string().min(1).max(512).default(BACKUP_TOOLS_IMAGE),
@@ -158,12 +223,27 @@ export const backupCommandSchemas = {
     pinnedHosts: z
       .array(
         z.object({
-          host: z.string().regex(/^[A-Za-z0-9.-]{1,253}$/),
+          host: z.string().regex(/^[A-Za-z0-9._-]{1,253}$/),
           address: z.string().regex(/^[0-9A-Fa-f.:]{2,45}$/),
         }),
       )
       .max(16)
       .default([]),
+  }),
+  /**
+   * Reads an SFTP server's own key without signing in (spec 59.4). Answers a
+   * {@link HostKeyAnswer}.
+   */
+  "backup.host-key": z.object({
+    host: ruled(253, sftpHostProblem),
+    port: z.number().int().min(1).max(65535),
+    /** The address to connect to, when the control plane checked it (R3-49). */
+    address: z
+      .string()
+      .regex(/^[0-9A-Fa-f.:]{2,45}$/)
+      .nullable()
+      .default(null),
+    timeoutSeconds: z.number().int().min(1).max(60).default(10),
   }),
   /** The files under one prefix (spec 24 G1: the control plane only asks for a service's own). */
   "backup.files": z.object({
@@ -178,13 +258,13 @@ export const backupCommandSchemas = {
     toolsImage: z.string().min(1).max(512).default(BACKUP_TOOLS_IMAGE),
   }),
   /**
-   * Dumps a database and streams it, compressed, straight to the bucket (streams its log; R3-50:
+   * Dumps a database and streams it, compressed, straight to its destination (streams its log; R3-50:
    * no copy of the dump on the server's disk). `archive`: back up the data volume instead (libSQL
    * with namespaces).
    */
   "backup.database": z.object({ ...databaseTarget, archive: z.boolean().default(false) }),
   /**
-   * Streams a backup from the bucket into the database (streams its log): checked whole first,
+   * Streams a backup from its destination into the database (streams its log): checked whole first,
    * then loaded into `database`. The file's format is read from its content: a plain SQL dump, a
    * Postgres archive (pg_restore), a MongoDB archive, or an archive of a libSQL data folder.
    * `sourceDatabase` is the database the file was dumped from, when known (MongoDB renames it).
@@ -224,7 +304,7 @@ export const backupCommandSchemas = {
       .min(64 * 1024 * 1024),
     rolesFrom: rolesSource.nullable().default(null),
   }),
-  /** Reads a volume's archive from the bucket to its end and lists it, unpacking nothing. */
+  /** Reads a volume's archive from its destination to its end and lists it, unpacking nothing. */
   "restore.test-volume": z.object({
     runId,
     destination: runnerDestinationSchema,
@@ -302,7 +382,13 @@ export type RestoreTestAnswer =
     }
   | { result: "failed" | "not-tested"; reason: string };
 
-/** A file in the bucket, as `backup.files` answers. */
+/** An SFTP server's own key, as `backup.host-key` answers: its type and the key in base64. */
+export interface HostKeyAnswer {
+  type: string;
+  key: string;
+}
+
+/** A file at the destination, as `backup.files` answers. */
 export interface BackupFileEntry {
   key: string;
   size: number;

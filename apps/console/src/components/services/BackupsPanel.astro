@@ -6,10 +6,19 @@ import {
   personLeftText,
 } from "@nearzero/shared/browser";
 import { isApiError } from "../../lib/api-error.ts";
-import { dueText, pillOfRun, testLine } from "../../lib/backups.ts";
+import {
+  dueText,
+  onceRestoreFill,
+  onceText,
+  pillOfRun,
+  type RestoreFill,
+  testLine,
+} from "../../lib/backups.ts";
 import { type BackupsPanelView, consoleData, type ServiceDetail } from "../../lib/data/index.ts";
-import { servicePath, settingsPath } from "../../lib/routes.ts";
+import { servicePath } from "../../lib/routes.ts";
 import { fullDate, relativeTime } from "../../lib/time.ts";
+import BackupNowDialog from "../backups/BackupNowDialog.astro";
+import DestinationDialog from "../backups/DestinationDialog.astro";
 import RestoreDialog from "../backups/RestoreDialog.astro";
 import RunLogDialog from "../backups/RunLogDialog.astro";
 import ScheduleDialog from "../backups/ScheduleDialog.astro";
@@ -32,9 +41,10 @@ import TableWrap from "../ui/TableWrap.astro";
  * A schedule that missed its time says Late in place of its last run until one finishes, and its
  * last restore test is one line under it, with what was found on hover (spec 53).
  *
- * With no schedules, one message says the one thing to do next (spec 50.11): choose where backups
- * go, mount a volume, or add the first backup. Restore and Add backup sit in the head once there
- * are schedules, never as buttons that can't be pressed.
+ * With no backups, one message says the one thing to do next (spec 50.11): choose where backups
+ * go (the dialog opens here, spec 59.5), mount a volume, or make the first backup, once or on a
+ * schedule. The same buttons sit in the head once there is one, never as buttons that can't be
+ * pressed. Backups made without a schedule have their own list, live like the schedules.
  */
 interface Props {
   service: ServiceDetail;
@@ -54,7 +64,7 @@ try {
 }
 const volumeKinds = ["application", "compose", "redis"];
 const database = panel ? panel.kind === "database" : !volumeKinds.includes(service.kind);
-const title = database ? "Scheduled backups" : "Volume backups";
+const title = database ? "Backups" : "Volume backups";
 const what =
   service.kind === "application"
     ? "this app"
@@ -85,32 +95,37 @@ const scheduleFill = (schedule: BackupsPanelView["schedules"][number]) =>
     enabled: schedule.enabled,
     testWeekly: schedule.testWeekly,
   });
-const showAddLink =
+/** Whether the missing destination can be added by this person, here in a dialog. */
+const addsDestination =
   panel?.notice?.action === "add-destination" ||
   (panel?.notice?.action === "ask-admin" && canManageDestinations);
 const scheduled = (panel?.schedules.length ?? 0) > 0;
+const once = panel?.oneTimeBackups ?? [];
+/** Something was backed up, or will be: the buttons are in the head and nothing is asked. */
+const started = scheduled || once.length > 0;
+const mayRestoreFrom = (id: string | null | undefined) =>
+  Boolean(panel?.can.restore && panel.destinations.some((item) => item.id === id));
 const noVolumes = Boolean(panel && !database && volumeCount === 0);
 
-/** With no schedules: what is missing, in the order it has to be done. */
+/** With no backups yet: what is missing, in the order it has to be done. */
 interface NextStep {
   title: string;
   text: string;
-  button?: { label: string; href?: string };
+  link?: { label: string; href: string };
+  action?: "destination" | "backup";
 }
 const next: NextStep | null =
-  !panel || scheduled
+  !panel || started
     ? null
     : panel.notice?.action === "ask-permission"
       ? { title: "You can't add backups", text: panel.notice.text }
       : panel.notice
         ? {
             title: "Choose where backups go",
-            text: showAddLink
-              ? "Add S3 compatible storage, like Amazon S3 or Cloudflare R2."
+            text: addsDestination
+              ? "Amazon S3, Cloudflare R2, Google Cloud, Azure, your own server over SFTP and more."
               : BACKUP_MESSAGES.askAdmin,
-            ...(showAddLink
-              ? { button: { label: "Add a destination", href: settingsPath(workspace, "backups") } }
-              : {}),
+            ...(addsDestination ? { action: "destination" } : {}),
           }
         : noVolumes
           ? service.kind === "compose"
@@ -121,7 +136,7 @@ const next: NextStep | null =
             : {
                 title: "No volumes to back up",
                 text: "Add a volume on the Advanced tab first.",
-                button: {
+                link: {
                   label: "Open Advanced",
                   href: servicePath(
                     workspace,
@@ -133,9 +148,9 @@ const next: NextStep | null =
                 },
               }
           : {
-              title: "No backups scheduled yet",
-              text: `Pick how often ${what} is backed up.`,
-              ...(canAdd ? { button: { label: "Add backup" } } : {}),
+              title: "No backups yet",
+              text: `Back up ${what} once, or pick how often.`,
+              ...(canAdd ? { action: "backup" } : {}),
             };
 ---
 
@@ -167,10 +182,15 @@ const next: NextStep | null =
         )
       }
       {
-        scheduled && canAdd && (
-          <Button variant="outline" data-schedule-open="add">
-            Add backup
-          </Button>
+        started && canAdd && (
+          <>
+            <Button variant="outline" data-backup-now-open>
+              Back up now
+            </Button>
+            <Button variant="outline" data-schedule-open="add">
+              Add schedule
+            </Button>
+          </>
         )
       }
     </div>
@@ -189,30 +209,43 @@ const next: NextStep | null =
               <p class="nz-panel-empty-title">{next.title}</p>
               <p class="nz-dim">{next.text}</p>
             </div>
-            {next.button?.href ? (
-              <Button variant="primary" href={next.button.href}>
-                {next.button.label}
+            {next.link && (
+              <Button variant="primary" href={next.link.href}>
+                {next.link.label}
               </Button>
-            ) : (
-              next.button && (
-                <Button variant="primary" data-schedule-open="add">
-                  {next.button.label}
+            )}
+            {next.action === "destination" && (
+              <Button variant="primary" data-destination-open="add">
+                Add destination
+              </Button>
+            )}
+            {next.action === "backup" && (
+              <div class="nz-panel-tools">
+                <Button variant="outline" data-backup-now-open>
+                  Back up now
                 </Button>
-              )
+                <Button variant="primary" data-schedule-open="add">
+                  Add schedule
+                </Button>
+              </div>
             )}
           </div>
         )}
-        {scheduled && panel.notice && (
-          <p class="nz-inline-note nz-backups-note" data-backups-notice={panel.notice.action}>
-            {panel.notice.action === "ask-permission" ? panel.notice.text : `${BACKUP_MESSAGES.noDestination}. `}
-            {showAddLink ? (
-              <a class="nz-text-link" href={settingsPath(workspace, "backups")}>
-                Add a backup destination
-              </a>
-            ) : (
-              panel.notice.action !== "ask-permission" && BACKUP_MESSAGES.askAdmin
+        {started && panel.notice && (
+          <div class="nz-inline-note nz-backups-note nz-backups-missing" data-backups-notice={panel.notice.action}>
+            <p>
+              {panel.notice.action === "ask-permission"
+                ? panel.notice.text
+                : addsDestination
+                  ? "There's nowhere for new backups to go."
+                  : BACKUP_MESSAGES.askAdmin}
+            </p>
+            {addsDestination && (
+              <Button variant="outline" data-destination-open="add">
+                Add destination
+              </Button>
             )}
-          </p>
+          </div>
         )}
 
         {!database && panel.volumes && volumeCount > 0 && (
@@ -366,7 +399,7 @@ const next: NextStep | null =
                             Run now
                           </Button>
                         )}
-                        {panel.can.restore && schedule.destination && panel.destinations.some((item) => item.id === schedule.destination?.id) && (
+                        {schedule.destination && mayRestoreFrom(schedule.destination.id) && (
                           <Button
                             variant="outline"
                             data-restore-open
@@ -375,7 +408,7 @@ const next: NextStep | null =
                               folder: schedule.folder,
                               database: schedule.database ?? "",
                               volume: schedule.volume ?? "",
-                            })}
+                            } satisfies RestoreFill)}
                           >
                             Restore
                           </Button>
@@ -403,7 +436,7 @@ const next: NextStep | null =
                           </MenuItem>
                           {panel.can.manage && (
                             <>
-                              <MenuItem icon="check" data-backup-test={schedule.id}>
+                              <MenuItem icon="check" data-backup-test={schedule.id} hidden={!run}>
                                 Test restore now
                               </MenuItem>
                               <MenuItem icon="edit" data-schedule-open="edit" data-dialog-fill={scheduleFill(schedule)}>
@@ -430,6 +463,46 @@ const next: NextStep | null =
           </TableWrap>
         )}
 
+        {once.length > 0 && (
+          <div class="nz-stack-sm nz-backups-part">
+            <span class="nz-with-tip">
+              <p class="font-medium">One-time backups</p>
+              <InfoTip label="About one-time backups" size={12} text="Made with Back up now. They stay in your storage until you delete them there." />
+            </span>
+            <ul class="nz-var-list">
+              {once.map((run) => (
+                <li class="nz-var-row nz-backup-volume" data-once-row={run.id}>
+                  <StatusPill status={pillOfRun(run)} label={run.statusLabel} />
+                  <span class="nz-small nz-truncate">
+                    {[run.volume ?? run.database, run.destination.name].filter(Boolean).join(" · ")}
+                  </span>
+                  <span class="nz-small nz-dim" data-once-when title={run.finishedAt ? fullDate(new Date(run.finishedAt)) : undefined}>
+                    {run.finishedAt ? onceText(run, relativeTime(new Date(run.finishedAt), now)) : "In progress"}
+                  </span>
+                  <span class="nz-backup-once-actions">
+                    {mayRestoreFrom(run.destination.id) && (
+                      <Button
+                        variant="ghost"
+                        data-restore-open
+                        data-restore-fill={JSON.stringify(onceRestoreFill(run))}
+                        hidden={run.status !== "succeeded"}
+                      >
+                        Restore
+                      </Button>
+                    )}
+                    <Button variant="ghost" data-run-log={run.id} data-run-log-title="One-time backup">
+                      Log
+                    </Button>
+                  </span>
+                  <p class="nz-small nz-inline-error nz-backup-once-error" data-once-error hidden={!(run.status === "failed" && run.error)}>
+                    {run.status === "failed" ? run.error : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {panel.recentRestores.length > 0 && (
           <div class="nz-stack-sm nz-backups-part">
             <p class="font-medium">Recent restores</p>
@@ -453,6 +526,8 @@ const next: NextStep | null =
     )
   }
 
+  {canAdd && panel && <BackupNowDialog panel={panel} />}
+  {addsDestination && <DestinationDialog />}
   {panel?.can.manage && <ScheduleDialog panel={panel} />}
   {
     panel?.can.restore && (

@@ -192,6 +192,31 @@
     color: var(--nz-danger-text);
   }
 
+  /* Add / Edit destination (spec 59.1): a bucket with no region to ask for takes the whole row. */
+  [data-destination-pair]:has(> [hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nz-destination-address {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 88px;
+    gap: 12px;
+    align-items: start;
+  }
+
+  /* The server's own key, once somebody said it is theirs. */
+  .nz-destination-known {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  .nz-destination-known > code {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+
   /* Test connection in the Add / Edit destination dialog (spec 17.1). */
   [data-destination-check][data-ok="true"] {
     color: var(--nz-ok);
@@ -224,6 +249,26 @@
   .nz-backup-volume {
     flex-wrap: wrap;
     gap: 4px 12px;
+  }
+
+  /* A one-time backup (spec 59.5): its buttons at the end, and why it failed under it. */
+  .nz-backup-once-actions {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  .nz-backup-once-error {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-backups-missing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
   }
 
   .nz-nowrap {

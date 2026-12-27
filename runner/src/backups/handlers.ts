@@ -4,6 +4,7 @@ import {
   BACKUP_HELPER_LABEL,
   type BackupCommandKind,
   type BackupVolumesAnswer,
+  destinationSecrets,
   formatBytes,
   isReservedVolume,
   NEARZERO_LABELS,
@@ -32,21 +33,25 @@ import {
   runHelper,
   SCRATCH_PATH,
 } from "./helpers.ts";
+import { HostKeyError, readHostKey } from "./host-key.ts";
 import { loadLibsqlDump } from "./libsql.ts";
 import {
   deleteStep,
-  destinationSecrets,
   downloadStep,
   listedFiles,
   listStep,
   localStatStep,
+  placeOf,
   remoteStatStep,
+  renameStep,
   statSize,
-  testStep,
+  streamedKey,
+  testSteps,
   uploadStep,
 } from "./rclone.ts";
 import { testDatabase, testVolume } from "./restore-test.ts";
-import { runSteps } from "./steps.ts";
+import { runSteps, type StepResult } from "./steps.ts";
+import { REASON_BYTES, storeReason } from "./store-errors.ts";
 import {
   ARCHIVE_FILE,
   archiveFileFor,
@@ -72,7 +77,7 @@ import {
  * exit status is checked, and a backup whose file is empty, or whose upload doesn't match what
  * was written, fails: a run never reports success having uploaded nothing.
  *
- * Database dumps stream into the bucket and restores stream out of it (R3-50). Volume archives
+ * Database dumps stream to their destination and restores stream out of it (R3-50). Volume archives
  * are made on the server's disk first, so the service is stopped only while the archive is
  * written, and a restore unpacks nothing until the whole archive is here and checked; it says at
  * once when the disk is too full for that.
@@ -113,7 +118,7 @@ async function uploadChecked(
   const uploaded = statSize(remoteStat?.stdout ?? "");
   if (uploaded !== size) {
     throw new BackupStepError(
-      `The upload didn't arrive whole: the bucket has ${uploaded ?? "no"} bytes of ${size}.`,
+      `The upload didn't arrive whole: ${placeOf(params.destination)} has ${uploaded ?? "no"} bytes of ${size}.`,
     );
   }
   return { key: params.key, bytes: size };
@@ -127,6 +132,29 @@ async function removePartial(
   key: string,
 ): Promise<void> {
   await runHelper(helpers, deleteStep(image, destination, key), 90).catch(() => null);
+}
+
+/** Runs one step against a destination, keeping the end of what it says for {@link storeReason}. */
+async function askStore(
+  helpers: HelperContext,
+  step: HelperStep,
+  index: number,
+): Promise<StepResult & { said: string }> {
+  let said = "";
+  const out = (text: string) => {
+    said = `${said}${text}`.slice(-REASON_BYTES);
+    helpers.out(text);
+  };
+  return { ...(await runHelper({ ...helpers, out }, step, index)), said };
+}
+
+/** The end of a sentence that says what failed: why, or at least rclone's exit code. */
+function because(
+  destination: ParsedCommandParams<"backup.files">["destination"],
+  result: { exitCode: number | null; said: string },
+): string {
+  const reason = storeReason(destination, result.said);
+  return reason ? `. ${reason}` : ` (rclone exit code ${result.exitCode ?? "none"}).`;
 }
 
 /** Fails at once, with how much space is needed, when the disk can't hold the file (R3-50). */
@@ -465,19 +493,41 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
     );
     // Fetching the helper image is not part of the 10 seconds (spec 17.1).
     await ensureImage(context.docker, image, () => {}, context.signal);
-    const result = await runHelper(
-      helpers,
-      testStep(image, params.destination, params.timeoutSeconds, params.pinnedHosts),
-      0,
-    );
-    if (result.exitCode !== 0) {
-      throw new BackupStepError(
-        result.exitCode === null
-          ? `The bucket didn't answer within ${params.timeoutSeconds} seconds.`
-          : `The store refused the listing (rclone exit code ${result.exitCode}).`,
-      );
+    const { destination, timeoutSeconds } = params;
+    let entries = 0;
+    for (const [index, step] of testSteps(
+      image,
+      destination,
+      timeoutSeconds,
+      params.pinnedHosts,
+    ).entries()) {
+      const result = await askStore(helpers, step, index);
+      if (result.exitCode !== 0) {
+        const known = storeReason(destination, result.said);
+        throw new BackupStepError(
+          known ??
+            (result.exitCode === null
+              ? `It didn't answer within ${timeoutSeconds} seconds.`
+              : `The store refused (rclone exit code ${result.exitCode}).`),
+        );
+      }
+      entries = result.stdout.split("\n").filter(Boolean).length;
     }
-    return { entries: result.stdout.split("\n").filter(Boolean).length };
+    return { entries };
+  },
+
+  "backup.host-key": async (params, context) => {
+    try {
+      return await readHostKey(
+        params.address ?? params.host,
+        params.port,
+        params.timeoutSeconds * 1000,
+        context.signal,
+      );
+    } catch (error) {
+      if (error instanceof HostKeyError) throw new BackupStepError(error.message);
+      throw error;
+    }
   },
 
   "backup.files": async (params, context) => {
@@ -487,12 +537,10 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
       crypto.randomUUID(),
       destinationSecrets(params.destination),
     );
-    const result = await runHelper(helpers, listStep(image, params.destination, params.prefix), 0);
+    const result = await askStore(helpers, listStep(image, params.destination, params.prefix), 0);
     if (result.exitCode === 3) return { files: [] };
     if (result.exitCode !== 0) {
-      throw new BackupStepError(
-        `Listing the backups failed (rclone exit code ${result.exitCode ?? "none"}).`,
-      );
+      throw new BackupStepError(`Listing the backups failed${because(params.destination, result)}`);
     }
     return { files: listedFiles(result.stdout, params.prefix) };
   },
@@ -506,11 +554,9 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
     );
     const deleted: string[] = [];
     for (const [index, key] of params.keys.entries()) {
-      const result = await runHelper(helpers, deleteStep(image, params.destination, key), index);
+      const result = await askStore(helpers, deleteStep(image, params.destination, key), index);
       if (result.exitCode !== 0) {
-        throw new BackupStepError(
-          `Deleting ${key} failed (rclone exit code ${result.exitCode ?? "none"}).`,
-        );
+        throw new BackupStepError(`Deleting ${key} failed${because(params.destination, result)}`);
       }
       deleted.push(key);
     }
@@ -543,27 +589,33 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
         );
         return await uploadChecked(helpers, image, params, scratch, ARCHIVE_FILE);
       }
+      const { destination } = params;
+      const streamed = streamedKey(destination, params.key);
+      let size: number | null;
       try {
         await steps(
           helpers,
           target.kind === "libsql"
-            ? [libsqlDumpStep(image, target, params.destination, params.key)]
+            ? [libsqlDumpStep(image, target, destination, streamed)]
             : withScratch(
-                [rcloneCopyStep(image), dumpStep(target, params.destination, params.key)],
+                [rcloneCopyStep(image), dumpStep(target, destination, streamed)],
                 scratch,
               ),
         );
+        const [stat] = await steps(helpers, [remoteStatStep(image, destination, streamed)]);
+        size = statSize(stat?.stdout ?? "");
+        if (size === null) {
+          throw new BackupStepError(
+            `The backup isn't in ${placeOf(destination)} after the upload.`,
+          );
+        }
+        if (size <= EMPTY_GZIP_BYTES) throw new BackupStepError(EMPTY_BACKUP);
+        if (streamed !== params.key) {
+          await steps(helpers, [renameStep(image, destination, streamed, params.key)]);
+        }
       } catch (error) {
-        await removePartial(helpers, image, params.destination, params.key);
+        await removePartial(helpers, image, destination, streamed);
         throw error;
-      }
-      const [stat] = await steps(helpers, [remoteStatStep(image, params.destination, params.key)]);
-      const size = statSize(stat?.stdout ?? "");
-      if (size === null)
-        throw new BackupStepError("The backup isn't in the bucket after the upload.");
-      if (size <= EMPTY_GZIP_BYTES) {
-        await removePartial(helpers, image, params.destination, params.key);
-        throw new BackupStepError(EMPTY_BACKUP);
       }
       helpers.out(`The backup file is ${size} bytes.\n`);
       return { key: params.key, bytes: size };

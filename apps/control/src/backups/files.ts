@@ -20,6 +20,7 @@ import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { destinationTarget, loadDestination } from "./destinations.ts";
 import { requireNewDatabaseRights, restoreIntoNew, type StartedRestore } from "./new-database.ts";
+import { runnerTooOld } from "./places.ts";
 import { RunReaders } from "./readers.ts";
 import { type NewRun, requestRestoreRun } from "./runs.ts";
 import { backupKindOf, checkDatabaseChoice, ownDatabase, serviceFor } from "./schedules.ts";
@@ -120,12 +121,17 @@ export async function listServiceFiles(
   const volume = query.volume && hidden.has(query.volume) ? undefined : query.volume;
   const prefix = await prefixFor(services, row, query.folder, volume);
   const kind = fileKindOf(row);
-  const answer = (await services.runners.command(
-    targetOf(row.server_id),
-    "backup.files",
-    { destination: destination.runner, prefix },
-    { timeoutMs: 120_000 },
-  )) as { files: BackupFileEntry[] };
+  const answer = (await services.runners
+    .command(
+      targetOf(row.server_id),
+      "backup.files",
+      { destination: destination.runner, prefix },
+      { timeoutMs: 120_000 },
+    )
+    .catch((error: unknown) => {
+      const tooOld = runnerTooOld(destination.runner.provider, error);
+      throw tooOld ? new AppError("conflict", tooOld) : error;
+    })) as { files: BackupFileEntry[] };
   const files = answer.files
     // Only this prefix's own files (never a deeper folder's), and only Nearzero's (G1).
     .filter((file) => file.key.startsWith(prefix) && !file.key.slice(prefix.length).includes("/"))

@@ -13,6 +13,7 @@ import {
   auditCopyNameProblem,
   auditCopyUrlProblem,
   DESTINATION_MESSAGES,
+  isS3Provider,
   PROVIDER_PRESETS,
 } from "@nearzero/shared";
 import { type Selectable, sql } from "kysely";
@@ -243,7 +244,10 @@ export async function listCopies(
   return {
     copies: rows.map((row) => viewOf(row, destinations)),
     can: { change },
-    destinations: change ? await destinationChoices(services, actor) : [],
+    // Copies are sent by the control plane itself, which speaks S3 (spec 52.3).
+    destinations: change
+      ? (await destinationChoices(services, actor)).filter(({ kind }) => kind === "s3")
+      : [],
     limit: AUDIT_COPY_LIMIT,
   };
 }
@@ -256,12 +260,16 @@ async function pickedDestination(
 ): Promise<{ id: string; name: string; endpoint: string }> {
   const row = await services.db
     .selectFrom("backup_destination")
-    .select(["id", "name", "endpoint"])
+    .select(["id", "name", "endpoint", "provider"])
     .where("id", "=", id)
     .where("workspace_id", "=", actor.workspace.id)
     .executeTakeFirst();
   if (!row || !actor.access.can("destination.see", { kind: "backup_destination", id })) {
     const message = "That destination doesn't exist any more. Pick another one.";
+    throw new AppError("invalid_request", message, { fields: { destinationId: message } });
+  }
+  if (!isS3Provider(row.provider)) {
+    const message = AUDIT_COPY_MESSAGES.s3Only;
     throw new AppError("invalid_request", message, { fields: { destinationId: message } });
   }
   return row;
@@ -514,13 +522,17 @@ export async function targetOf(services: ControlServices, row: CopyRow): Promise
       }
       throw error;
     }
+    const destination = loaded.runner;
+    if (destination.provider === "azure-blob" || destination.provider === "sftp") {
+      throw new CopyFailure(AUDIT_COPY_MESSAGES.s3Only);
+    }
     return {
       kind: "storage",
-      destination: loaded.runner,
+      destination,
       folder: row.folder ?? "",
       // A private address is reached only where an administrator saw it (52.3): once someone
       // points the destination elsewhere, the copy is saved again first.
-      allowInternal: row.internal_allowed && row.endpoint_seen === loaded.runner.endpoint,
+      allowInternal: row.internal_allowed && row.endpoint_seen === destination.endpoint,
     };
   }
   const unreadable =

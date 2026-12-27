@@ -141,6 +141,8 @@ async function connectRunner(
     checkedAt: Date.now(),
   }));
   runner.extraHandlers.set("router.files", async () => ({ files: [], mainSettings: null }));
+  // A destination nothing was backed up to yet.
+  runner.extraHandlers.set("backup.files", async () => ({ files: [] }));
   // The link counts as dead after 35 s of silence: a heartbeat every 10 s, as the runner sends.
   let seq = 0;
   const beat = setInterval(() => {

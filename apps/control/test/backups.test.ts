@@ -314,7 +314,7 @@ describe("destinations (spec 17.1)", () => {
     await runJobs();
     const deleted = await owner.delete(`/backup-destinations/${destination.id}`);
     expect(deleted.body.schedulesRemoved).toBe(1);
-    expect(deleted.body.message).toContain("Files already in the bucket stay there.");
+    expect(deleted.body.message).toContain("Files already there stay.");
     expect(runner.bucket("acme-backups").size).toBe(1);
     const panel = await owner.get(`/services/${db.id}/backups`);
     expect(panel.body.schedules).toEqual([]);

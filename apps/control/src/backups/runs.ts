@@ -46,6 +46,8 @@ export interface RunView {
   database: string | null;
   volume: string | null;
   file: { key: string; name: string; sizeBytes: number | null } | null;
+  /** One-time backups (spec 59.5): the folder the file goes to; null for every other run. */
+  folder: string | null;
   error: string | null;
   /** What a restore test found ("12 tables, 48.0 MB"), once it passed. */
   note: string | null;
@@ -107,6 +109,7 @@ export function runView(row: RunRow, reader?: RunReader): RunView {
           sizeBytes: row.size_bytes,
         }
       : null,
+    folder: row.folder,
     error: reader && row.error !== null ? reader.redact(row.error) : row.error,
     note: row.note,
     createdAt: new Date(row.created_at).toISOString(),
@@ -365,6 +368,8 @@ export interface NewRun {
   exclusive?: boolean;
   /** A restore into a new copy (spec 53.4): the service whose backup it is. */
   copyOf?: string;
+  /** A backup without a schedule (spec 59.5): what a schedule would say. */
+  once?: { folder: string; innerService: string | null; stopService: boolean };
 }
 
 export interface RequestedRun {
@@ -433,6 +438,26 @@ export async function requestScheduleRun(trx: Trx, input: NewRun): Promise<Reque
   const run = await insertRun(trx, input);
   if (!running) await enqueueRunJob(trx, run.id);
   return { run, replaced: cancelled.length > 0, waiting: running !== undefined };
+}
+
+/**
+ * Adds a backup without a schedule (spec 59.5); refused while another of the same data to the same
+ * destination is open.
+ */
+export async function requestOneTimeRun(db: Db, input: NewRun): Promise<RunRow> {
+  try {
+    return await db.transaction().execute(async (trx) => {
+      const run = await insertRun(trx, input);
+      await enqueueRunJob(trx, run.id);
+      return run;
+    });
+  } catch (error) {
+    const refused = error as { code?: string; constraint?: string };
+    if (refused.code === "23505" && String(refused.constraint ?? "").includes("one_unscheduled")) {
+      throw new AppError("conflict", BACKUP_MESSAGES.onceRunning);
+    }
+    throw error;
+  }
 }
 
 /** Adds a restore and its job, in the caller's transaction. */
@@ -512,6 +537,9 @@ async function insertRun(trx: Trx, input: NewRun): Promise<RunRow> {
       exclusive: input.exclusive ?? false,
       into_copy: input.copyOf !== undefined,
       source_service_id: input.copyOf ?? null,
+      folder: input.once?.folder ?? null,
+      inner_service: input.once?.innerService ?? null,
+      stop_service: input.once?.stopService ?? false,
     })
     .returningAll()
     .executeTakeFirstOrThrow();

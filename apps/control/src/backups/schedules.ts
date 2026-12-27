@@ -3,6 +3,7 @@ import {
   alreadyTakenOverText,
   BACKUP_MESSAGES,
   BACKUP_RUN_LABELS,
+  type BackUpNowRequest,
   backupPrefix,
   type CreateScheduleRequest,
   describeSchedule,
@@ -10,6 +11,7 @@ import {
   keepWords,
   MYSQL_SYSTEM_DATABASES,
   nextRunAfter,
+  ONCE_FOLDER,
   parseCron,
   SCHEDULE_PRESETS,
   systemDatabaseMessage,
@@ -28,6 +30,7 @@ import { readDatabaseSettings } from "../service-runtime/databases.ts";
 import { loadService, type ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import {
+  type DestinationChoice,
   destinationChoices,
   destinationName,
   destinationRights,
@@ -43,6 +46,7 @@ import {
   type RequestedRun,
   type RunRow,
   type RunView,
+  requestOneTimeRun,
   requestScheduleRun,
   runView,
 } from "./runs.ts";
@@ -333,7 +337,7 @@ export interface BackupsPanel {
   service: { id: string; name: string; appName: string; kind: ServiceRow["kind"] };
   schedules: ScheduleView[];
   /** Destinations this person may choose (empty without "Back up to …"). */
-  destinations: { id: string; name: string; bucket: string; providerLabel: string }[];
+  destinations: DestinationChoice[];
   /** Whether the workspace has any destination at all. */
   hasDestinations: boolean;
   /** "Add a destination first" and what to do about it, or null. */
@@ -344,6 +348,8 @@ export interface BackupsPanel {
   defaultDatabase: string | null;
   volumes: VolumeDiscovery | null;
   recentRestores: RunView[];
+  /** Backups made without a schedule, newest first (spec 59.5). */
+  oneTimeBackups: RunView[];
   /** The name offered for a new database made from a backup (spec 53.4); null: not offered. */
   newDatabaseName: string | null;
   can: {
@@ -362,24 +368,31 @@ export async function backupsPanel(
   const kind = backupKindOf(row.kind);
   const rights = destinationRights(actor);
   const mayRestore = actor.access.can("service.restore", serviceTarget(row));
-  const [schedules, all, timeZone, discovered, restores, hidden, newName] = await Promise.all([
-    scheduleViews(services.db, row, actor.access),
-    destinationChoices(services, actor),
-    serverTimeZone(services.db, row.server_id),
-    kind === "volume" ? discoverVolumes(services, row) : Promise.resolve(null),
+  const runsOf = () =>
     services.db
       .selectFrom("backup_run")
       .selectAll()
       .where("service_id", "=", row.id)
-      .where("operation", "=", "restore")
       .orderBy("created_at", "desc")
-      .limit(5)
-      .execute(),
-    hiddenVolumes(services.db, row, actor.access),
-    kind === "database" && mayRestore ? newDatabaseName(services, actor, row) : null,
-  ]);
+      .limit(5);
+  const [schedules, all, timeZone, discovered, restores, once, hidden, newName] = await Promise.all(
+    [
+      scheduleViews(services.db, row, actor.access),
+      destinationChoices(services, actor),
+      serverTimeZone(services.db, row.server_id),
+      kind === "volume" ? discoverVolumes(services, row) : Promise.resolve(null),
+      runsOf().where("operation", "=", "restore").execute(),
+      runsOf().where("operation", "=", "backup").where("folder", "is not", null).execute(),
+      hiddenVolumes(services.db, row, actor.access),
+      kind === "database" && mayRestore ? newDatabaseName(services, actor, row) : null,
+    ],
+  );
   // A volume shared with an app this person wasn't given isn't theirs to see (32.23a).
   const volumes = discovered && hideVolumes(discovered, hidden);
+  const seen = (runs: readonly RunRow[]) =>
+    new RunReaders(services.db, actor.access).views(
+      runs.filter((run) => !run.volume_name || !hidden.has(run.volume_name)),
+    );
   // "All" is only what this person was given (32.13): without the right to back up, that is
   // what they're told, since whether the workspace has destinations isn't theirs to know.
   let notice: BackupsPanel["notice"] = null;
@@ -401,9 +414,8 @@ export async function backupsPanel(
     timeZoneHint: timeZoneHint(timeZone),
     defaultDatabase: kind === "database" ? ownDatabase(row) : null,
     volumes,
-    recentRestores: await new RunReaders(services.db, actor.access).views(
-      restores.filter((run) => !run.volume_name || !hidden.has(run.volume_name)),
-    ),
+    recentRestores: await seen(restores),
+    oneTimeBackups: await seen(once),
     newDatabaseName: newName,
     can: {
       manage: rights.use,
@@ -436,6 +448,7 @@ export async function requireDestination(
   actor: WorkspaceActor,
   destinationId: string,
   kept: string | null = null,
+  field: "destinationId" | "destinationIds" = "destinationId",
 ): Promise<{ id: string; name: string }> {
   await actor.access.require("destinations.use");
   const row = isOurId(destinationId)
@@ -450,7 +463,7 @@ export async function requireDestination(
   // is one the person wasn't given (32.13).
   if (!row || (row.id !== kept && !actor.access.sees(destinationTarget(row.id)))) {
     throw new AppError("invalid_request", "Pick a destination from the list.", {
-      fields: { destinationId: "Pick a destination from the list." },
+      fields: { [field]: "Pick a destination from the list." },
     });
   }
   return row;
@@ -532,20 +545,42 @@ function folderTaken(error: unknown): boolean {
 }
 
 /** Volumes may share a folder, one schedule per volume; databases have one per folder (G3-20). */
-const FOLDER_TAKEN = (kind: "database" | "volume") => {
-  const message =
-    kind === "volume" ? BACKUP_MESSAGES.volumeFolderTaken : BACKUP_MESSAGES.folderTaken;
+const FOLDER_TAKEN = (kind: "database" | "volume", destination: string | null = null) => {
+  const taken = kind === "volume" ? BACKUP_MESSAGES.volumeFolderTaken : BACKUP_MESSAGES.folderTaken;
+  const message = destination === null ? taken : `${destination}: ${taken}`;
   return new AppError("conflict", message, { fields: { folder: message } });
 };
 
-export async function createSchedule(
+/**
+ * Adds a schedule to each destination picked (spec 17.2, 59.5): all of them, or none when one
+ * can't be added.
+ */
+export async function createSchedules(
   services: ControlServices,
   actor: WorkspaceActor,
   serviceId: string,
   input: CreateScheduleRequest,
-): Promise<ScheduleView> {
+): Promise<ScheduleView[]> {
   const { row } = await serviceFor(services, actor, serviceId);
-  const destination = await requireDestination(services, actor, input.destinationId);
+  const several = input.destinationIds !== undefined;
+  const ids = [
+    ...new Set([
+      ...(input.destinationIds ?? []),
+      ...(input.destinationId ? [input.destinationId] : []),
+    ]),
+  ];
+  const destinations: { id: string; name: string }[] = [];
+  for (const id of ids) {
+    destinations.push(
+      await requireDestination(
+        services,
+        actor,
+        id,
+        null,
+        several ? "destinationIds" : "destinationId",
+      ),
+    );
+  }
   const kind = backupKindOf(row.kind);
   const volume =
     kind === "volume"
@@ -553,13 +588,11 @@ export async function createSchedule(
       : null;
   const zone = await serverTimeZone(services.db, row.server_id);
   const next = input.enabled ? nextRunFor(input.cron, zone) : null;
-  const database =
-    kind === "database" && row.kind !== "libsql" && input.database ? input.database : null;
-  if (kind === "database") checkDatabaseChoice(row, database);
-  let id: string;
-  try {
-    id = await services.db.transaction().execute(async (trx) => {
-      const inserted = await trx
+  const database = kind === "database" ? chosenDatabase(row, input.database) : null;
+  const added = await services.db.transaction().execute(async (trx) => {
+    const inserted: string[] = [];
+    for (const destination of destinations) {
+      const { id } = await trx
         .insertInto("backup_schedule")
         .values({
           workspace_id: actor.workspace.id,
@@ -581,11 +614,15 @@ export async function createSchedule(
           runs_for: actor.personId,
         })
         .returning("id")
-        .executeTakeFirstOrThrow();
+        .executeTakeFirstOrThrow()
+        .catch((error: unknown) => {
+          if (!folderTaken(error)) throw error;
+          throw FOLDER_TAKEN(kind, destinations.length > 1 ? destination.name : null);
+        });
       await recordAudit(trx, services.log, auditActor(actor), {
         action: "backup-schedule.added",
         workspaceId: actor.workspace.id,
-        target: { kind: "backup_schedule", id: inserted.id },
+        target: { kind: "backup_schedule", id },
         details: {
           serviceId: row.id,
           destination: destination.name,
@@ -595,14 +632,106 @@ export async function createSchedule(
           volume: volume?.volume ?? null,
         },
       });
-      return inserted.id;
+      inserted.push(id);
+    }
+    return inserted;
+  });
+  if (next) await wakeScheduler(services.db, next);
+  const views = await scheduleViews(services.db, row, actor.access);
+  return added.flatMap((id) => views.find((view) => view.id === id) ?? []);
+}
+
+/** The database named, checked; null for the service's own (libSQL has only one). */
+function chosenDatabase(row: ServiceRow, typed: string | undefined): string | null {
+  const database = row.kind !== "libsql" && typed ? typed : null;
+  checkDatabaseChoice(row, database);
+  return database;
+}
+
+/**
+ * Back up now without a schedule (spec 59.5): one file, in a folder of its own at the destination,
+ * that no schedule ever deletes. It starts in the background and this answers at once.
+ */
+export async function backUpNow(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  serviceId: string,
+  input: BackUpNowRequest,
+  requestKey: string | null = null,
+): Promise<{ run: RunView; message: string }> {
+  const service = await serviceFor(services, actor, serviceId);
+  const { row } = service;
+  const destination = await requireDestination(services, actor, input.destinationId);
+  const kind = backupKindOf(row.kind);
+  const volume =
+    kind === "volume"
+      ? await checkVolumeChoice(services, actor, row, input.volume, input.stopService)
+      : null;
+  const database = kind === "database" ? chosenDatabase(row, input.database) : null;
+  const answer = async (run: RunRow) => ({
+    run: await new RunReaders(services.db, actor.access).view(run),
+    message: BACKUP_MESSAGES.onceStarted,
+  });
+  // A retried request (a proxy or a client after a timeout) gets the run it already started.
+  const repeated = () =>
+    requestKey === null
+      ? undefined
+      : services.db
+          .selectFrom("backup_run")
+          .selectAll()
+          .where("service_id", "=", row.id)
+          .where("schedule_id", "is", null)
+          .where("request_key", "=", requestKey)
+          .executeTakeFirst();
+  const earlier = await repeated();
+  if (earlier) return answer(earlier);
+  let run: RunRow;
+  try {
+    run = await requestOneTimeRun(services.db, {
+      workspaceId: actor.workspace.id,
+      scheduleId: null,
+      serviceId: row.id,
+      operation: "backup",
+      kind,
+      serviceKind: row.kind,
+      serviceName: row.name,
+      appName: row.app_name,
+      projectName: service.projectName,
+      environmentName: service.environmentName,
+      serverId: row.server_id,
+      destinationId: destination.id,
+      destinationName: destination.name,
+      databaseName: kind === "database" ? (database ?? ownDatabase(row)) : null,
+      volumeName: volume?.volume ?? null,
+      fileKey: null,
+      trigger: "manual",
+      dueAt: null,
+      requestedBy: actor.personId,
+      requestKey,
+      // A copy with the service stopped never overlaps another one, or a restore (R3-48).
+      exclusive: volume?.stopService ?? false,
+      once: {
+        folder: ONCE_FOLDER,
+        innerService: volume?.innerService ?? null,
+        stopService: volume?.stopService ?? false,
+      },
     });
   } catch (error) {
-    if (folderTaken(error)) throw FOLDER_TAKEN(kind);
+    const again = await repeated();
+    if (again) return answer(again);
     throw error;
   }
-  if (next) await wakeScheduler(services.db, next);
-  return oneSchedule(services.db, row, id, actor.access);
+  await recordAudit(services.db, services.log, auditActor(actor), {
+    action: "backup.run-requested",
+    workspaceId: actor.workspace.id,
+    target: { kind: "backup_run", id: run.id },
+    details: {
+      serviceId: row.id,
+      destination: destination.name,
+      volume: volume?.volume ?? null,
+    },
+  });
+  return answer(run);
 }
 
 async function oneSchedule(

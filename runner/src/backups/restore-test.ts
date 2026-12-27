@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   type DatabaseBackupKind,
+  destinationSecrets,
   formatBytes,
   NEARZERO_LABELS,
   NOT_A_SERVICE_LABELS,
@@ -39,7 +40,7 @@ import {
   scratchVolumeName,
 } from "./helpers.ts";
 import { countNamespacesStep, listObjects, loadLibsqlDump } from "./libsql.ts";
-import { destinationSecrets, downloadStep, remoteStatStep, statSize } from "./rclone.ts";
+import { downloadStep, remoteStatStep, statSize } from "./rclone.ts";
 import { watchedSpace, watchSpaceStep } from "./volume-steps.ts";
 import {
   BackupStepError,
@@ -86,7 +87,7 @@ class NotTested extends Error {}
 /** The backup can't be restored. */
 class Failed extends Error {}
 
-const GONE = "The backup file was deleted from the bucket before it could be tested.";
+const GONE = "The backup file was deleted from its destination before it could be tested.";
 
 function testName(runId: string): string {
   return `nearzero-restore-test-${runId}`;
@@ -112,7 +113,7 @@ async function answerOf(
   }
 }
 
-/** The file's size in the bucket, or null when it isn't there. */
+/** The file's size at its destination, or null when it isn't there. */
 async function fileSize(
   helpers: HelperContext,
   image: string,
@@ -124,7 +125,7 @@ async function fileSize(
   if (stat.exitCode === 3 || stat.exitCode === 4) return null;
   if (stat.exitCode !== 0) {
     throw new NotTested(
-      `The bucket couldn't be read (rclone exit code ${stat.exitCode ?? "none"}).`,
+      `The destination couldn't be read (rclone exit code ${stat.exitCode ?? "none"}).`,
     );
   }
   return statSize(stat.stdout);
@@ -173,7 +174,7 @@ async function readWhole(
       // Keep N may have deleted it meanwhile; otherwise a bad moment gets a second try.
       if ((await fileSize(helpers, image, destination, key)) === null) throw new NotTested(GONE);
       if (attempt === 2) {
-        throw new Failed("The backup file couldn't be read from the bucket to its end.");
+        throw new Failed("The backup file couldn't be read from its destination to its end.");
       }
     }
   }
@@ -684,11 +685,11 @@ async function load(
     );
   } catch (error) {
     if (helpers.signal.aborted) throw error;
-    // It was read whole a moment ago: deleted since, or the bucket had a bad moment.
+    // It was read whole a moment ago: deleted since, or the store had a bad moment.
     if (error instanceof BackupStepError && error.exitCode === 12) {
       const size = await fileSize(helpers, image, params.destination, params.key);
       throw new NotTested(
-        size === null ? GONE : "Reading the backup from the bucket stopped before its end.",
+        size === null ? GONE : "Reading the backup from its destination stopped before its end.",
       );
     }
     // libSQL answers a load with its error, which isn't in the database's own output.

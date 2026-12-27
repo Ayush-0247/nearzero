@@ -4,6 +4,8 @@ import {
   type BackupFileEntry,
   backupFileName,
   backupPrefix,
+  destinationPlace,
+  destinationSecrets,
   formatBytes,
   isBackupFileName,
   isDeploymentOpen,
@@ -23,17 +25,18 @@ import type { ControlServices } from "../services.ts";
 import type { LoadedDestination } from "./destinations.ts";
 import { emitBackupEvent } from "./events.ts";
 import { checkRestoreKey, fileKindOf } from "./files.ts";
+import { oldRunnerMessage } from "./places.ts";
 import { testAfterBackup } from "./restore-tests.ts";
 import {
   archivesDataFolder,
   databaseParams,
   destinationOf,
-  oldRunnerMessage,
   openDatabaseSecrets,
   RunFailure,
   rolesSource,
   runningContainer,
   serviceWithSecrets,
+  tooOldReason,
   workKey,
 } from "./run-work.ts";
 import {
@@ -67,6 +70,25 @@ export const STOPPED_MESSAGE =
   "The control plane stopped while this run was in progress. Run it again.";
 
 const sizeWords = (bytes: number): string => formatBytes(bytes);
+
+/** Longer than any backup runs, so no upload still going is ever taken for a leftover. */
+const LEFTOVER_MS = 48 * 60 * 60_000;
+
+/**
+ * What uploads cut off by a server that went down left on an SFTP server: our own file names with
+ * ".partial" behind them (spec 59.4), older than any backup still running.
+ */
+function leftovers(files: BackupFileEntry[], prefix: string): string[] {
+  const before = Date.now() - LEFTOVER_MS;
+  return files
+    .filter((file) => file.key.startsWith(prefix) && Date.parse(file.modifiedAt) < before)
+    .map((file) => file.key)
+    .filter((key) => {
+      const name = key.slice(prefix.length);
+      const whole = name.replace(/(\.[A-Za-z0-9]{8})?\.partial$/, "");
+      return whole !== name && !name.includes("/") && isBackupFileName(whole);
+    });
+}
 
 /**
  * Deletes the schedule's older files beyond the newest `keep` (spec 17.2). Only this schedule's
@@ -110,6 +132,13 @@ async function prune(
           isLegacyFileOf(name, schedule.kind === "volume" ? schedule.volume_name : null)),
     )
     .sort(newestFirst);
+  const cutOff = leftovers(listing.files, prefix);
+  if (cutOff.length > 0) {
+    await ops.command("backup.prune", { destination: destination.runner, keys: cutOff }, 120_000);
+    log.line(
+      `Deleted ${cutOff.length} unfinished ${cutOff.length === 1 ? "upload" : "uploads"} left by an interrupted backup.`,
+    );
+  }
   const doomed = ours.slice(keep);
   if (doomed.length === 0) {
     log.line(
@@ -129,36 +158,72 @@ async function prune(
   );
 }
 
+interface BackupPlan {
+  /** Null for a one-time backup (spec 59.5). */
+  schedule: ScheduleRow | null;
+  folder: string;
+  innerService: string | null;
+  database: string | null;
+  volume: string | null;
+  stopService: boolean;
+}
+
+/** What to back up and into which folder: its schedule's words, or a one-time backup's own. */
+async function planOf(services: ControlServices, run: RunRow): Promise<BackupPlan> {
+  if (run.folder !== null) {
+    return {
+      schedule: null,
+      folder: run.folder,
+      innerService: run.inner_service,
+      database: run.database_name,
+      volume: run.volume_name,
+      stopService: run.stop_service,
+    };
+  }
+  const schedule = run.schedule_id
+    ? await services.db
+        .selectFrom("backup_schedule")
+        .selectAll()
+        .where("id", "=", run.schedule_id)
+        .executeTakeFirst()
+    : undefined;
+  if (!schedule) throw new RunFailure("The schedule was deleted.");
+  return {
+    schedule,
+    folder: schedule.folder,
+    innerService: schedule.inner_service,
+    database: schedule.database_name,
+    volume: schedule.volume_name,
+    stopService: schedule.stop_service,
+  };
+}
+
 async function backup(
   services: ControlServices,
   run: RunRow,
   log: RunLog,
   ops: ServerOps,
 ): Promise<RunOutcome> {
-  if (!run.schedule_id) throw new RunFailure("The schedule was deleted.");
-  const schedule = await services.db
-    .selectFrom("backup_schedule")
-    .selectAll()
-    .where("id", "=", run.schedule_id)
-    .executeTakeFirst();
-  if (!schedule) throw new RunFailure("The schedule was deleted.");
+  const { schedule, ...plan } = await planOf(services, run);
   const row = await serviceWithSecrets(services, run);
   const destination = await destinationOf(services, run);
-  log.hide([destination.runner.accessKeyId, destination.runner.secretAccessKey]);
-  const prefix = backupPrefix(row.app_name, schedule.folder, schedule.inner_service);
+  log.hide(destinationSecrets(destination.runner));
+  const prefix = backupPrefix(row.app_name, plan.folder, plan.innerService);
   const kind = fileKindOf(row);
   const archive = run.kind === "database" && archivesDataFolder(row);
   const key = `${prefix}${backupFileName(
     new Date(run.started_at ?? Date.now()),
     kind,
     archive,
-    run.kind === "volume" ? schedule.volume_name : null,
+    run.kind === "volume" ? plan.volume : null,
   )}`;
-  log.line(`Destination: ${destination.name} (bucket ${destination.bucket}), file ${key}`);
+  log.line(
+    `Destination: ${destination.name} (${destinationPlace(destination.runner.provider, destination.bucket)}), file ${key}`,
+  );
   let result: { key: string; bytes: number };
   if (run.kind === "database") {
     const container = await runningContainer(ops, row.id);
-    const params = databaseParams(row, openDatabaseSecrets(services, row), schedule.database_name);
+    const params = databaseParams(row, openDatabaseSecrets(services, row), plan.database);
     log.hide([params.password, params.rootPassword]);
     log.line(
       archive
@@ -175,7 +240,7 @@ async function backup(
       { key: workKey(run.id) },
     )) as { key: string; bytes: number };
   } else {
-    const volume = schedule.volume_name as string;
+    const volume = plan.volume as string;
     const check = await checkVolume(services, row, volume);
     // Reading a volume another service also uses would hand its data to this one (B1-03).
     if (check.others.length > 0) throw new RunFailure(BACKUP_MESSAGES.sharedVolumeBackup);
@@ -186,10 +251,10 @@ async function backup(
       container.state === "running" &&
       (belongsTo(container, row) || check.sharerContainers.includes(container));
     // A consistent copy of a shared volume stops every app writing to it, not only this one.
-    const stop = schedule.stop_service
+    const stop = plan.stopService
       ? check.users.filter(running).map((container) => container.id)
       : [];
-    if (schedule.stop_service) {
+    if (plan.stopService) {
       // The log outlives the sharing: a reader may later see this run without being given the
       // other apps, so their containers are never counted (32.23a).
       const others = check.sharerContainers.filter(running).length;
@@ -213,6 +278,8 @@ async function backup(
     throw new RunFailure(BACKUP_MESSAGES.uploadedNothing);
   }
   log.line(`Uploaded ${result.key} (${sizeWords(result.bytes)}).`);
+  // A one-time backup is no schedule's to prune: its file stays (spec 59.5).
+  if (!schedule) return { status: "succeeded", fileKey: result.key, sizeBytes: result.bytes };
   // The file is this schedule's: its Keep N counts it, no other schedule's does (B1-52).
   await services.db
     .insertInto("backup_file")
@@ -302,7 +369,7 @@ async function restoreIntoNew(
     );
   }
   const destination = await destinationOf(services, run);
-  log.hide([destination.runner.accessKeyId, destination.runner.secretAccessKey]);
+  log.hide(destinationSecrets(destination.runner));
   const container = await runningContainer(ops, row.id);
   const live = openDatabaseSecrets(services, source);
   const params = databaseParams(row, openDatabaseSecrets(services, row), run.database_name, true);
@@ -347,7 +414,7 @@ async function restore(
   // The file is checked against the service's prefixes again before anything runs (G2).
   checkRestoreKey(row, key);
   const destination = await destinationOf(services, run);
-  log.hide([destination.runner.accessKeyId, destination.runner.secretAccessKey]);
+  log.hide(destinationSecrets(destination.runner));
   let result: { bytes: number };
   if (run.kind === "database") {
     const container = await runningContainer(ops, row.id);
@@ -488,7 +555,7 @@ export async function executeRun(
         ? "The run was stopped because the control plane is shutting down."
         : error instanceof NotResumable
           ? STOPPED_MESSAGE
-          : reasonOf(error);
+          : ((await tooOldReason(services, run, error)) ?? reasonOf(error));
     outcome = { status: "failed", error: reason };
     if (!(error instanceof RunFailure) && !(error instanceof AppError)) {
       log.warn("backup run failed", { runId: run.id, error });

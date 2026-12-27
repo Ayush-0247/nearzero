@@ -17,6 +17,7 @@ import { initConnectionCards } from "./connection.ts";
 import { initCopyButtons } from "./copy.ts";
 import { initCreateService } from "./create-service.ts";
 import { initDeployButtons } from "./deploys.ts";
+import { initDestinations } from "./destinations.ts";
 import { initDialogs, openMarkedDialogs } from "./dialogs.ts";
 import { initAddDomain } from "./domains.ts";
 import { initEnvironmentDialogs } from "./environments.ts";
@@ -160,6 +161,7 @@ function boot(): void {
   initGitImport();
   initGitSource();
   initBackups();
+  initDestinations();
   initCompose();
   initPreviews();
   initShots();

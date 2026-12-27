@@ -96,7 +96,7 @@ export const CAPABILITIES = {
   "backups.manage-destinations": {
     group: "Backups",
     label: "Add and remove backup destinations",
-    hint: "Add S3-compatible backup destinations, test them and remove them.",
+    hint: "Add backup destinations, test them and remove them.",
   },
   "notifications.manage": {
     group: "Notifications",

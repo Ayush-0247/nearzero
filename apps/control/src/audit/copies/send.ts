@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { AUDIT_COPY_TEST_FILE, type RunnerDestination, VERSION } from "@nearzero/shared";
+import { AUDIT_COPY_TEST_FILE, type S3Destination, VERSION } from "@nearzero/shared";
 import {
   checkOutboundHost,
   OutboundRefused,
@@ -58,7 +58,7 @@ export function transportOf(
 export type CopyTarget =
   | {
       kind: "storage";
-      destination: RunnerDestination;
+      destination: S3Destination;
       folder: string;
       allowInternal: boolean;
     }

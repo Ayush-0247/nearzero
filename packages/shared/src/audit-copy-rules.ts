@@ -148,7 +148,9 @@ export const AUDIT_COPY_MESSAGES = {
   removeHeader: "Remove the saved header",
   secretHint:
     "Each request is signed with it: X-Nearzero-Signature is sha256= and the HMAC SHA-256 of the X-Nearzero-Timestamp value, a dot and the body.",
-  noDestination: "Add a backup destination first, in Settings → Backups.",
+  noDestination: "Add an S3-compatible backup destination first, in Settings → Backups.",
+  s3Only:
+    "Copies of the audit log go to S3-compatible storage only. Pick a destination of that kind.",
   limit: `A workspace can have ${AUDIT_COPY_LIMIT} copies. Remove one to add another.`,
   notFound: "That copy doesn't exist any more. Reload the page.",
   removeText: "Sending stops. What is already stored stays where it is.",

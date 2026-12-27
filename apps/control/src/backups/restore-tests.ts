@@ -2,6 +2,7 @@ import {
   AppError,
   BACKUP_MESSAGES,
   type DatabaseBackupKind,
+  destinationSecrets,
   type RestoreTestAnswer,
   restoreTestFound,
   VERSION,
@@ -25,14 +26,15 @@ import type { ControlServices } from "../services.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { emitBackupEvent } from "./events.ts";
 import { checkRestoreKey } from "./files.ts";
+import { oldRunnerMessage } from "./places.ts";
 import { RunReaders } from "./readers.ts";
 import {
   databaseParams,
   destinationOf,
-  oldRunnerMessage,
   openDatabaseSecrets,
   rolesSource,
   serviceWithSecrets,
+  tooOldReason,
   workKey,
 } from "./run-work.ts";
 import {
@@ -242,7 +244,7 @@ async function test(
   const key = run.file_key as string;
   checkRestoreKey(row, key);
   const destination = await destinationOf(services, run);
-  log.hide([destination.runner.accessKeyId, destination.runner.secretAccessKey]);
+  log.hide(destinationSecrets(destination.runner));
   log.line(`Testing ${key} from ${destination.name}.`);
   const output = (text: string) => log.output(text);
   const work = { key: workKey(run.id) };
@@ -345,7 +347,7 @@ export async function executeTest(
         ? TEST_STOPPED
         : error instanceof RunnerCommandError && error.runnerCode === "unsupported"
           ? oldRunnerMessage("restore tests")
-          : reasonOf(error);
+          : ((await tooOldReason(services, run, error)) ?? reasonOf(error));
     outcome = { status: "cancelled", error: reason };
   }
   runLog.line(

@@ -2,7 +2,7 @@ import type { BackupProvider, BackupRunStatus } from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
- * Types for the backup tables of migrations 0300, 0750 and 1014 (spec 08 8.3, 15.3, 17, 53). They
+ * Types for the backup tables of migrations 0300, 0750, 1014 and 1020 (spec 08 8.3, 15.3, 17, 53, 59). They
  * are added to the control plane's `Database` type here, beside the area that owns them.
  */
 
@@ -17,6 +17,9 @@ export interface BackupDestinationTable {
   endpoint: string;
   bucket: string;
   region: ColumnType<string, string | undefined, string>;
+  /** SFTP only (migration 1020): who signs in, and the server's own key. */
+  sftp_user: ColumnType<string | null, string | null | undefined, string | null>;
+  host_key: ColumnType<string | null, string | null | undefined, string | null>;
   keys_sealed: string;
   keys_saved_at: DbTime;
   keys_saved_by: string | null;
@@ -101,6 +104,10 @@ export interface BackupRunTable {
   into_copy: ColumnType<boolean, boolean | undefined, boolean>;
   /** And the service whose backup is restored into it. */
   source_service_id: ColumnType<string | null, string | null | undefined, string | null>;
+  /** A backup made without a schedule (migration 1020) carries what a schedule would say. */
+  folder: ColumnType<string | null, string | null | undefined, string | null>;
+  inner_service: ColumnType<string | null, string | null | undefined, string | null>;
+  stop_service: ColumnType<boolean, boolean | undefined, boolean>;
   requested_by: string | null;
   job_id: number | null;
   log_bytes: ColumnType<number, number | undefined, number>;

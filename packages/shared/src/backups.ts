@@ -1,18 +1,33 @@
 import { z } from "zod";
 import {
   ACCESS_KEY_MAX,
+  azureAccountProblem,
+  azureContainerProblem,
+  azureKeyProblem,
   BACKUP_MESSAGES,
-  BACKUP_PROVIDERS,
   bucketProblem,
+  cleanSftpFolder,
+  cleanSftpHost,
   DESTINATION_NAME_MAX,
   ENDPOINT_MAX,
   endpointProblem,
+  hostKeyProblem,
   KEEP_MAX,
   normalizeFolder,
   parseCron,
   REGION_MAX,
   regionProblem,
+  S3_PROVIDERS,
   SECRET_KEY_MAX,
+  SFTP_FOLDER_MAX,
+  SFTP_HOST_MAX,
+  SFTP_KEY_MAX,
+  SFTP_PASSWORD_MAX,
+  SFTP_USER_MAX,
+  sftpFolderProblem,
+  sftpHostProblem,
+  sftpPortProblem,
+  sftpUserProblem,
 } from "./backup-rules.ts";
 import { serviceNameField } from "./projects.ts";
 
@@ -75,25 +90,130 @@ const keyField = (max: number, message: string) =>
 const accessKeyField = keyField(ACCESS_KEY_MAX, "Paste the access key ID without spaces.");
 const secretKeyField = keyField(SECRET_KEY_MAX, "Paste the secret access key without spaces.");
 
-export const createDestinationRequestSchema = z.object({
-  name: nameField,
-  provider: z.enum(BACKUP_PROVIDERS, "Pick a provider."),
+/** A text field checked by one of backup-rules.ts's rules, after `clean`. */
+const ruledField = (
+  max: number,
+  problem: (value: string) => string | null,
+  clean: (value: string) => string = (value) => value.trim(),
+) =>
+  z
+    .string()
+    .max(max, `Use at most ${max} characters.`)
+    .transform((value, context) => {
+      const cleaned = clean(value);
+      const wrong = problem(cleaned);
+      if (wrong === null) return cleaned;
+      context.addIssue({ code: "custom", message: wrong });
+      return z.NEVER;
+    });
+
+/** A secret that may be left blank, to keep the saved one. */
+const blankOr = (max: number, problem: (value: string) => string | null) =>
+  ruledField(max, (value) => (value === "" ? null : problem(value)));
+
+const s3Provider = z.enum(S3_PROVIDERS, "Pick a provider.");
+const azureProvider = z.literal("azure-blob");
+const sftpProvider = z.literal("sftp");
+
+const accountField = ruledField(64, azureAccountProblem);
+const containerField = ruledField(64, azureContainerProblem);
+const accountKeyField = blankOr(SECRET_KEY_MAX, azureKeyProblem);
+
+const hostField = ruledField(SFTP_HOST_MAX, sftpHostProblem, cleanSftpHost);
+const portField = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .trim()
+      .regex(/^\d{1,5}$/, "Enter a port from 1 to 65535."),
+  ])
+  .transform((value, context) => {
+    const port = Number(value);
+    const wrong = sftpPortProblem(port);
+    if (wrong === null) return port;
+    context.addIssue({ code: "custom", message: wrong });
+    return z.NEVER;
+  });
+const userField = ruledField(SFTP_USER_MAX, sftpUserProblem);
+const sftpFolderField = ruledField(SFTP_FOLDER_MAX, sftpFolderProblem, cleanSftpFolder);
+/** Kept as typed: a password may start or end with a space. */
+const passwordField = z
+  .string()
+  .max(SFTP_PASSWORD_MAX, `Use at most ${SFTP_PASSWORD_MAX} characters.`)
+  .refine((value) => !/[\0\r\n]/.test(value), "Enter the password on one line.");
+const privateKeyField = z
+  .string()
+  .max(SFTP_KEY_MAX, "That's larger than any SSH key.")
+  .transform((value) => value.trim().replace(/\r\n?/g, "\n"));
+/** The server's own key, as the person checked it: "ssh-ed25519 AAAA…". */
+const hostKeyField = ruledField(3_000, (value) => (value === "" ? null : hostKeyProblem(value)));
+
+const s3Fields = {
+  provider: s3Provider,
   endpoint: endpointField,
   bucket: bucketField,
   region: regionField.default("auto"),
-  accessKeyId: accessKeyField.refine((value) => value !== "", "Paste the access key ID."),
-  secretAccessKey: secretKeyField.refine((value) => value !== "", "Paste the secret access key."),
-});
+};
+const azureFields = { provider: azureProvider, account: accountField, container: containerField };
+const sftpFields = {
+  provider: sftpProvider,
+  host: hostField,
+  port: portField.default(22),
+  user: userField,
+  folder: sftpFolderField,
+  hostKey: hostKeyField.default(""),
+};
+const sftpSecrets = {
+  password: passwordField.default(""),
+  privateKey: privateKeyField.default(""),
+};
 
-/** Blank keys keep the saved ones (spec 17.1). */
+/** Where a destination points and what opens it, by kind (spec 17.1, 59). */
+export const createDestinationRequestSchema = z.discriminatedUnion(
+  "provider",
+  [
+    z.object({
+      name: nameField,
+      ...s3Fields,
+      accessKeyId: accessKeyField.refine((value) => value !== "", "Paste the access key ID."),
+      secretAccessKey: secretKeyField.refine(
+        (value) => value !== "",
+        "Paste the secret access key.",
+      ),
+    }),
+    z.object({
+      name: nameField,
+      ...azureFields,
+      accountKey: accountKeyField.refine((value) => value !== "", "Paste the account key."),
+    }),
+    z.object({ name: nameField, ...sftpFields, ...sftpSecrets }),
+  ],
+  { error: "Pick a provider." },
+);
+
+/**
+ * Blank secrets keep the saved ones (spec 17.1). Only the fields of the destination's own kind are
+ * looked at; its kind never changes (spec 59.2).
+ */
 export const updateDestinationRequestSchema = z.object({
   name: nameField.optional(),
-  provider: z.enum(BACKUP_PROVIDERS, "Pick a provider.").optional(),
+  provider: z.union([s3Provider, azureProvider, sftpProvider], "Pick a provider.").optional(),
   endpoint: endpointField.optional(),
   bucket: bucketField.optional(),
   region: regionField.optional(),
   accessKeyId: accessKeyField.optional(),
   secretAccessKey: secretKeyField.optional(),
+  account: accountField.optional(),
+  container: containerField.optional(),
+  accountKey: accountKeyField.optional(),
+  host: hostField.optional(),
+  port: portField.optional(),
+  user: userField.optional(),
+  folder: sftpFolderField.optional(),
+  password: passwordField.optional(),
+  privateKey: privateKeyField.optional(),
+  hostKey: hostKeyField.optional(),
 });
 
 export const testDestinationRequestSchema = z.object({
@@ -101,18 +221,34 @@ export const testDestinationRequestSchema = z.object({
   serverId: z.string().max(64).optional(),
 });
 
+const tested = {
+  destinationId: z.string().max(64).optional(),
+  serverId: z.string().max(64).optional(),
+};
+
 /**
  * Test connection from the Add or Edit dialog, before saving (spec 17.1): the typed values. On
- * edit (`destinationId`), blank keys use the saved ones; for a new destination both are needed.
+ * edit (`destinationId`), blank secrets use the saved ones; a new destination needs them.
  */
-export const testDestinationValuesRequestSchema = z.object({
-  destinationId: z.string().max(64).optional(),
-  provider: z.enum(BACKUP_PROVIDERS, "Pick a provider."),
-  endpoint: endpointField,
-  bucket: bucketField,
-  region: regionField.default("auto"),
-  accessKeyId: accessKeyField.default(""),
-  secretAccessKey: secretKeyField.default(""),
+export const testDestinationValuesRequestSchema = z.discriminatedUnion(
+  "provider",
+  [
+    z.object({
+      ...tested,
+      ...s3Fields,
+      accessKeyId: accessKeyField.default(""),
+      secretAccessKey: secretKeyField.default(""),
+    }),
+    z.object({ ...tested, ...azureFields, accountKey: accountKeyField.default("") }),
+    z.object({ ...tested, ...sftpFields, ...sftpSecrets }),
+  ],
+  { error: "Pick a provider." },
+);
+
+/** Reads an SFTP server's own key, for the person to check before anything is sent to it. */
+export const readHostKeyRequestSchema = z.object({
+  host: hostField,
+  port: portField.default(22),
   serverId: z.string().max(64).optional(),
 });
 
@@ -161,19 +297,40 @@ const volumeField = z
   .max(255)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/, "Pick a volume from the list.");
 
-export const createScheduleRequestSchema = z.object({
+/** The most destinations one request can add a schedule for. */
+export const SCHEDULE_DESTINATIONS_MAX = 10;
+
+export const createScheduleRequestSchema = z
+  .object({
+    /** One destination, or several: each gets a schedule of its own (spec 59.5). */
+    destinationId: uuid.optional(),
+    destinationIds: z
+      .array(uuid)
+      .max(SCHEDULE_DESTINATIONS_MAX, `Pick at most ${SCHEDULE_DESTINATIONS_MAX} destinations.`)
+      .optional(),
+    /** Databases: which database to dump (spec 08 8.3); blank means the service's own. */
+    database: databaseField.optional(),
+    /** Volume backups (spec 17.3). */
+    volume: volumeField.optional(),
+    stopService: z.boolean().default(false),
+    folder: folderField,
+    cron: cronField,
+    keep: keepField.default(null),
+    enabled: z.boolean().default(true),
+    /** Restore its newest file as a test every week (spec 53.2). */
+    testWeekly: z.boolean().default(true),
+  })
+  .refine((input) => input.destinationId || input.destinationIds?.length, {
+    path: ["destinationIds"],
+    message: "Pick at least one destination.",
+  });
+
+/** Back up now without a schedule (spec 59.5): one file, kept until somebody deletes it. */
+export const backUpNowRequestSchema = z.object({
   destinationId: uuid,
-  /** Databases: which database to dump (spec 08 8.3); blank means the service's own. */
   database: databaseField.optional(),
-  /** Volume backups (spec 17.3). */
   volume: volumeField.optional(),
   stopService: z.boolean().default(false),
-  folder: folderField,
-  cron: cronField,
-  keep: keepField.default(null),
-  enabled: z.boolean().default(true),
-  /** Restore its newest file as a test every week (spec 53.2). */
-  testWeekly: z.boolean().default(true),
 });
 
 export const updateScheduleRequestSchema = z.object({
@@ -217,6 +374,8 @@ export const restoreRequestSchema = z.object({
 export type CreateDestinationRequest = z.output<typeof createDestinationRequestSchema>;
 export type UpdateDestinationRequest = z.output<typeof updateDestinationRequestSchema>;
 export type TestDestinationValuesRequest = z.output<typeof testDestinationValuesRequestSchema>;
+export type ReadHostKeyRequest = z.output<typeof readHostKeyRequestSchema>;
+export type BackUpNowRequest = z.output<typeof backUpNowRequestSchema>;
 export type CreateScheduleRequest = z.output<typeof createScheduleRequestSchema>;
 export type UpdateScheduleRequest = z.output<typeof updateScheduleRequestSchema>;
 export type RestoreRequest = z.output<typeof restoreRequestSchema>;

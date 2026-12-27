@@ -1,26 +1,45 @@
 import { describe, expect, test } from "bun:test";
 import {
+  azureAccountProblem,
+  azureContainerProblem,
+  azureKeyProblem,
+  BACKUP_PROVIDERS,
+  backUpNowRequestSchema,
   backupFileName,
   backupFileTime,
   backupFileVolume,
   backupPrefix,
+  cleanSftpFolder,
+  cleanSftpHost,
   copyName,
   createDestinationRequestSchema,
   createScheduleRequestSchema,
+  DESTINATION_MESSAGES,
   describeSchedule,
+  destinationKind,
   endpointProblem,
   fileBelongsToService,
+  HOST_KEY_COMMAND,
+  HOST_KEY_TYPES,
+  hostKeyProblem,
   isBackupFileName,
   isLegacyBackupFileName,
   isLegacyFileOf,
   isSafeKey,
+  needsNewRunner,
   newestFirst,
   nextRunAfter,
   normalizeFolder,
+  PROVIDER_ORDER,
   parseCron,
   restoreRequestSchema,
   restoreTestFound,
   SERVICE_NAME_MAX,
+  sftpFolderProblem,
+  sftpHostProblem,
+  sftpPortProblem,
+  sftpUserProblem,
+  signingRegion,
   updateDestinationRequestSchema,
   updateScheduleRequestSchema,
   usableTimeZone,
@@ -280,9 +299,11 @@ describe("request fields (spec 17.1, 8.3)", () => {
       accessKeyId: " key ",
       secretAccessKey: "secret",
     });
-    expect(parsed.region).toBe("auto");
-    expect(parsed.endpoint).toBe("https://abc123.r2.cloudflarestorage.com");
-    expect(parsed.accessKeyId).toBe("key");
+    expect(parsed).toMatchObject({
+      region: "auto",
+      endpoint: "https://abc123.r2.cloudflarestorage.com",
+      accessKeyId: "key",
+    });
     const sample = createDestinationRequestSchema.safeParse({
       name: "R2",
       provider: "cloudflare-r2",
@@ -351,5 +372,103 @@ describe("Nearzero's own volumes (spec 22.4 rule 4)", () => {
     }
     expect(RESERVED_VOLUMES).toContain("nearzero-runner-link");
     expect(isReservedVolume("shop-data")).toBe(false);
+  });
+});
+
+describe("more kinds of storage (spec 59)", () => {
+  test("every provider is offered once, S3-compatible or not", () => {
+    expect([...PROVIDER_ORDER].sort()).toEqual([...BACKUP_PROVIDERS].sort());
+    expect(new Set(PROVIDER_ORDER).size).toBe(PROVIDER_ORDER.length);
+    expect(PROVIDER_ORDER.filter((provider) => destinationKind(provider) !== "s3")).toEqual([
+      "azure-blob",
+      "sftp",
+    ]);
+    // Runners before 1.4.13 know the first eight only.
+    expect(PROVIDER_ORDER.filter(needsNewRunner)).toEqual([
+      "google-cloud",
+      "azure-blob",
+      "backblaze-b2",
+      "hetzner",
+      "sftp",
+    ]);
+  });
+
+  test("requests are signed for the region in the address when none is given", () => {
+    const b2 = "https://s3.eu-central-003.backblazeb2.com";
+    expect(signingRegion("backblaze-b2", b2, "auto")).toBe("eu-central-003");
+    expect(signingRegion("backblaze-b2", b2, "us-west-004")).toBe("us-west-004");
+    expect(signingRegion("hetzner", "https://hel1.your-objectstorage.com", "auto")).toBe("hel1");
+    expect(signingRegion("cloudflare-r2", "https://abc.r2.cloudflarestorage.com", "auto")).toBe(
+      "auto",
+    );
+  });
+
+  test("an Azure account, container and key", () => {
+    expect(azureAccountProblem("acmebackups")).toBeNull();
+    for (const wrong of ["", "ab", "Acme", "acme-backups", "a".repeat(25)]) {
+      expect(azureAccountProblem(wrong)).not.toBeNull();
+    }
+    expect(azureContainerProblem("nightly-backups")).toBeNull();
+    for (const wrong of ["", "ab", "-nightly", "nightly-", "a--b", "Nightly"]) {
+      expect(azureContainerProblem(wrong)).not.toBeNull();
+    }
+    expect(azureKeyProblem(Buffer.alloc(64, 1).toString("base64"))).toBeNull();
+    expect(azureKeyProblem("not a key")).not.toBeNull();
+  });
+
+  test("an SFTP server's address, port, user and folder", () => {
+    expect(cleanSftpHost(" Backup.Example.com. ")).toBe("backup.example.com");
+    expect(cleanSftpHost("[2001:DB8::1]")).toBe("2001:db8::1");
+    for (const host of ["backup.example.com", "203.0.113.10", "2001:db8::1", "nas"]) {
+      expect(sftpHostProblem(host)).toBeNull();
+    }
+    for (const host of ["", "sftp://backup.example.com", "me@backup.example.com", "a b", "a;b"]) {
+      expect(sftpHostProblem(host)).not.toBeNull();
+    }
+    expect([22, 1, 65535].map(sftpPortProblem)).toEqual([null, null, null]);
+    expect([0, 65536, 2.5].every((port) => sftpPortProblem(port) !== null)).toBe(true);
+    expect(sftpUserProblem("u123456")).toBeNull();
+    expect(sftpUserProblem("a user\nname")).not.toBeNull();
+    expect(cleanSftpFolder(" /srv//backups/ ")).toBe("/srv/backups");
+    for (const folder of ["backups", "/srv/backups", "my backups"]) {
+      expect(sftpFolderProblem(folder)).toBeNull();
+    }
+    for (const folder of ["", "/", "../up", "a/./b", "~/backups"]) {
+      expect(sftpFolderProblem(folder)).not.toBeNull();
+    }
+  });
+
+  test("a server key is one of the kinds people can check with ssh-keygen", () => {
+    expect(hostKeyProblem(`ssh-ed25519 ${"A".repeat(68)}`)).toBeNull();
+    for (const wrong of ["", "ssh-dss AAAA", `ssh-ed25519 ${"A".repeat(68)} root@web`, "x"]) {
+      expect(hostKeyProblem(wrong)).toBe(DESTINATION_MESSAGES.hostKeyFirst);
+    }
+    // Every kind that can be read has a command that shows it.
+    expect(new Set(Object.values(HOST_KEY_TYPES))).toEqual(
+      new Set(HOST_KEY_COMMAND.map((item) => item.type)),
+    );
+  });
+
+  test("a schedule names one destination or several, a one-time backup exactly one", () => {
+    const id = (last: number) => `00000000-0000-4000-8000-00000000000${last}`;
+    const schedule = { folder: "nightly", cron: "0 3 * * *" };
+    expect(
+      createScheduleRequestSchema.parse({ ...schedule, destinationIds: [id(1), id(2)] })
+        .destinationIds,
+    ).toHaveLength(2);
+    expect(
+      createScheduleRequestSchema.safeParse({ ...schedule, destinationId: id(1) }).success,
+    ).toBe(true);
+    for (const body of [schedule, { ...schedule, destinationIds: [] }]) {
+      expect(createScheduleRequestSchema.safeParse(body).error?.issues[0]).toMatchObject({
+        path: ["destinationIds"],
+        message: "Pick at least one destination.",
+      });
+    }
+    expect(backUpNowRequestSchema.parse({ destinationId: id(1) })).toEqual({
+      destinationId: id(1),
+      stopService: false,
+    });
+    expect(backUpNowRequestSchema.safeParse({}).success).toBe(false);
   });
 });

@@ -270,7 +270,7 @@ describe("a restore is checked whole and its format told first (R2-06, R3-44)", 
       NZ_FAIL_DOWNLOAD: "1",
     });
     expect(gone.code).toBe(12);
-    expect(gone.stderr).toContain("Reading the backup from the bucket failed");
+    expect(gone.stderr).toContain("Reading the backup from its destination failed");
   });
 });
 

@@ -190,7 +190,9 @@ describe("copies of the audit log through the console", () => {
     expect(await dialog.locator(".nz-dialog-title").textContent()).toBe("Add a copy");
     expect(await dialog.locator("#nz-audit-copy-kind").inputValue()).toBe("storage");
     const note = dialog.locator("[data-audit-copy-no-destination]");
-    expect(await words(note)).toBe("Add a backup destination first, in Settings → Backups.");
+    expect(await words(note)).toBe(
+      "Add an S3-compatible backup destination first, in Settings → Backups.",
+    );
     expect(await note.locator("a").getAttribute("href")).toBe("/acme/dashboard/settings/backups");
     const submit = dialog.getByRole("button", { name: "Add copy", exact: true });
     expect(await submit.isDisabled()).toBe(true);

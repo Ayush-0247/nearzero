@@ -1,0 +1,178 @@
+---
+import {
+  DESTINATION_MESSAGES,
+  HOST_KEY_COMMAND,
+  PROVIDER_ORDER,
+  PROVIDER_PRESETS,
+} from "@nearzero/shared/browser";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+import ShellCode from "../ui/ShellCode.astro";
+
+/**
+ * Add / Edit a backup destination (spec 17.1, 59.1): where backups go first, then only the fields
+ * that place needs. Editing keeps its kind of storage and leaves the keys blank to keep the saved
+ * ones. "Test connection" tries the typed values before they are saved.
+ *
+ * An SFTP server shows its own key before anything is sent to it: "Is this your server?" takes the
+ * form's place until the person says yes, then the test or the save goes on (spec 59.4).
+ *
+ * Used by Settings → Backups and by a service's Backups tab. client/destinations.ts drives it.
+ */
+const providers = PROVIDER_ORDER.map((key) => ({
+  value: key,
+  label: PROVIDER_PRESETS[key].label,
+}));
+const first = PROVIDER_ORDER[0] ?? "aws";
+---
+
+<Dialog id="nz-destination" title="Add destination">
+  <form
+    method="post"
+    class="nz-form"
+    data-destination-form
+    data-api="POST /backup-destinations"
+    data-api-toast={DESTINATION_MESSAGES.added}
+    data-api-manual
+    data-validate
+    novalidate
+  >
+    <FormError />
+    <input type="hidden" name="id" value="" />
+    <input type="hidden" name="hostKey" value="" />
+
+    <div class="nz-form" data-destination-fields>
+      <Field id="nz-destination-provider" name="provider" label="Where backups go" as="select" options={providers} data-destination-provider />
+      <Field id="nz-destination-name" name="name" label="Name" value={PROVIDER_PRESETS[first].label} maxlength={100} data-required="Enter a name for this destination." autocomplete="off" />
+
+      <div class="nz-form" data-destination-kind="s3">
+        <Field
+          id="nz-destination-endpoint"
+          name="endpoint"
+          label="Endpoint (URL)"
+          hint={PROVIDER_PRESETS["cloudflare-r2"].endpointHint}
+          inputmode="url"
+          autocomplete="off"
+          spellcheck="false"
+          data-required="Enter the endpoint URL, like https://s3.us-east-1.amazonaws.com."
+        />
+        <div class="nz-form-grid-2" data-destination-pair>
+          <Field id="nz-destination-bucket" name="bucket" label="Bucket" autocomplete="off" spellcheck="false" data-required="Enter the bucket's name." />
+          <Field id="nz-destination-region" name="region" label="Region" autocomplete="off" spellcheck="false" placeholder={PROVIDER_PRESETS[first].region} />
+        </div>
+        <Field id="nz-destination-access" name="accessKeyId" label="Access key ID" hint={PROVIDER_PRESETS[first].keysHint} type="password" autocomplete="off" spellcheck="false" data-destination-key data-required="Paste the access key ID." />
+        <Field
+          id="nz-destination-secret"
+          name="secretAccessKey"
+          label="Secret access key"
+          type="password"
+          autocomplete="new-password"
+          spellcheck="false"
+          hint={DESTINATION_MESSAGES.keysHint}
+          data-destination-key
+          data-required="Paste the secret access key."
+        />
+      </div>
+
+      <div class="nz-form" data-destination-kind="azure" hidden>
+        <div class="nz-form-grid-2">
+          <Field id="nz-destination-account" name="account" label="Storage account" autocomplete="off" spellcheck="false" placeholder="acmebackups" data-required="Enter the storage account's name." />
+          <Field id="nz-destination-container" name="container" label="Container" autocomplete="off" spellcheck="false" placeholder="nightly" data-required="Enter the container's name." />
+        </div>
+        <Field
+          id="nz-destination-account-key"
+          name="accountKey"
+          label="Account key"
+          type="password"
+          autocomplete="new-password"
+          spellcheck="false"
+          hint={PROVIDER_PRESETS["azure-blob"].keysHint}
+          data-destination-key
+          data-required="Paste the account key."
+        />
+      </div>
+
+      <div class="nz-form" data-destination-kind="sftp" hidden>
+        <div class="nz-destination-address">
+          <Field id="nz-destination-host" name="host" label="Server address" autocomplete="off" spellcheck="false" placeholder="backup.example.com" data-required="Enter the server's address, like backup.example.com." />
+          <Field id="nz-destination-port" name="port" label="Port" value="22" inputmode="numeric" autocomplete="off" data-port data-required="Enter a port from 1 to 65535." />
+        </div>
+        <div class="nz-destination-known" data-destination-known hidden>
+          <span class="nz-dim">Server key</span>
+          <code class="nz-code nz-wrap-any" data-destination-known-key></code>
+          <Button variant="ghost" data-destination-read-key>Check again</Button>
+        </div>
+        <div class="nz-form-grid-2">
+          <Field id="nz-destination-user" name="user" label="User name" autocomplete="off" spellcheck="false" data-required="Enter the user name backups sign in with." />
+          <Field
+            id="nz-destination-folder"
+            name="folder"
+            label="Folder"
+            placeholder="backups"
+            hint="Without a slash in front, it's inside the user's home folder."
+            autocomplete="off"
+            spellcheck="false"
+            data-required="Enter the folder backups go to, like backups."
+          />
+        </div>
+        <div class="nz-segmented" role="radiogroup" aria-label="Sign in with">
+          <label><input type="radio" name="signIn" value="password" checked data-destination-sign-in />Password</label>
+          <label><input type="radio" name="signIn" value="key" data-destination-sign-in />Private key</label>
+        </div>
+        <div data-destination-by="password">
+          <Field id="nz-destination-password" name="password" label="Password" type="password" autocomplete="new-password" spellcheck="false" data-destination-key data-required="Enter the user's password." />
+        </div>
+        <div data-destination-by="key" hidden>
+          <Field
+            id="nz-destination-private-key"
+            name="privateKey"
+            label="Private key"
+            as="textarea"
+            rows={4}
+            class="nz-code-input"
+            hint="A key without a passphrase whose public half is in the user's authorized_keys. Nearzero never shows it again."
+            spellcheck="false"
+            placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+            data-1p-ignore
+            data-destination-key
+            data-required="Paste the private key."
+          />
+        </div>
+      </div>
+
+      <p class="nz-inline-note nz-wrap-any" data-destination-check aria-live="polite" hidden></p>
+      <div class="nz-dialog-foot">
+        <Button variant="ghost" class="mr-auto" data-destination-check-run>Test connection</Button>
+        <Button variant="outline" data-dialog-close>Cancel</Button>
+        <Button variant="primary" type="submit" data-destination-submit>Add destination</Button>
+      </div>
+    </div>
+
+    <div class="nz-form" data-destination-key-step hidden>
+      <div class="nz-stack-sm">
+        <p class="font-medium" tabindex="-1" data-destination-key-title>Is this your server?</p>
+        <p class="nz-dim">
+          <strong class="nz-wrap-any" data-destination-key-server></strong> shows this key. Nothing has been sent to it yet.
+        </p>
+      </div>
+      <p class="nz-code nz-wrap-any" data-destination-key-shown></p>
+      <p class="nz-inline-note nz-warn-note" data-destination-key-changed hidden>
+        This isn't the key saved before. Go on only if the server was set up again.
+      </p>
+      <p class="nz-dim">
+        Compare it with the one in your storage provider's help, or run this on the server:{" "}
+        {HOST_KEY_COMMAND.map((item) => (
+          <span data-destination-key-command={item.type} hidden={item.type !== "ED25519"}>
+            <ShellCode command={item.command} />
+          </span>
+        ))}
+      </p>
+      <div class="nz-dialog-foot">
+        <Button variant="outline" data-destination-key-back>Back</Button>
+        <Button variant="primary" data-destination-key-yes>Yes, it's my server</Button>
+      </div>
+    </div>
+  </form>
+</Dialog>

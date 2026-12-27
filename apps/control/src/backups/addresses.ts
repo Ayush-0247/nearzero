@@ -30,11 +30,10 @@ export type PublicCheck =
   | { ok: false; host: string };
 
 /**
- * The endpoint's addresses, when every one is public: the name pinned to one of them (IPv4
+ * The host's addresses, when every one is public: the name pinned to one of them (IPv4
  * first). An address literal needs no pin.
  */
-export async function publicEndpoint(endpoint: string): Promise<PublicCheck> {
-  const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
+export async function publicHost(host: string): Promise<PublicCheck> {
   if (isIP(host)) return isPublicAddress(host) ? { ok: true, pinned: [] } : { ok: false, host };
   let addresses: string[];
   try {

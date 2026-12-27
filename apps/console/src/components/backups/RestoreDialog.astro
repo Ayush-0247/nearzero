@@ -33,7 +33,7 @@ const volumes = (panel.volumes?.volumes ?? []).map((volume, index) => ({
   label: volume.name,
   selected: index === 0,
 }));
-const folder = panel.schedules[0]?.folder ?? "nightly";
+const folder = panel.schedules[0]?.folder ?? panel.oneTimeBackups[0]?.folder ?? "nightly";
 const intoLabel = database ? "Restore into database" : "Restore into volume";
 const warning = database
   ? BACKUP_MESSAGES.restoreDatabaseWarning

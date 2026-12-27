@@ -4,11 +4,16 @@ import {
   type BackupProvider,
   type CreateDestinationRequest,
   DESTINATION_MESSAGES,
+  type DestinationKind,
   destinationDeletedMessage,
+  destinationKind,
   destinationNotPublicMessage,
+  destinationTestFailed,
   destinationTestOk,
   duplicateDestinationMessage,
+  type HostKeyAnswer,
   PROVIDER_PRESETS,
+  type ReadHostKeyRequest,
   type RunnerDestination,
   type TestDestinationValuesRequest,
   type UpdateDestinationRequest,
@@ -25,25 +30,51 @@ import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import { loadService } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
-import { publicEndpoint } from "./addresses.ts";
+import { publicHost } from "./addresses.ts";
+import {
+  type AzureView,
+  changedPlace,
+  type DestinationKeys,
+  type DestinationPlace,
+  type HostKeyView,
+  hostKeyView,
+  hostOf,
+  keysFrom,
+  kindViews,
+  oldRunnerMessage,
+  PLACE_COLUMNS,
+  placeDetails,
+  placeFrom,
+  runnerDestination,
+  runnerTooOld,
+  type SftpView,
+  samePlace,
+  typesKeys,
+} from "./places.ts";
 import { cancelWaitingRuns } from "./runs.ts";
 import { volumeSharers } from "./volumes.ts";
 import "./tables.ts";
 
 /**
- * Backup destinations (spec 17.1): S3-compatible buckets a workspace backs up to. The keys are
- * sealed with the install key the moment they arrive and never leave the platform again except
- * to a runner carrying out a backup; views show only who saved them and when (spec 23.4).
+ * Backup destinations (spec 17.1, 59): the S3-compatible buckets, Azure containers and SFTP
+ * servers a workspace backs up to. The keys are sealed with the install key the moment they
+ * arrive and never leave the platform again except to a runner carrying out a backup; views show
+ * only who saved them and when (spec 23.4).
  */
 
 export interface DestinationView {
   id: string;
   name: string;
+  kind: DestinationKind;
   provider: BackupProvider;
   providerLabel: string;
   endpoint: string;
+  /** The bucket, the container or the folder. */
   bucket: string;
   region: string;
+  /** An SFTP server's own parts, and an Azure account's; null for the other kinds. */
+  sftp: SftpView | null;
+  azure: AzureView | null;
   keys: { savedAt: string; savedBy: string | null; readable: boolean };
   schedules: number;
   createdAt: string;
@@ -130,6 +161,8 @@ async function views(
       "d.endpoint",
       "d.bucket",
       "d.region",
+      "d.sftp_user",
+      "d.host_key",
       "d.keys_sealed",
       "d.keys_saved_at",
       "d.created_at",
@@ -161,27 +194,31 @@ async function views(
             rows.map((row) => row.id),
           )
           .execute();
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    provider: row.provider,
-    providerLabel: PROVIDER_PRESETS[row.provider].label,
-    endpoint: row.endpoint,
-    bucket: row.bucket,
-    region: row.region,
-    keys: {
-      savedAt: new Date(row.keys_saved_at).toISOString(),
-      savedBy: row.email ? personName({ ...row, email: row.email }) : null,
-      readable: services.secrets.open(row.keys_sealed, keysContext(workspaceId, row.id)).ok,
-    },
-    schedules: schedules.filter(
-      (schedule) =>
-        schedule.destination_id === row.id &&
-        (!viewer || viewer.can("service.see", serviceTarget(schedule))),
-    ).length,
-    createdAt: new Date(row.created_at).toISOString(),
-    updatedAt: new Date(row.updated_at).toISOString(),
-  }));
+  return rows.map((row) => {
+    const keys = openKeys(services, workspaceId, row.id, row.keys_sealed);
+    return {
+      id: row.id,
+      name: row.name,
+      provider: row.provider,
+      providerLabel: PROVIDER_PRESETS[row.provider].label,
+      endpoint: row.endpoint,
+      bucket: row.bucket,
+      region: row.region,
+      ...kindViews(row, keys),
+      keys: {
+        savedAt: new Date(row.keys_saved_at).toISOString(),
+        savedBy: row.email ? personName({ ...row, email: row.email }) : null,
+        readable: keys !== null,
+      },
+      schedules: schedules.filter(
+        (schedule) =>
+          schedule.destination_id === row.id &&
+          (!viewer || viewer.can("service.see", serviceTarget(schedule))),
+      ).length,
+      createdAt: new Date(row.created_at).toISOString(),
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  });
 }
 
 async function one(
@@ -262,8 +299,8 @@ async function backsUpAllOf(
 
 /**
  * Backup destinations can't be turned against other people's backups (spec 32.23a): pointing
- * one elsewhere (its provider, endpoint, bucket, region or keys) or removing it needs the right
- * to back up every service whose schedules use it. The refusal names nothing.
+ * one elsewhere (its provider, address, bucket, region, server key or secrets) or removing it
+ * needs the right to back up every service whose schedules use it. The refusal names nothing.
  */
 async function requireEveryBackup(
   services: ControlServices,
@@ -308,10 +345,9 @@ export async function addDestination(
 ): Promise<DestinationView> {
   await actor.access.require("destinations.manage");
   const id = crypto.randomUUID();
-  const sealed = services.secrets.seal(
-    JSON.stringify({ accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey }),
-    keysContext(actor.workspace.id, id),
-  );
+  const place = placeFrom(input);
+  const { keys } = keysFrom(place, input);
+  const sealed = services.secrets.seal(JSON.stringify(keys), keysContext(actor.workspace.id, id));
   let granted = false;
   try {
     granted = await services.db.transaction().execute(async (trx) => {
@@ -321,10 +357,7 @@ export async function addDestination(
           id,
           workspace_id: actor.workspace.id,
           name: input.name,
-          provider: input.provider,
-          endpoint: input.endpoint,
-          bucket: input.bucket,
-          region: input.region,
+          ...place,
           keys_sealed: sealed,
           keys_saved_by: actor.personId,
           created_by: actor.personId,
@@ -334,7 +367,7 @@ export async function addDestination(
         action: "backup-destination.added",
         workspaceId: actor.workspace.id,
         target: { kind: "backup_destination", id },
-        details: { name: input.name, provider: input.provider, bucket: input.bucket },
+        details: { name: input.name, ...placeDetails(place) },
       });
       // A member who adds a destination has it (32.13).
       return grantToCreator(trx, actor, [destinationTarget(id)]);
@@ -358,40 +391,28 @@ export async function updateDestination(
   input: UpdateDestinationRequest,
 ): Promise<DestinationView> {
   const current = await managed(services, actor, id);
-  const changes: Record<string, unknown> = {};
-  for (const key of ["name", "provider", "endpoint", "bucket", "region"] as const) {
-    if (input[key] !== undefined && input[key] !== current[key]) changes[key] = input[key];
-  }
-  const newAccess = input.accessKeyId ?? "";
-  const newSecret = input.secretAccessKey ?? "";
+  const saved = await savedDestination(services, actor.workspace.id, id);
+  const place = changedPlace(saved.place, input);
+  const moved = PLACE_COLUMNS.filter((column) => place[column] !== saved.place[column]);
+  // A destination whose saved secrets can't be read any more can still be renamed.
+  const opened = saved.keys !== null || typesKeys(input);
+  const { keys, typed } = opened ? keysFrom(place, input, saved) : { keys: {}, typed: false };
   // Anything but its name says where it points (spec 32.23a).
-  if (Object.keys(changes).some((key) => key !== "name") || newAccess !== "" || newSecret !== "") {
+  if (moved.length > 0 || typed) {
     await requireEveryBackup(services, actor, id);
     await requireCopyRights(services, actor, id);
   }
-  // Blank keys keep the saved ones (spec 17.1); one new key replaces only that one.
-  let keysChanged = false;
-  if (newAccess !== "" || newSecret !== "") {
-    const saved = openKeys(services, actor.workspace.id, id, await sealedKeys(services, id));
-    if ((newAccess === "" || newSecret === "") && !saved) {
-      throw new AppError("invalid_request", DESTINATION_MESSAGES.keysUnreadable, {
-        fields: {
-          [newAccess === "" ? "accessKeyId" : "secretAccessKey"]:
-            DESTINATION_MESSAGES.keysUnreadable,
-        },
-      });
-    }
-    const next = {
-      accessKeyId: newAccess || saved?.accessKeyId || "",
-      secretAccessKey: newSecret || saved?.secretAccessKey || "",
-    };
+  const changes: Record<string, unknown> = {};
+  if (input.name !== undefined && input.name !== current.name) changes.name = input.name;
+  for (const column of moved) changes[column] = place[column];
+  // Blank secrets keep the saved ones (spec 17.1); one new S3 key replaces only that one.
+  if (typed) {
     changes.keys_sealed = services.secrets.seal(
-      JSON.stringify(next),
+      JSON.stringify(keys),
       keysContext(actor.workspace.id, id),
     );
     changes.keys_saved_at = new Date();
     changes.keys_saved_by = actor.personId;
-    keysChanged = true;
   }
   if (Object.keys(changes).length === 0) return current;
   try {
@@ -409,12 +430,15 @@ export async function updateDestination(
     }
     throw error;
   }
-  const { keys_sealed: _sealed, keys_saved_at: _at, keys_saved_by: _by, ...shown } = changes;
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "backup-destination.updated",
     workspaceId: actor.workspace.id,
     target: { kind: "backup_destination", id },
-    details: { ...shown, keysReplaced: keysChanged },
+    details: {
+      ...(changes.name === undefined ? {} : { name: input.name }),
+      ...placeDetails(place, moved),
+      keysReplaced: typed,
+    },
   });
   return one(services, actor.workspace.id, id, actor.access);
 }
@@ -462,7 +486,7 @@ function removeDestination(
       .where("workspace_id", "=", actor.workspace.id)
       .execute();
     for (const schedule of schedules) await cancelWaitingRuns(trx, schedule.id);
-    // Its schedules go with it (ON DELETE CASCADE); the files stay in the bucket (spec 17.1).
+    // Its schedules go with it (ON DELETE CASCADE); the files stay where they are (spec 17.1).
     await trx
       .deleteFrom("backup_destination")
       .where("id", "=", id)
@@ -478,13 +502,18 @@ function removeDestination(
   });
 }
 
-async function sealedKeys(services: ControlServices, id: string): Promise<string> {
-  const row = await services.db
+async function savedDestination(
+  services: ControlServices,
+  workspaceId: string,
+  id: string,
+): Promise<{ place: DestinationPlace; keys: DestinationKeys | null }> {
+  const { keys_sealed: sealed, ...place } = await services.db
     .selectFrom("backup_destination")
-    .select("keys_sealed")
+    .select([...PLACE_COLUMNS, "keys_sealed"])
     .where("id", "=", id)
+    .where("workspace_id", "=", workspaceId)
     .executeTakeFirstOrThrow();
-  return row.keys_sealed;
+  return { place, keys: openKeys(services, workspaceId, id, sealed) };
 }
 
 function openKeys(
@@ -492,10 +521,10 @@ function openKeys(
   workspaceId: string,
   id: string,
   sealed: string,
-): { accessKeyId: string; secretAccessKey: string } | null {
+): DestinationKeys | null {
   const opened = services.secrets.open(sealed, keysContext(workspaceId, id));
   if (!opened.ok) return null;
-  return JSON.parse(opened.value) as { accessKeyId: string; secretAccessKey: string };
+  return JSON.parse(opened.value) as DestinationKeys;
 }
 
 export interface LoadedDestination {
@@ -517,7 +546,7 @@ export async function loadDestination(
   if (!isOurId(id)) throw new AppError("not_found", NOT_FOUND);
   const row = await services.db
     .selectFrom("backup_destination")
-    .select(["id", "name", "provider", "endpoint", "bucket", "region", "keys_sealed"])
+    .select(["id", "name", ...PLACE_COLUMNS, "keys_sealed"])
     .where("id", "=", id)
     .where("workspace_id", "=", workspaceId)
     .executeTakeFirst();
@@ -528,22 +557,23 @@ export async function loadDestination(
     id: row.id,
     name: row.name,
     bucket: row.bucket,
-    runner: {
-      provider: row.provider,
-      endpoint: row.endpoint,
-      bucket: row.bucket,
-      region: row.region,
-      accessKeyId: keys.accessKeyId,
-      secretAccessKey: keys.secretAccessKey,
-    },
+    runner: runnerDestination(row, keys),
   };
+}
+
+export interface DestinationChoice {
+  id: string;
+  name: string;
+  bucket: string;
+  kind: DestinationKind;
+  providerLabel: string;
 }
 
 /** Destinations a schedule may pick, by name: the ones the person was given (32.13). */
 export async function destinationChoices(
   services: ControlServices,
   actor: WorkspaceActor,
-): Promise<{ id: string; name: string; bucket: string; providerLabel: string }[]> {
+): Promise<DestinationChoice[]> {
   const rows = (
     await services.db
       .selectFrom("backup_destination")
@@ -556,6 +586,7 @@ export async function destinationChoices(
     id: row.id,
     name: row.name,
     bucket: row.bucket,
+    kind: destinationKind(row.provider),
     providerLabel: PROVIDER_PRESETS[row.provider].label,
   }));
 }
@@ -612,47 +643,58 @@ async function testTarget(
   throw new AppError("conflict", DESTINATION_MESSAGES.noServer);
 }
 
-/** Lists the bucket from the chosen server within 10 seconds, and says how it went (spec 17.1). */
+/** Names a test from the Nearzero host may reach, or why it may not (see {@link TestTarget}). */
+async function pinned(
+  where: TestTarget,
+  host: string,
+): Promise<{ pins: { host: string; address: string }[] } | { refused: string }> {
+  if (!where.publicOnly) return { pins: [] };
+  const checked = await publicHost(host);
+  return checked.ok
+    ? { pins: checked.pinned }
+    : { refused: destinationNotPublicMessage(checked.host) };
+}
+
+function errorWords(error: unknown): string | null {
+  return error instanceof RunnerCommandError || error instanceof AppError ? error.message : null;
+}
+
+/** Tries a destination from the chosen server, and says how it went (spec 17.1, 59.6). */
 async function runTest(
   services: ControlServices,
   where: TestTarget,
-  destination: RunnerDestination,
+  place: DestinationPlace,
+  keys: DestinationKeys,
 ): Promise<TestResult> {
-  let pinnedHosts: { host: string; address: string }[] = [];
-  if (where.publicOnly) {
-    const checked = await publicEndpoint(destination.endpoint);
-    if (!checked.ok) {
-      return {
-        ok: false,
-        message: DESTINATION_MESSAGES.testFailed,
-        detail: destinationNotPublicMessage(checked.host),
-        server: where.name,
-      };
-    }
-    pinnedHosts = checked.pinned;
-  }
+  const kind = destinationKind(place.provider);
+  const failed = (detail: string | null): TestResult => ({
+    ok: false,
+    message: destinationTestFailed(kind),
+    detail,
+    server: where.name,
+  });
+  const allowed = await pinned(where, hostOf(place));
+  if ("refused" in allowed) return failed(allowed.refused);
   try {
     await services.runners.command(
       where.target,
       "backup.test",
-      { destination, timeoutSeconds: 10, pinnedHosts },
-      // The listing itself gets 10 seconds; the first test on a server also fetches the helper.
+      {
+        destination: runnerDestination(place, keys),
+        timeoutSeconds: 10,
+        pinnedHosts: allowed.pins,
+      },
+      // The test itself gets 10 seconds a step; a server's first also fetches the helper.
       { timeoutMs: 180_000 },
     );
     return {
       ok: true,
-      message: destinationTestOk(destination.bucket),
+      message: destinationTestOk(place.bucket, kind),
       detail: null,
       server: where.name,
     };
   } catch (error) {
-    const detail =
-      error instanceof RunnerCommandError
-        ? error.message
-        : error instanceof AppError
-          ? error.message
-          : null;
-    return { ok: false, message: DESTINATION_MESSAGES.testFailed, detail, server: where.name };
+    return failed(runnerTooOld(place.provider, error) ?? errorWords(error));
   }
 }
 
@@ -664,10 +706,9 @@ export interface TestResult {
   server: string;
 }
 
-/** Lists the bucket through a runner within 10 seconds (spec 17.1). */
 /**
  * Test connection with the dialog's typed values, before anything is saved (spec 17.1). Blank
- * keys on an edit use the destination's saved ones; nothing typed is stored or logged.
+ * secrets on an edit use the destination's saved ones; nothing typed is stored or logged.
  */
 export async function testDestinationValues(
   services: ControlServices,
@@ -675,34 +716,84 @@ export async function testDestinationValues(
   input: TestDestinationValuesRequest,
 ): Promise<TestResult> {
   await actor.access.require("destinations.manage");
-  let accessKeyId = input.accessKeyId;
-  let secretAccessKey = input.secretAccessKey;
-  if ((accessKeyId === "" || secretAccessKey === "") && input.destinationId) {
-    const current = await managed(services, actor, input.destinationId);
-    // Its saved keys go only where it points, unless the person may point it elsewhere.
-    const elsewhere = (["provider", "endpoint", "bucket", "region"] as const).some(
-      (key) => input[key] !== current[key],
-    );
-    if (elsewhere) await requireEveryBackup(services, actor, input.destinationId);
-    const saved = await loadDestination(services, actor.workspace.id, input.destinationId);
-    accessKeyId ||= saved.runner.accessKeyId;
-    secretAccessKey ||= saved.runner.secretAccessKey;
+  let saved: { place: DestinationPlace; keys: DestinationKeys | null } | undefined;
+  if (input.destinationId) {
+    await managed(services, actor, input.destinationId);
+    saved = await savedDestination(services, actor.workspace.id, input.destinationId);
+    if (destinationKind(saved.place.provider) !== destinationKind(input.provider)) {
+      throw new AppError("invalid_request", DESTINATION_MESSAGES.kindStays, {
+        fields: { provider: DESTINATION_MESSAGES.kindStays },
+      });
+    }
   }
-  if (accessKeyId === "" || secretAccessKey === "") {
-    const field = accessKeyId === "" ? "accessKeyId" : "secretAccessKey";
-    const text =
-      field === "accessKeyId" ? "Paste the access key ID." : "Paste the secret access key.";
-    throw new AppError("invalid_request", text, { fields: { [field]: text } });
+  const place = placeFrom(input, saved?.place);
+  const { keys } = keysFrom(place, input, saved);
+  // Its saved keys go only where it points, unless the person may point it elsewhere.
+  if (
+    input.destinationId &&
+    saved &&
+    usesSaved(keys, saved.keys) &&
+    !samePlace(place, saved.place)
+  ) {
+    await requireEveryBackup(services, actor, input.destinationId);
   }
   const where = await testTarget(services, actor, input.serverId);
-  return runTest(services, where, {
-    provider: input.provider,
-    endpoint: input.endpoint,
-    bucket: input.bucket,
-    region: input.region,
-    accessKeyId,
-    secretAccessKey,
-  });
+  return runTest(services, where, place, keys);
+}
+
+/** Whether any of these secrets is a saved one. */
+function usesSaved(keys: DestinationKeys, saved: DestinationKeys | null): boolean {
+  return Object.entries(keys).some(
+    ([name, value]) => saved?.[name as keyof DestinationKeys] === value,
+  );
+}
+
+export interface HostKeyResult {
+  /** As it is saved with the destination: "ssh-ed25519 AAAA…". */
+  hostKey: string;
+  view: HostKeyView;
+  server: string;
+}
+
+/**
+ * Reads an SFTP server's own key (spec 59.4), so the person can check it before any user name or
+ * password goes there. Nothing is saved.
+ */
+export async function readHostKey(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  input: ReadHostKeyRequest,
+): Promise<HostKeyResult> {
+  await actor.access.require("destinations.manage");
+  const where = await testTarget(services, actor, input.serverId);
+  const allowed = await pinned(where, input.host);
+  if ("refused" in allowed) {
+    throw new AppError("invalid_request", allowed.refused, { fields: { host: allowed.refused } });
+  }
+  let answer: HostKeyAnswer;
+  try {
+    answer = (await services.runners.command(
+      where.target,
+      "backup.host-key",
+      {
+        host: input.host,
+        port: input.port,
+        address: allowed.pins[0]?.address ?? null,
+        timeoutSeconds: 10,
+      },
+      { timeoutMs: 20_000 },
+    )) as HostKeyAnswer;
+  } catch (error) {
+    if (error instanceof RunnerCommandError && error.runnerCode === "unsupported") {
+      throw new AppError("conflict", oldRunnerMessage("backups to this kind of storage"));
+    }
+    if (error instanceof RunnerCommandError && error.runnerCode === "failed") {
+      throw new AppError("invalid_request", error.message, { fields: { host: error.message } });
+    }
+    throw error;
+  }
+  const hostKey = `${answer.type} ${answer.key}`;
+  return { hostKey, view: hostKeyView(hostKey), server: where.name };
 }
 
 export async function testDestination(
@@ -713,7 +804,8 @@ export async function testDestination(
 ): Promise<TestResult> {
   await one(services, actor.workspace.id, id, actor.access);
   await requireSight(actor);
-  const destination = await loadDestination(services, actor.workspace.id, id);
+  const { place, keys } = await savedDestination(services, actor.workspace.id, id);
+  if (!keys) throw new AppError("conflict", DESTINATION_MESSAGES.keysUnreadable);
   const where = await testTarget(services, actor, serverId);
-  return runTest(services, where, destination.runner);
+  return runTest(services, where, place, keys);
 }
