@@ -2,6 +2,7 @@ import {
   AppError,
   type CommandKind,
   type CommandParams,
+  isBackupHelper,
   type ListeningAnswer,
   listeningAnswerSchema,
   NEARZERO_LABELS,
@@ -204,13 +205,18 @@ export class ServerOps {
       : { readable: false, reason: "The runner's answer couldn't be read." };
   }
 
-  /** The service's containers on this server, newest first. */
+  /**
+   * The service's containers on this server, newest first. A backup's helper or a restore test's
+   * database is never one of them, whatever its image's labels say (spec 53.2).
+   */
   async serviceContainers(serviceId: string): Promise<ContainerSummary[]> {
     const list = (await this.command("container.list", {
       all: true,
       labels: [`${NEARZERO_LABELS.service}=${serviceId}`],
     })) as ContainerSummary[];
-    return list.sort((a, b) => b.createdAt - a.createdAt);
+    return list
+      .filter((item) => !isBackupHelper(item.labels))
+      .sort((a, b) => b.createdAt - a.createdAt);
   }
 
   /** The last lines a container printed (for a failed start), or "" when there are none. */

@@ -1,4 +1,4 @@
-import { BACKUP_HELPER_LABEL, NEARZERO_LABELS } from "@nearzero/shared";
+import { BACKUP_HELPER_LABEL, NEARZERO_LABELS, NOT_A_SERVICE_LABELS } from "@nearzero/shared";
 import { type DockerClient, DockerError } from "../docker/client.ts";
 import { demuxDockerStream } from "../docker/demux.ts";
 import { createTar, type TarEntry } from "../docker/tar.ts";
@@ -58,7 +58,11 @@ export function helperConfig(step: HelperStep, runId: string): Record<string, un
     Entrypoint: [program],
     Cmd: args,
     Env: Object.entries(step.env ?? {}).map(([key, value]) => `${key}=${value}`),
-    Labels: { [NEARZERO_LABELS.managed]: "true", [BACKUP_RUN_LABEL]: runId },
+    Labels: {
+      ...NOT_A_SERVICE_LABELS,
+      [NEARZERO_LABELS.managed]: "true",
+      [BACKUP_RUN_LABEL]: runId,
+    },
     // Standard input is closed for good: never attached, never kept open (spec 23.1).
     AttachStdin: false,
     OpenStdin: false,

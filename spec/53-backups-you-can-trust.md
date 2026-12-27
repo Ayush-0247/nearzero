@@ -33,6 +33,7 @@ A restore test proves that a backup file can be read and loaded. It never touche
 - **It never fills a server.** Before the second database starts, the server must have free disk for three times the size of the unpacked dump and 1 GB more, and 256 MB of memory beyond what that database may use. Otherwise nothing is started and the test ends as **Not tested**, with the reason in one sentence. The same goes for a second database that doesn't start.
 - **Results**: Passed, with what was found ("12 tables, 48.0 MB"); Failed, with the reason; Not tested, with the reason. A failed test sends a message through the channels that get the backup's own messages. A passed test and one that couldn't run send nothing.
 - A file that Keep N deleted while it was tested isn't a failure: the test ends as Not tested.
+- **It is never taken for the live database.** The second database and a backup's helpers run the service's own image, and Docker hands a container its image's labels, the service's id among them. The runner blanks those labels, and the control plane leaves such containers out wherever it looks for a service's own: a restore, a backup, the logs, the terminal, a deploy or the health watch started during a test goes to the live database.
 - What a runner that stopped halfway left behind (the second database, its data, its network) is removed when it starts again.
 
 ## 53.3 Roles in a Postgres backup

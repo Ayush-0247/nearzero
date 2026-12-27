@@ -154,7 +154,12 @@ describe("the stdin rule (spec 23.1)", () => {
       Tty: false,
       Entrypoint: ["pg_dump"],
       Cmd: ["--file=/backup/dump.sql.gz"],
-      Labels: { "dev.nearzero.backup-run": "11111111-2222-4333-8444-555555555555" },
+      Labels: {
+        "dev.nearzero.backup-run": "11111111-2222-4333-8444-555555555555",
+        // The image is the service's own and names it: Docker would hand that on (spec 53.2).
+        "dev.nearzero.service": "",
+        "dev.nearzero.deployment": "",
+      },
     });
     expect((config.HostConfig as { NetworkMode: string }).NetworkMode).toBe("nearzero-edge");
   });

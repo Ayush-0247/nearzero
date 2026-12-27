@@ -8,8 +8,10 @@ import {
   test,
 } from "bun:test";
 import {
+  BACKUP_HELPER_LABEL,
   BACKUP_MESSAGES,
   destinationNotPublicMessage,
+  RESTORE_TEST_LABEL,
   SERVICE_KIND_LABELS,
   VERSION,
 } from "@nearzero/shared";
@@ -702,6 +704,32 @@ describe("finding and restoring (spec 08 8.3, 24 G1, G2)", () => {
     const events = await h.test.db.selectFrom("notification_outbox").select("event").execute();
     expect(events).toHaveLength(2);
   });
+
+  // Docker hands a container its image's labels, and a restore test's database and a backup's
+  // helpers run the service's own image, so they can carry the live service's id (spec 53.2).
+  for (const [what, label] of [
+    ["a restore test's database", RESTORE_TEST_LABEL],
+    ["a backup's helper", BACKUP_HELPER_LABEL],
+  ] as const) {
+    test(`${what} is never taken for the live database: a restore goes past it`, async () => {
+      const { destination, a, containerA } = await twoDatabases();
+      const key = [...runner.bucket("acme-backups").keys()].find((item) =>
+        item.startsWith(a.appName),
+      );
+      runner.data.set(containerA, "dropped");
+      const beside = runner.addContainer(a.id, [], { [label]: crypto.randomUUID() });
+      runner.data.set(beside, "the test's own");
+      const started = await owner.post(`/services/${a.id}/restores`, {
+        destinationId: destination.id,
+        key,
+        confirm: a.name,
+      });
+      await runJobs();
+      expect((await run(started.body.run.id)).statusLabel).toBe("Restored");
+      expect(runner.data.get(containerA)).toBe("alpha data");
+      expect(runner.data.get(beside)).toBe("the test's own");
+    });
+  }
 
   test("a member with access to one service can't list or see the other's backups", async () => {
     const { destination, a, b } = await twoDatabases();

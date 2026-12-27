@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { DatabaseBackupKind } from "@nearzero/shared";
-import { BACKUP_HELPER_LABEL, RESTORE_TEST_LABEL } from "@nearzero/shared";
+import { BACKUP_HELPER_LABEL, isBackupHelper, RESTORE_TEST_LABEL } from "@nearzero/shared";
 import {
   checkedFormat,
   countedItems,
@@ -15,7 +15,7 @@ import {
   rolesStep,
 } from "../src/backups/database-steps.ts";
 import { scratchVolumeName } from "../src/backups/helpers.ts";
-import { removeLeftTests } from "../src/backups/restore-test.ts";
+import { removeLeftTests, testContainerConfig } from "../src/backups/restore-test.ts";
 import type { DockerClient } from "../src/docker/client.ts";
 
 /**
@@ -127,6 +127,30 @@ describe("a load into a new database keeps its own users (spec 53.4)", () => {
       );
     expect(into(true)).toContain("--nsExclude=admin.*");
     expect(into(false)).not.toContain("--nsExclude=admin.*");
+  });
+});
+
+describe("the second database (spec 53.2)", () => {
+  const config = testContainerConfig("11111111-2222-4333-8444-555555555555", "sha256:live", {
+    env: { POSTGRES_PASSWORD: "x" },
+    mountPath: "/var/lib/postgresql",
+    memoryBytes: 512,
+  });
+
+  test("it is never the live service, though it runs the service's own image", () => {
+    const labels = config.Labels as Record<string, string>;
+    // Docker gives a container its image's labels; only its own, empty ones override them.
+    expect(labels["dev.nearzero.service"]).toBe("");
+    expect(labels["dev.nearzero.deployment"]).toBe("");
+    expect(isBackupHelper(labels)).toBe(true);
+    expect(isBackupHelper({ "dev.nearzero.service": "an app's id" })).toBe(false);
+  });
+
+  test("it is on a network of its own, publishes nothing and has a memory limit", () => {
+    const host = config.HostConfig as Record<string, unknown>;
+    expect(host.NetworkMode).toBe("nearzero-restore-test-11111111-2222-4333-8444-555555555555");
+    expect(host).not.toHaveProperty("PortBindings");
+    expect(host).toMatchObject({ Memory: 512, MemorySwap: 512, RestartPolicy: { Name: "no" } });
   });
 });
 

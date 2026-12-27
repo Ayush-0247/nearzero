@@ -3,6 +3,7 @@ import {
   type DatabaseBackupKind,
   formatBytes,
   NEARZERO_LABELS,
+  NOT_A_SERVICE_LABELS,
   type ParsedCommandParams,
   RESTORE_TEST_LABEL,
   type RestoreTestAnswer,
@@ -336,6 +337,36 @@ async function notItsFault(
   return null;
 }
 
+/**
+ * The second database's container. Pure, so its rules are tested: on the test's own network
+ * without a published port, small, first to go when memory runs out, and never taken for the
+ * live service although it runs the service's own image.
+ */
+export function testContainerConfig(
+  runId: string,
+  image: string,
+  params: Pick<ParsedCommandParams<"restore.test-database">, "env" | "mountPath" | "memoryBytes">,
+): Record<string, unknown> {
+  const name = testName(runId);
+  return {
+    Image: image,
+    Env: Object.entries(params.env).map(([key, value]) => `${key}=${value}`),
+    Labels: { ...NOT_A_SERVICE_LABELS, ...testLabels(runId) },
+    Healthcheck: { Test: ["NONE"] },
+    HostConfig: {
+      NetworkMode: name,
+      Mounts: [{ Type: "volume", Source: name, Target: params.mountPath }],
+      // No swap beside it: a test never slows the server down by swapping.
+      Memory: params.memoryBytes,
+      MemorySwap: params.memoryBytes,
+      CpuShares: 256,
+      OomScoreAdj: 1000,
+      RestartPolicy: { Name: "no" },
+      LogConfig: { Type: "json-file", Config: { "max-size": "5m", "max-file": "1" } },
+    },
+  };
+}
+
 export async function testDatabase(
   params: ParsedCommandParams<"restore.test-database">,
   context: CommandContext,
@@ -390,23 +421,10 @@ export async function testDatabase(
         await steps(helpers, [unpackFromBucketStep(image, name, params.destination, params.key)]);
       }
       helpers.out("→ Starting a second database for the test\n");
-      id = await docker.createContainer(name, {
-        Image: target.image,
-        Env: Object.entries(params.env).map(([key, value]) => `${key}=${value}`),
-        Labels: labels,
-        Healthcheck: { Test: ["NONE"] },
-        HostConfig: {
-          NetworkMode: name,
-          Mounts: [{ Type: "volume", Source: name, Target: params.mountPath }],
-          // No swap beside it: a test never slows the server down by swapping.
-          Memory: params.memoryBytes,
-          MemorySwap: params.memoryBytes,
-          CpuShares: 256,
-          OomScoreAdj: 1000,
-          RestartPolicy: { Name: "no" },
-          LogConfig: { Type: "json-file", Config: { "max-size": "5m", "max-file": "1" } },
-        },
-      });
+      id = await docker.createContainer(
+        name,
+        testContainerConfig(params.runId, target.image, params),
+      );
       await docker.startContainer(id);
       await waitUntilReady(helpers, id, params, () =>
         libsqlAnswers(helpers, image, target, scratch),

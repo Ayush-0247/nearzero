@@ -974,6 +974,17 @@ export const NEARZERO_LABELS = {
   attempt: "dev.nearzero.migration-attempt",
 } as const;
 
+/**
+ * For a container made from a service's own image that isn't the service: a backup's helper, a
+ * restore test's database. Docker gives a container every label of its image, and Nearzero's
+ * images carry the service they were made for, so without these it would be taken for the
+ * service's running container (spec 53.2). An empty label matches no service.
+ */
+export const NOT_A_SERVICE_LABELS: Readonly<Record<string, string>> = {
+  [NEARZERO_LABELS.service]: "",
+  [NEARZERO_LABELS.deployment]: "",
+};
+
 /** The states of a container that isn't running (spec 36): created, exited, or dead. */
 export const STOPPED_CONTAINER_STATES: readonly string[] = ["created", "exited", "dead"];
 

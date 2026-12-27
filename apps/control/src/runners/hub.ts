@@ -10,6 +10,7 @@ import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_TIMEOUT_MS,
   type HelloMessage,
+  isBackupHelper,
   type MetricsSample,
   NEARZERO_LABELS,
   parseRunnerMessage,
@@ -538,10 +539,12 @@ export class RunnerHub {
         this.#send(connection, { type: "stream.ack", streamId: stream.id, offset: message.offset });
         return;
       }
-      case "state":
+      case "state": {
+        // Not a service's containers, though an older runner's helpers carry its label (53.2).
+        const containers = message.containers.filter((item) => !isBackupHelper(item.labels));
         this.#states.set(connection.target, {
           at: message.at,
-          containers: message.containers,
+          containers,
           router: message.router,
           checks: message.checks,
         });
@@ -551,10 +554,10 @@ export class RunnerHub {
             checks: JSON.stringify(message.checks),
             // What runs, for commands outside this process (`nearzero migrate status`).
             containers: JSON.stringify(
-              message.containers.map((item) => ({
+              containers.map((item) => ({
                 id: item.id,
                 state: item.state,
-                service: item.labels[NEARZERO_LABELS.service] ?? null,
+                service: item.labels[NEARZERO_LABELS.service] || null,
               })),
             ),
             containers_at: new Date(message.at),
@@ -564,6 +567,7 @@ export class RunnerHub {
           .execute();
         await this.#hooks.onChecks?.(connection.target, message.checks);
         return;
+      }
       case "metrics":
         await this.#db
           .insertInto("server_metric")

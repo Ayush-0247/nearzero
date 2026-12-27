@@ -28,6 +28,15 @@ export const BACKUP_HELPER_LABEL = "dev.nearzero.backup-run";
  */
 export const RESTORE_TEST_LABEL = "dev.nearzero.restore-test";
 
+/**
+ * Whether a container is a backup's helper or a restore test's database. Runners before 1.4.12
+ * start helpers from the database's own image, whose labels say they are the service (see
+ * NOT_A_SERVICE_LABELS), so what looks for a service's containers leaves these out.
+ */
+export function isBackupHelper(labels: Readonly<Record<string, string>>): boolean {
+  return labels[BACKUP_HELPER_LABEL] !== undefined || labels[RESTORE_TEST_LABEL] !== undefined;
+}
+
 /** A destination as the runner gets it. The keys are secrets: never logged, never returned. */
 export const runnerDestinationSchema = z.object({
   provider: z.enum(BACKUP_PROVIDERS),

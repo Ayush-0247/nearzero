@@ -314,14 +314,15 @@ export class BackupRunner {
               return container.labels[key as string] === value;
             }),
           )
-          .map((container) => ({
+          .map((container, index) => ({
             id: container.id,
             name: container.name,
             image: "db",
             state: container.state,
             status: container.state === "running" ? "Up" : "Exited",
             labels: container.labels,
-            createdAt: 1,
+            // In the order they were made, as Docker says it.
+            createdAt: index + 1,
           }));
       }
       // What deploying a database asks for (a restore into a new one, spec 53.4).
