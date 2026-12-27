@@ -867,7 +867,7 @@ describe("(a) a cloud image that refuses root", () => {
     expect(await UBUNTU.must("ufw status")).toMatch(/^7000\/tcp\s+ALLOW\s+Anywhere\s*$/m);
   }, 1_200_000);
 
-  test("46.7: Restart restarts the server, waits for it, and starts the app Docker didn't bring back", async () => {
+  test("46.7: Restart restarts the server, waits for it, and starts what Docker didn't bring back, the person's own container too", async () => {
     const id = ids["cloud-1"] as string;
     const docker = serverDockerFrom(await UBUNTU.must("docker info --format '{{json .}}'"));
     console.log(`Test server: ${describeServerDocker(docker)}`);
@@ -878,6 +878,19 @@ describe("(a) a cloud image that refuses root", () => {
     ).trim();
     // Docker leaves this one down after a restart: only Nearzero can bring it back.
     await UBUNTU.must(`docker update --restart=no ${container}`);
+    // One of the person's own, run by hand with no restart policy, as a tunnel often is.
+    await UBUNTU.must("docker run -d --name nz1-tunnel nginx:alpine >/dev/null");
+    await eventually(
+      "the restart to name what runs there",
+      async () => {
+        const { plan } = (await owner.get(`/servers/${id}/restart`)).body;
+        return plan.others.includes("nz1-tunnel") && plan.services.includes("quiet");
+      },
+      60_000,
+    );
+    const liveNow = async () =>
+      (await owner.get(`/services/status?ids=${quiet.id}`)).body.services[0]?.live;
+    expect(await liveNow()).toBe("up");
     const boot = () => UBUNTU.must("cut -d' ' -f22 /proc/1/stat");
     const before = await boot();
     const state = async () =>
@@ -892,6 +905,7 @@ describe("(a) a cloud image that refuses root", () => {
     // machine starts again, so the test starts it.
     await eventually("the server to go down", async () => (await state()) === "exited", 180_000);
     expect(await lastRestart()).toMatchObject({ state: "restarting", step: "waiting" });
+    expect(await liveNow()).toBe("restarting");
     await $`docker start ${UBUNTU.name}`.quiet();
 
     const ended = await eventually(
@@ -904,10 +918,15 @@ describe("(a) a cloud image that refuses root", () => {
       2_000,
     );
     expect(ended).toMatchObject({ state: "done", services: 2, down: [], error: null, away: false });
+    expect(ended.others).toBeGreaterThan(0);
     expect(await boot()).not.toBe(before);
-    expect(
-      (await UBUNTU.must(`docker inspect ${container} --format '{{.State.Running}}'`)).trim(),
-    ).toBe("true");
+    for (const item of [container, "nz1-tunnel"]) {
+      expect(
+        (await UBUNTU.must(`docker inspect ${item} --format '{{.State.Running}}'`)).trim(),
+      ).toBe("true");
+    }
+    await eventually("its status to be running", async () => (await liveNow()) === "up", 60_000);
+    await UBUNTU.must("docker rm -f nz1-tunnel >/dev/null");
     for (const name of ["nginx", "quiet"]) {
       await eventually(
         `${name} to answer after the restart`,

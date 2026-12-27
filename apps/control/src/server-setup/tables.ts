@@ -160,6 +160,8 @@ export interface ServerRestartTable {
   failure_kind: string | null;
   reason: string | null;
   requested_by: string | null;
+  /** It restarted without Nearzero: from the provider's console, or after a power cut (1019). */
+  outside: ColumnType<boolean, boolean | undefined, boolean>;
   job_id: number | null;
   created_at: DbTime;
   sent_at: Date | null;

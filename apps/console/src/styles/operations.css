@@ -2254,6 +2254,32 @@
     gap: 12px;
   }
 
+  /* What a server's restart stops and starts again, by name (spec 46.7). */
+  .nz-restart-plan-title {
+    font-weight: 500;
+  }
+
+  .nz-restart-plan dl {
+    display: grid;
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .nz-restart-plan dl > div:not([hidden]) {
+    display: grid;
+    grid-template-columns: 116px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .nz-restart-plan dt {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-restart-plan dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .nz-server-card {
     position: relative;
     display: flex;

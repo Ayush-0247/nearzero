@@ -53,6 +53,8 @@ export class FakeRunner {
   readonly routes = new Map<string, unknown>();
   /** Images whose containers exit right after they start, with this output. */
   readonly crashing = new Map<string, string>();
+  /** Images whose containers run to their end at once, as a migration does (exit code 0). */
+  readonly ending = new Set<string>();
   /** Answer the prune as a runner from before spec 36 does: drop `containers`. */
   pruneDropsContainers = false;
   /** Nearzero's labelled copies of pulled images, and what they were pulled as. */
@@ -107,6 +109,8 @@ export class FakeRunner {
    * runner updates (spec 32.25) give an older one.
    */
   runnerVersion = VERSION;
+  /** The boot its hello names (spec 46.7); a runner from before 1.4.12 names none. */
+  bootId: string | undefined = undefined;
   readonly #hub: RunnerHub;
   readonly #runnerId: string;
   readonly #serverId: string | null;
@@ -164,6 +168,7 @@ export class FakeRunner {
       protocol: RUNNER_PROTOCOL_VERSION,
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       startedAt: Date.now(),
+      ...(this.bootId ? { bootId: this.bootId } : {}),
       system: {
         hostname: "fake",
         os: "Linux",
@@ -614,6 +619,10 @@ export class FakeRunner {
           container.state = "exited";
           container.exitCode = 1;
           container.output = crash;
+        } else if (this.ending.has(container.image)) {
+          container.state = "exited";
+          container.exitCode = 0;
+          container.statusText = "Exited (0) 1 second ago";
         } else {
           container.state = "running";
           container.output = "listening on 3000\n";

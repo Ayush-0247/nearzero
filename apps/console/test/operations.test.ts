@@ -70,7 +70,7 @@ const app = (status: string, extra: Partial<Parameters<typeof headerActions>[0]>
 
 describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
   test("apps: Deploy first, then Redeploy; Reload and Stop while running; Start when stopped", () => {
-    const plain = { redeploy: false, busy: false };
+    const plain = { redeploy: false, busy: false, startWhenDown: false };
     expect(headerActions(app("idle"))).toEqual({
       primary: "deploy",
       runtime: [],
@@ -79,9 +79,11 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
     });
     expect(headerActions(app("running"))).toEqual({
       primary: "redeploy",
-      runtime: ["reload", "stop"],
+      // Start is there for when its containers are down (spec 5.2); the page shows it only then.
+      runtime: ["start", "reload", "stop"],
       terminal: true,
       ...plain,
+      startWhenDown: true,
     });
     expect(headerActions(app("stopped"))).toEqual({
       primary: "redeploy",
@@ -99,6 +101,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       terminal: false,
       redeploy: false,
       busy: false,
+      startWhenDown: false,
     });
     expect(
       headerActions(
@@ -121,6 +124,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       terminal: false,
       redeploy: false,
       busy: false,
+      startWhenDown: false,
     });
   });
 
@@ -128,10 +132,11 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
     // A running database shows no Deploy: one click would stop it first (spec 8.2).
     expect(headerActions({ kind: "postgres", status: "running", can: { deploy: true } })).toEqual({
       primary: null,
-      runtime: ["stop"],
+      runtime: ["start", "stop"],
       terminal: true,
       redeploy: false,
       busy: false,
+      startWhenDown: true,
     });
     for (const status of ["failed", "stopped", "idle"]) {
       expect(headerActions({ kind: "postgres", status, can: { deploy: true } }).primary).toBe(
@@ -143,7 +148,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
     ).toEqual(["start"]);
     expect(
       headerActions({ kind: "compose", status: "running", can: { deploy: true } }).runtime,
-    ).toEqual(["stop"]);
+    ).toEqual(["start", "stop"]);
   });
 
   test("changes waiting: a running database offers Deploy again, as a redeploy (spec 32.27c)", () => {
@@ -157,10 +162,11 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       }),
     ).toEqual({
       primary: "redeploy",
-      runtime: ["stop"],
+      runtime: ["start", "stop"],
       terminal: true,
       redeploy: false,
       busy: false,
+      startWhenDown: true,
     });
     expect(
       headerActions({
@@ -219,19 +225,22 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
     expect(compose("idle")).toMatchObject({ primary: "deploy", redeploy: false, busy: false });
     expect(compose("running")).toEqual({
       primary: "deploy",
-      runtime: ["stop"],
+      runtime: ["start", "stop"],
       terminal: true,
       redeploy: true,
       busy: false,
+      startWhenDown: true,
     });
     expect(compose("stopped").runtime).toEqual(["start"]);
     expect(compose("stopped", "stack").runtime).toEqual([]);
+    expect(compose("running", "stack")).toMatchObject({ runtime: ["stop"], startWhenDown: false });
     expect(compose("running", "compose", true)).toEqual({
       primary: "deploy",
       runtime: [],
       terminal: false,
       redeploy: true,
       busy: true,
+      startWhenDown: false,
     });
   });
 

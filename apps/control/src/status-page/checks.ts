@@ -1,7 +1,6 @@
 import { lookup } from "node:dns/promises";
 import {
   answeredCause,
-  NEARZERO_LABELS,
   STATUS_CAUSES,
   STATUS_CHECK_EVERY_MS,
   STATUS_CHECK_TIMEOUT_MS,
@@ -19,6 +18,7 @@ import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { type Logger, silentLogger } from "../log.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
+import { containersLive, leftStopped } from "../services/live.ts";
 import type { ControlServices } from "../services.ts";
 import { statusCheckMark } from "./mark.ts";
 import "./tables.ts";
@@ -213,32 +213,21 @@ export function probeResult(outcome: ProbeOutcome): CheckResult {
 /**
  * A service with no address, by what its runner last reported (47.4). A Compose stack is down
  * when any of its containers stopped with an error, as its deploy counts it: one that ran to its
- * end (a migration, exit code 0) is done.
+ * end (a migration, exit code 0) is done, and one that somebody stopped by itself is no downtime.
  */
 export function runnerResult(
   runners: Pick<ControlServices["runners"], "isOnline" | "state">,
   serviceId: string,
   server: string,
   kind = "application",
+  leftStopped: readonly string[] = [],
 ): CheckResult {
   if (!runners.isOnline(server)) return { state: "nodata", cause: null };
   const state = runners.state(server);
   if (!state) return { state: "nodata", cause: null };
-  const containers = state.containers.filter(
-    (item) => item.labels[NEARZERO_LABELS.service] === serviceId,
-  );
-  const running = containers.filter((item) => item.state === "running");
-  const crashing = containers.some(
-    (item) =>
-      item.state === "restarting" ||
-      (kind === "compose" &&
-        (item.state === "dead" ||
-          (item.state === "exited" && !/^Exited \(0\)/i.test(item.status)))),
-  );
-  if (running.length === 0 || crashing) return { state: "down", cause: STATUS_CAUSES.notRunning };
-  if (running.some((item) => /\(unhealthy\)/i.test(item.status))) {
-    return { state: "down", cause: STATUS_CAUSES.unhealthy };
-  }
+  const live = containersLive(state.containers, serviceId, kind, leftStopped);
+  if (live === "down") return { state: "down", cause: STATUS_CAUSES.notRunning };
+  if (live === "unhealthy") return { state: "down", cause: STATUS_CAUSES.unhealthy };
   return { state: "up", cause: null };
 }
 
@@ -287,13 +276,20 @@ export async function checkAll(
   options: { probe?: (url: string) => Promise<ProbeOutcome> } = {},
 ): Promise<ChecksOutcome> {
   const targets = await checkTargets(services, rows);
+  const stopped = await leftStopped(
+    services.db,
+    rows.filter((row) => row.kind === "compose").map((row) => row.id),
+  );
   const results = new Map<string, CheckResult>();
   const addressed: { id: string; url: string; server: string }[] = [];
   for (const row of rows) {
     const target = targets.get(row.id);
     if (!target || target.kind === "none") results.set(row.id, { state: "nodata", cause: null });
     else if (target.kind === "runner") {
-      results.set(row.id, runnerResult(services.runners, row.id, target.server, row.kind));
+      results.set(
+        row.id,
+        runnerResult(services.runners, row.id, target.server, row.kind, stopped.get(row.id)),
+      );
     } else addressed.push({ id: row.id, url: target.url, server: target.server });
   }
   const ask =

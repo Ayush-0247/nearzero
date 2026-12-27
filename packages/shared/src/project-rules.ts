@@ -80,6 +80,21 @@ export const SERVICE_KIND_LABELS: Record<ServiceKind, string> = {
 export const SERVICE_STATUSES = ["idle", "deploying", "running", "stopped", "failed"] as const;
 export type ServiceStatus = (typeof SERVICE_STATUSES)[number];
 
+/**
+ * How a running service does right now, by its containers and its server: "running" is what
+ * Nearzero last did with it, this is what became of it since (spec 5.2). "restarting" and
+ * "offline" are its server's.
+ */
+export const SERVICE_LIVE = [
+  "up",
+  "starting",
+  "unhealthy",
+  "down",
+  "restarting",
+  "offline",
+] as const;
+export type ServiceLive = (typeof SERVICE_LIVE)[number];
+
 export const PROJECT_SORTS = [
   "name-asc",
   "name-desc",

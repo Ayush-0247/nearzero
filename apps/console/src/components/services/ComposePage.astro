@@ -8,7 +8,7 @@ import type {
   WebhookView,
 } from "../../lib/data/index.ts";
 import { confirmText, headerActions, liveUrl } from "../../lib/deploys.ts";
-import { composeFile, composeFormat } from "../../lib/projects.ts";
+import { composeFile, composeFormat, serviceStatus } from "../../lib/projects.ts";
 import { dashboardPath } from "../../lib/routes.ts";
 import DeployLive from "../deploys/DeployLive.astro";
 import DeploymentsPanel from "../deploys/DeploymentsPanel.astro";
@@ -21,6 +21,7 @@ import Icon from "../ui/Icon.astro";
 import InfoTip from "../ui/InfoTip.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
+import StatusPill from "../ui/StatusPill.astro";
 import Tabs from "../ui/Tabs.astro";
 import BackupsPanel from "./BackupsPanel.astro";
 import DangerZone from "./DangerZone.astro";
@@ -35,7 +36,7 @@ import ServiceVariables from "./ServiceVariables.astro";
 /**
  * The Compose page (spec 07 7.2, 21.10), one scrolling page in the original's own layout (no
  * project menu, no service strip): the service's name (spec 7.2 Header; B3-25) over "Deploy
- * Settings", with the Compose or Stack pill and a row of large
+ * Settings", with its status, the Compose or Stack pill and a row of large
  * buttons (Deploy, Reload, Stop, Open Terminal, Autodeploy); "Provider" with Preview Compose (the
  * person's file and Nearzero's additions, with warnings for privileged options), text tabs for
  * the four Git providers, Git (a plain Git URL) and Raw, and a short grey YAML box; "Logs" with
@@ -118,6 +119,7 @@ const deploySettings = (service.settings.deploy ?? {}) as { autodeploy?: boolean
 const autodeploy = deploySettings.autodeploy !== false;
 const hostList = hostnames?.hostnames ?? [];
 const idle = service.status === "idle";
+const status = serviceStatus(service);
 const innerServices = overview?.services ?? [];
 ---
 
@@ -134,8 +136,11 @@ const innerServices = overview?.services ?? [];
         <h1 class="nz-cs-title" id="nz-compose-title">{service.name}</h1>
       )}
     </div>
-    <span class="nz-badge nz-cs-pill" title={`${service.name} in ${environment}`}>
-      {format === "stack" ? "Stack" : "Compose"}
+    <span class="nz-cs-marks">
+      <StatusPill status={status.pill} label={status.label} kind="text" data-service-status={service.id} data-service-was={service.status} />
+      <span class="nz-badge nz-cs-pill" title={`${service.name} in ${environment}`}>
+        {format === "stack" ? "Stack" : "Compose"}
+      </span>
     </span>
   </header>
 
@@ -172,6 +177,8 @@ const innerServices = overview?.services ?? [];
       actions.runtime.map((action) => (
         <Button
           variant={action === "stop" ? "danger" : "outline"}
+          hidden={action === "start" && actions.startWhenDown && service.live !== "down"}
+          data-when-down={action === "start" && actions.startWhenDown ? service.id : undefined}
           data-service-action={action}
           data-service-id={service.id}
           data-confirm-text={confirmText(action, service, environment)}

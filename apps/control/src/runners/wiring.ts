@@ -9,7 +9,7 @@ import { alertsOnMetrics } from "../monitoring/routes.ts";
 import { syncRoutes } from "../routing/routes.ts";
 import { setupBus } from "../server-setup/log.ts";
 import { onRunnerHello } from "../server-setup/runner-update.ts";
-import { onServerBack } from "../server-setup/server-restart.ts";
+import { onServerBack, onServerRestarted } from "../server-setup/server-restart.ts";
 import { markReadyFromRunner } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { HOST_TARGET, RunnerHub } from "./hub.ts";
@@ -38,6 +38,10 @@ export function createRunnerHub(db: Db, log: Logger, services: () => ControlServ
   return new RunnerHub(db, log.child({ component: "runners" }), {
     async onRefused(target, hello) {
       updateIfOlder(target, hello.runnerVersion, false);
+    },
+    // Restarted since it was last connected, by Nearzero or without it (spec 46.7).
+    async onRestarted(target, ran) {
+      await onServerRestarted(services(), target, ran);
     },
     async onReady(target, hello) {
       updateIfOlder(target, hello.runnerVersion, true);

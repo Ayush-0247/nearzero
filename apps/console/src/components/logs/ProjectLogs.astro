@@ -4,6 +4,7 @@ import {
   countryFlag,
   countryName,
   durationText,
+  lastRefreshedText,
   STATUS_CLASSES,
 } from "@nearzero/shared/browser";
 import { type AnalyticsFetch, emptyAnalytics, percentText } from "../../lib/analytics-views.ts";
@@ -18,6 +19,7 @@ import { chartHtml } from "../../lib/line-chart.ts";
 import type { DashboardContext } from "../../lib/page.ts";
 import { isRoutable } from "../../lib/projects.ts";
 import { projectLogsViews, projectPath } from "../../lib/routes.ts";
+import { knownTimeZone } from "../../lib/time.ts";
 import LogsPanel from "../services/LogsPanel.astro";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
@@ -214,6 +216,14 @@ const inPanel = [
   host ? `Host: ${host}` : null,
   country ? `Country: ${optionText(country)}` : null,
 ].filter((item): item is string => item !== null);
+// "Last refreshed 1:42 PM" beside Refresh; the browser redraws it in its own time zone.
+const refreshedText = page
+  ? lastRefreshedText(
+      new Date(page.readAt),
+      new Date(page.readAt),
+      knownTimeZone(Astro.cookies.get("nz_tz")?.value),
+    )
+  : "";
 ---
 
 <PageHead title="Logs" class="nz-logs-head">
@@ -264,7 +274,8 @@ const inPanel = [
               Filters
               {inPanel.length > 0 && <span class="nz-an-count">{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>}
             </Button>
-            <Button variant="icon" icon="refresh" label="Refresh" data-analytics-refresh />
+            <Button variant="icon" icon="refresh" label="Refresh" title={`Refresh\n${refreshedText}`} aria-describedby="nz-logs-refreshed" data-analytics-refresh />
+            <span class="nz-analytics-refreshed" id="nz-logs-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt}>{refreshedText}</span>
             {(inPanel.length > 0 || search || range !== "24h") && (
               <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>
             )}

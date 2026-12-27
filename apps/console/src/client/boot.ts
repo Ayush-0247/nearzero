@@ -51,6 +51,7 @@ import { initSecretFields } from "./secret-fields.ts";
 import { initServerDialog } from "./server-dialog.ts";
 import { watchServersOnPage } from "./server-state.ts";
 import { initServiceDelete } from "./service-delete.ts";
+import { initServiceStatus, watchServicesOnPage } from "./service-status.ts";
 import { initServicesList } from "./services-list.ts";
 import { initSettingsPages } from "./settings-pages.ts";
 import { initSetup } from "./setup.ts";
@@ -143,6 +144,8 @@ function boot(): void {
   initProjectMove();
   initServiceDelete();
   initServicesList();
+  // Every service's status on the page follows what its containers do (spec 5.2).
+  initServiceStatus();
   initCreateService();
   initTemplates();
   initStarNote();
@@ -187,6 +190,7 @@ function boot(): void {
   function onPage(): void {
     showPageToasts();
     watchServersOnPage();
+    watchServicesOnPage();
     openMarkedDialogs();
     scrollCurrentIntoView();
   }

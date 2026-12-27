@@ -44,6 +44,7 @@ import { hostText, valueText } from "../../../../lib/long-text.ts";
 import { utcOfLocalInput } from "../../../../lib/m10.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
+import { knownTimeZone } from "../../../../lib/time.ts";
 
 // Analytics (spec 13): the requests the routers of the Nearzero host and every server handled
 // (spec 37.1). Instance administrators see every workspace's; anyone else with "See Analytics" sees only the requests to their own
@@ -293,7 +294,13 @@ const inPanel = [
     ? [`Status: ${STATUS_CLASSES.filter((value) => statuses.includes(value)).join(", ")}`]
     : []),
 ];
-const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(page.readAt)) : "";
+const refreshedText = page
+  ? lastRefreshedText(
+      new Date(page.readAt),
+      new Date(page.readAt),
+      knownTimeZone(Astro.cookies.get("nz_tz")?.value),
+    )
+  : "";
 ---
 
 <AppShell ctx={ctx} title="Analytics" active="analytics">
@@ -325,7 +332,7 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
             </InfoTip>
           </div>
           <div class="nz-analytics-actions">
-          <span class="nz-visually-hidden" id="nz-analytics-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt} aria-live="polite">{refreshedText}</span>
+          <span class="nz-analytics-refreshed" id="nz-analytics-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt}>{refreshedText}</span>
           <Button variant="icon" icon="refresh" label={ANALYTICS_MESSAGES.refresh} title={`${ANALYTICS_MESSAGES.refresh}\n${refreshedText}`} aria-describedby="nz-analytics-refreshed" data-analytics-refresh />
           {page.can.manage && (
           <>

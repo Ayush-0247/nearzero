@@ -1,9 +1,9 @@
 import {
   AppError,
-  NEARZERO_LABELS,
   SECURITY_UPDATES_TEXT,
   SERVER_RESTART_TEXT,
   type SecurityUpdatesView,
+  type ServerRestartPlan,
   type TaskRunAnswer,
 } from "@nearzero/shared";
 import { type Selectable, sql, type Updateable } from "kysely";
@@ -15,7 +15,14 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { refuseWhileServerMoves } from "../project-moves/held.ts";
-import { HubStopping } from "../runners/hub.ts";
+import { serviceTarget } from "../projects/objects.ts";
+import { HOST_TARGET, HubStopping } from "../runners/hub.ts";
+import {
+  isSwarmTask,
+  type RestartContainer,
+  readContainers,
+  runningContainers,
+} from "../runners/ran.ts";
 import { resolveTarget } from "../servers/targets.ts";
 import { type ContainerSummary, ServerOps } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
@@ -31,12 +38,7 @@ import {
   setupRunning,
   updatesInstalling,
 } from "./security-updates.ts";
-import {
-  type RestartContainer,
-  readContainers,
-  serverRestarting,
-  stillDown,
-} from "./server-restart-state.ts";
+import { serverRestarting, stillDown } from "./server-restart-state.ts";
 import type { ServerRestartTable } from "./tables.ts";
 
 /**
@@ -84,7 +86,6 @@ export const restartTimes = {
 };
 
 const KEPT_PER_TARGET = 20;
-const SWARM_TASK = "com.docker.swarm.task.id";
 const NEARZERO = { kind: "system" as const, personId: null, label: "Nearzero" };
 
 type Row = Selectable<ServerRestartTable>;
@@ -277,11 +278,18 @@ async function finish(services: ControlServices, row: Row, ending: Ending): Prom
   const started = Object.keys((done.starts as Starts | null) ?? {});
   const names = await serviceNames(services, before);
   const named = (items: readonly RestartContainer[]) => [
-    ...new Set(items.map((item) => names.get(item.service) ?? item.service)),
+    ...new Set(
+      items.map((item) =>
+        item.service === null ? item.name : (names.get(item.service) ?? item.service),
+      ),
+    ),
   ];
   const details = {
     result: ending.ok ? "restarted" : "failed",
-    services: new Set(before.map((item) => item.service)).size,
+    services: new Set(before.flatMap((item) => item.service ?? [])).size,
+    others: before.filter((item) => item.service === null).length,
+    // Restarted without Nearzero: nobody asked for it here.
+    ...(done.outside ? { outside: true } : {}),
     started: named(before.filter((item) => started.includes(item.id))),
     down: ending.ok ? named(ending.down) : [],
     ...(ending.ok ? {} : { kind: ending.kind, reason: ending.reason }),
@@ -307,11 +315,11 @@ async function serviceNames(
 }
 
 async function serviceRows(services: ControlServices, containers: readonly RestartContainer[]) {
-  const ids = [...new Set(containers.map((item) => item.service))];
+  const ids = [...new Set(containers.flatMap((item) => item.service ?? []))];
   if (ids.length === 0) return [];
   return services.db
     .selectFrom("service")
-    .select(["id", "name", "kind", "status", "settings"])
+    .select(["id", "name", "kind", "status", "settings", "server_id", "moving_id"])
     .where(sql<boolean>`id::text = any(${sql.val(ids)}::text[])`)
     .execute();
 }
@@ -418,7 +426,12 @@ async function stopIt(services: ControlServices, ops: ServerOps, row: Row): Prom
     step: "waiting",
     boot_before: ready.boot,
     runner_before: live.startedAt,
-    containers: JSON.stringify(running(list)),
+    // Everything that runs there, not only the services: what else a server runs, a tunnel its
+    // addresses come through say, often has no restart policy and would stay off.
+    // Swarm starts its own.
+    containers: JSON.stringify(
+      runningContainers(list, { others: true }).filter((item) => item.service || !item.swarm),
+    ),
     sent_at: new Date(),
   });
   setupBus.emit(row.target, { type: "server" });
@@ -433,22 +446,6 @@ async function stopIt(services: ControlServices, ops: ServerOps, row: Row): Prom
     return fail("script", asked.problem ?? SERVER_RESTART_TEXT.notRestarted);
   }
   return true;
-}
-
-/** The services' containers that run, Nearzero's own aside. */
-export function running(list: readonly ContainerSummary[]): RestartContainer[] {
-  return list.flatMap((item) => {
-    const service = item.labels[NEARZERO_LABELS.service];
-    if (!service || item.labels[NEARZERO_LABELS.component] || item.state !== "running") return [];
-    return [
-      {
-        id: item.id,
-        service,
-        healthy: !/\((unhealthy|health: starting)\)/i.test(item.status),
-        swarm: item.labels[SWARM_TASK] !== undefined,
-      },
-    ];
-  });
 }
 
 async function waitForIt(services: ControlServices, ops: ServerOps, row: Row): Promise<boolean> {
@@ -498,12 +495,34 @@ async function checkServices(
   const known = new Map(
     (await serviceRows(services, readContainers(row.containers))).map((item) => [item.id, item]),
   );
-  // One that someone stopped or deleted meanwhile is neither waited for nor started.
-  const wanted = (item: RestartContainer) =>
-    (known.get(item.service)?.status ?? "stopped") !== "stopped";
+  // One that someone stopped or deleted meanwhile is neither waited for nor started; nor is one
+  // that runs on another server by now, or is on its way to one (55).
+  const wanted = (item: RestartContainer) => {
+    if (item.service === null) return true;
+    const service = known.get(item.service);
+    return (
+      service !== undefined &&
+      service.status !== "stopped" &&
+      service.moving_id === null &&
+      (service.server_id ?? HOST_TARGET) === row.target
+    );
+  };
   // Nearzero was away in between (its own update): nothing was looked at or started meanwhile.
   if (since(row.updated_at) >= restartTimes.gapMs) {
     await save(services, row.id, { back_at: new Date() });
+    return true;
+  }
+  // It went away again: its services get their time once it is back, however long that takes.
+  if (!services.runners.connection(row.target)) {
+    if (Date.now() - (await lastHeard(services, row.target)) >= restartTimes.backMs) {
+      await finish(services, row, {
+        ok: false,
+        kind: "no_return",
+        reason: "it hasn't come back.",
+      });
+      return false;
+    }
+    await save(services, row.id, { back_at: new Date(), good_since: null });
     return true;
   }
   const before = readContainers(row.containers);
@@ -518,7 +537,17 @@ async function checkServices(
     await finish(services, row, { ok: true, down: before.filter(wanted) });
     return false;
   }
-  const down = stillDown(before, list).filter(wanted);
+  const starts = (row.starts as Starts | null) ?? {};
+  const byId = new Map(list.map((item) => [item.id, item]));
+  const down = stillDown(before, list)
+    .filter(wanted)
+    .filter((item) => {
+      // A job that runs to its end, a stack's migration say: it was started, and is done.
+      const service = item.service === null ? undefined : known.get(item.service);
+      const endsByItself = item.service === null || service?.kind === "compose";
+      const ended = /^Exited \(0\)/i.test(byId.get(item.id)?.status ?? "");
+      return !(endsByItself && ended && starts[item.id]);
+    });
   if (down.length === 0) {
     if (row.good_since && since(row.good_since) >= restartTimes.steadyMs) {
       await finish(services, row, { ok: true, down });
@@ -527,7 +556,11 @@ async function checkServices(
     if (!row.good_since) await save(services, row.id, { good_since: new Date() });
     return true;
   }
-  if (late) {
+  // Nothing can start a container that is gone, apart from the ones Swarm makes.
+  const hopeless =
+    since(row.back_at) >= restartTimes.aloneMs + restartTimes.steadyMs &&
+    down.every((item) => !item.swarm && !byId.has(item.id));
+  if (late || hopeless) {
     await finish(services, row, { ok: true, down });
     return false;
   }
@@ -536,6 +569,22 @@ async function checkServices(
     await startThem(services, ops, row, down, list, known);
   }
   return true;
+}
+
+/** When something was last heard from a server's runner that isn't connected. */
+async function lastHeard(services: ControlServices, target: string): Promise<number> {
+  const row = await services.db
+    .selectFrom("runner")
+    .select(["last_seen_at", "disconnected_at"])
+    .where(sql<boolean>`coalesce(server_id::text, ${HOST_TARGET}) = ${target}`)
+    .where("revoked_at", "is", null)
+    .executeTakeFirst();
+  return Math.max(
+    row?.last_seen_at?.getTime() ?? 0,
+    row?.disconnected_at?.getTime() ?? 0,
+    // While Nearzero itself was away nobody could be heard.
+    services.runners.startedAt,
+  );
 }
 
 /** How often Nearzero started a container that stayed down, and when it last did. */
@@ -548,7 +597,10 @@ function mayStart(started: Starts[string] | undefined): boolean {
   return wait !== undefined && Date.now() - Date.parse(started.at) >= wait;
 }
 
-/** Starts what stayed down: databases first, and a stack's services in its own order. */
+/**
+ * Starts what stayed down: databases first, then the other services, a stack's in its own order,
+ * and the containers Nearzero didn't create last.
+ */
 async function startThem(
   services: ControlServices,
   ops: ServerOps,
@@ -563,12 +615,19 @@ async function startThem(
     .flatMap((item) => {
       const container = byId.get(item.id);
       const stopped = container && ["created", "exited"].includes(container.state);
-      if (!stopped || item.swarm || !mayStart(starts[item.id])) return [];
-      const service = rows.get(item.service);
+      if (!stopped || item.swarm || isSwarmTask(container) || !mayStart(starts[item.id])) {
+        return [];
+      }
+      const service = item.service === null ? undefined : rows.get(item.service);
       return [
         {
           container,
-          first: service && !["application", "compose"].includes(service.kind) ? 0 : 1,
+          first:
+            item.service === null
+              ? 2
+              : service && !["application", "compose"].includes(service.kind)
+                ? 0
+                : 1,
           rank: stackRank(service?.settings ?? null)(container),
         },
       ];
@@ -618,27 +677,154 @@ export async function onServerBack(services: ControlServices, target: string): P
         updated_at: new Date(),
         // The limits count from now: it is starting, and may not answer at once.
         sent_at: new Date(),
+        back_at: new Date(),
+        good_since: null,
+        starts: "{}",
       })
       .where("id", "=", last.id)
       .where("state", "=", "failed")
       .returning("id")
       .executeTakeFirst();
     if (!reopened) return;
-    const job = await new JobQueue(trx, { workerId: "control-api" }).enqueue({
-      kind: SERVER_RESTART_JOB,
-      payload: { restartId: last.id },
-      maxAttempts: 10,
-      idempotencyKey: `server-restart:${last.id}:${crypto.randomUUID()}`,
-    });
-    await trx
-      .updateTable("server_restart")
-      .set({ job_id: job.id })
-      .where("id", "=", last.id)
-      .execute();
+    await enqueueRestart(trx, last.id, `server-restart:${last.id}:${crypto.randomUUID()}`);
   });
 }
 
+/**
+ * A runner connected from another boot than last time (runners/wiring.ts), with the services'
+ * containers that ran before. When Nearzero restarted the server, that restart goes on by itself;
+ * otherwise somebody else did, or the power went, and its services are looked after the same way.
+ * Containers Nearzero didn't create are left to their owner then: nobody was told about them.
+ */
+export async function onServerRestarted(
+  services: ControlServices,
+  target: string,
+  ran: readonly RestartContainer[],
+): Promise<void> {
+  const { db } = services;
+  await db.transaction().execute(async (trx) => {
+    const last = await trx
+      .selectFrom("server_restart")
+      .select(["id", "state", "step", "failure_kind"])
+      .where("target", "=", target)
+      .orderBy("created_at", "desc")
+      .limit(1)
+      .executeTakeFirst();
+    if (last?.state === "running") {
+      // It went down again while its services were checked: they get their time anew.
+      if (last.step === "checking") {
+        await trx
+          .updateTable("server_restart")
+          .set({ back_at: new Date(), good_since: null, starts: "{}", updated_at: new Date() })
+          .where("id", "=", last.id)
+          .execute();
+      }
+      return;
+    }
+    // One given up on is taken up again when its runner is ready (onServerBack).
+    if (last?.state === "failed" && last.failure_kind === "no_return") return;
+    if (ran.length === 0) return;
+    const server =
+      target === HOST_TARGET
+        ? null
+        : await trx
+            .selectFrom("server")
+            .select(["id", "workspace_id"])
+            .where("id", "=", target)
+            .executeTakeFirst();
+    if (server === undefined) return;
+    const now = new Date();
+    const row = await trx
+      .insertInto("server_restart")
+      .values({
+        target,
+        workspace_id: server?.workspace_id ?? null,
+        requested_by: null,
+        outside: true,
+        step: "checking",
+        containers: JSON.stringify(ran),
+        sent_at: now,
+        back_at: now,
+      })
+      .onConflict((conflict) =>
+        conflict.column("target").where("state", "=", "running").doNothing(),
+      )
+      .returning("id")
+      .executeTakeFirst();
+    if (!row) return;
+    await enqueueRestart(trx, row.id, `server-restart:${row.id}`);
+    services.log.info("a server restarted without Nearzero; checking its services", { target });
+  });
+  setupBus.emit(target, { type: "server" });
+}
+
+async function enqueueRestart(db: Db, restartId: string, idempotencyKey: string): Promise<void> {
+  const job = await new JobQueue(db, { workerId: "control-api" }).enqueue({
+    kind: SERVER_RESTART_JOB,
+    payload: { restartId },
+    maxAttempts: 10,
+    idempotencyKey,
+  });
+  await db
+    .updateTable("server_restart")
+    .set({ job_id: job.id })
+    .where("id", "=", restartId)
+    .execute();
+}
+
 // ---- Restart (46.7)
+
+/** What a restart stops and starts again, for the dialog that asks first. */
+export async function restartPlan(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+): Promise<ServerRestartPlan> {
+  const target = await resolveTarget(services, actor, id, "server.manage");
+  const now = runningContainers(services.runners.state(target.key)?.containers ?? [], {
+    others: true,
+  });
+  const ids = [...new Set(now.flatMap((item) => item.service ?? []))];
+  const rows =
+    ids.length === 0
+      ? []
+      : await services.db
+          .selectFrom("service as s")
+          .innerJoin("project as p", "p.id", "s.project_id")
+          .innerJoin("environment as e", "e.id", "s.environment_id")
+          .select([
+            "s.id",
+            "s.name",
+            "s.project_id",
+            "s.environment_id",
+            "s.preview_of",
+            "s.moving_id",
+            "s.workspace_id",
+            "p.name as project",
+            "e.name as environment",
+          ])
+          .where(sql<boolean>`s.id::text = any(${sql.val(ids)}::text[])`)
+          .execute();
+  // Nearzero's own server runs services of several workspaces: the others' are only counted.
+  const own = rows.filter((row) => row.workspace_id === actor.workspace.id);
+  const seen = own.filter((row) => actor.access.can("service.see", serviceTarget(row)));
+  const elsewhere = rows.length - own.length;
+  const sorted = (names: string[]) => names.sort((a, b) => a.localeCompare(b));
+  return {
+    // A name more than one has, in production and staging say, comes with where it is.
+    services: [
+      ...sorted(
+        seen.map((row) =>
+          seen.some((other) => other !== row && other.name === row.name)
+            ? `${row.name} (${row.project} / ${row.environment})`
+            : row.name,
+        ),
+      ),
+      ...(elsewhere > 0 ? [SERVER_RESTART_TEXT.elsewhere(elsewhere)] : []),
+    ],
+    others: sorted(now.flatMap((item) => (item.service === null ? [item.name] : []))),
+  };
+}
 
 export async function restartServer(
   services: ControlServices,
@@ -703,17 +889,7 @@ export async function restartServer(
       .returning("id")
       .executeTakeFirst();
     if (!row) throw refuse(SERVER_RESTART_TEXT.already(target.name));
-    const job = await new JobQueue(trx, { workerId: "api" }).enqueue({
-      kind: SERVER_RESTART_JOB,
-      payload: { restartId: row.id },
-      maxAttempts: 10,
-      idempotencyKey: `server-restart:${row.id}`,
-    });
-    await trx
-      .updateTable("server_restart")
-      .set({ job_id: job.id })
-      .where("id", "=", row.id)
-      .execute();
+    await enqueueRestart(trx, row.id, `server-restart:${row.id}`);
   });
   await recordAudit(db, services.log, auditActor(actor), {
     action: "server.restart-started",

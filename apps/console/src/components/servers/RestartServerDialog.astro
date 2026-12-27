@@ -3,17 +3,35 @@ import { SERVER_RESTART_TEXT } from "@nearzero/shared/browser";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
 
 /**
  * "Restart <server>?" (spec 46.7), opened by Restart to finish updates on a server's card and by
- * Restart on its Security tab: what stops, for how long, and what Nearzero does afterwards.
- * client/server-restart.ts names the server and sends it.
+ * Restart on its Security tab: what stops, for how long, and that Nearzero starts it again, with
+ * the names of the services and other containers that run there. client/server-restart.ts names
+ * the server, reads what runs and sends it.
  */
 ---
 
 <Dialog id="nz-server-restart" title={SERVER_RESTART_TEXT.heading("this server")} description={SERVER_RESTART_TEXT.body}>
   <form class="nz-form" data-scripted data-server-restart-form novalidate>
     <input type="hidden" name="serverId" value="" />
+    <div class="nz-restart-plan" data-restart-plan hidden>
+      <span class="nz-with-tip nz-restart-plan-title">
+        {SERVER_RESTART_TEXT.plan}
+        <InfoTip label="What starts again" text={SERVER_RESTART_TEXT.planTip} />
+      </span>
+      <dl>
+        <div data-restart-services hidden>
+          <dt>{SERVER_RESTART_TEXT.planServices}</dt>
+          <dd></dd>
+        </div>
+        <div data-restart-others hidden>
+          <dt>{SERVER_RESTART_TEXT.planOthers}</dt>
+          <dd></dd>
+        </div>
+      </dl>
+    </div>
     <FormError />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>

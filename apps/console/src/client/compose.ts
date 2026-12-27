@@ -268,6 +268,16 @@ export function initCompose(): void {
       void loadContainers(section);
     }
   });
+  // The stack went down or came back while its page is open: the table shows how.
+  document.addEventListener("nz:service-status", (event) => {
+    const id = (event as CustomEvent<string>).detail;
+    const section = document.querySelector<HTMLElement>(
+      `[data-compose-containers="${CSS.escape(id)}"]`,
+    );
+    if (section && !document.querySelector("[data-compose-menu]:popover-open")) {
+      void loadContainers(section);
+    }
+  });
   document.addEventListener(
     "click",
     (event) => {

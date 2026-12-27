@@ -20,6 +20,7 @@ import {
   VERSION,
 } from "@nearzero/shared";
 import { DEFAULT_BUILDERS_DIR } from "../tools/pins.ts";
+import { bootId } from "./boot.ts";
 import { type CommandContext, CommandError, handlerFor, toRunnerError } from "./commands.ts";
 import { type DockerClient, DockerUnavailableError } from "./docker/client.ts";
 import {
@@ -714,6 +715,7 @@ export class RunnerSession {
   async #sendHello(link: ControlLink): Promise<void> {
     const system = await systemInfo(this.#options.docker, this.#options.containerized);
     const checks = await this.#checks();
+    const boot = await bootId(this.#options.containerized);
     const declined = [...this.#declined.entries()]
       .slice(-5)
       .map(([url, entry]) => ({ url, reason: entry.reason }));
@@ -724,6 +726,7 @@ export class RunnerSession {
       protocol: RUNNER_PROTOCOL_VERSION,
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       startedAt: this.startedAt,
+      ...(boot ? { bootId: boot } : {}),
       system,
       checks,
       streams: [...this.#streams.values()].map((stream) => ({

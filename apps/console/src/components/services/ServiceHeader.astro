@@ -155,6 +155,8 @@ const moreLabel = `More actions for ${service.name}${waiting ? " (changes waitin
             {actions.runtime.map((action) => (
               <MenuItem
                 icon={runtimeIcons[action]}
+                hidden={action === "start" && actions.startWhenDown && service.live !== "down"}
+                data-when-down={action === "start" && actions.startWhenDown ? service.id : undefined}
                 danger={action === "stop"}
                 data-service-action={action}
                 data-service-id={service.id}

@@ -6,6 +6,7 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  setSystemTime,
   test,
 } from "bun:test";
 import { NEARZERO_LABELS, SERVER_RESTART_TEXT, type SecurityUpdatesView } from "@nearzero/shared";
@@ -15,12 +16,13 @@ import { requestDeploy, startBuilding } from "../src/deploys/queue.ts";
 import { DeferJob } from "../src/jobs/definition.ts";
 import { silentLogger } from "../src/log.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
+import { createJoinToken, redeemJoinToken } from "../src/runners/credentials.ts";
+import { runningContainers } from "../src/runners/ran.ts";
 import {
   onServerBack,
   readAnswer,
   restartScripts,
   restartTimes,
-  running,
   serverRestartJob,
 } from "../src/server-setup/server-restart.ts";
 import { stillDown } from "../src/server-setup/server-restart-state.ts";
@@ -146,6 +148,7 @@ beforeEach(async () => {
 }, 30_000);
 
 afterEach(() => {
+  setSystemTime();
   Object.assign(restartTimes, usual);
 });
 
@@ -298,8 +301,8 @@ describe("everything runs again (46.7)", () => {
       error: null,
       away: false,
     });
-    // It came back by itself: nothing was started, and it was asked once.
-    expect(machine.started()).toEqual([]);
+    // They came back by themselves; what Nearzero didn't create didn't, and was started.
+    expect(machine.started()).toEqual(["mine"]);
     expect(machine.asked).toBe(1);
     expect(harness.services.runners.isHeld(machine.id)).toBe(false);
     // A security check follows, so the card's line goes with what it finds.
@@ -320,7 +323,13 @@ describe("everything runs again (46.7)", () => {
       ["server.restart-started", "person"],
       ["server.restart-finished", "system"],
     ]);
-    expect(audit[1]?.details).toMatchObject({ result: "restarted", started: [], down: [] });
+    expect(audit[1]?.details).toMatchObject({
+      result: "restarted",
+      services: 2,
+      others: 1,
+      started: ["mine"],
+      down: [],
+    });
   });
 
   test("starts what stayed down: databases first, a stack in its own order, never what was stopped", async () => {
@@ -449,17 +458,38 @@ describe("everything runs again (46.7)", () => {
       { id: "a", name: "a", image: "i", state: "running", status: "Up", labels, createdAt: 1 },
       { id: "b", name: "b", image: "i", state: "running", status: "Up", labels, createdAt: 1 },
     ];
-    const before = running(list as never);
+    const before = runningContainers(list, { others: false });
     expect(before).toHaveLength(2);
     expect(before.every((item) => item.swarm)).toBe(true);
-    const gone = { state: "exited", status: "Exited (0)", labels };
-    const fresh = { state: "running", status: "Up 3 seconds", labels };
+    const gone = { name: "web.1", state: "exited", status: "Exited (0)", labels };
+    const fresh = { name: "web.1", state: "running", status: "Up 3 seconds", labels };
     const after = [
       { id: "a", ...gone },
       { id: "c", ...fresh },
     ];
     expect(stillDown(before, after)).toHaveLength(1);
     expect(stillDown(before, [...after, { id: "d", ...fresh }])).toEqual([]);
+    // Someone else's: Swarm starts new ones, and the old one stays behind.
+    const other = { id: "x", name: "foo", service: null, healthy: true, swarm: true };
+    expect(stillDown([other], [{ id: "x", ...gone, labels: {} }])).toEqual([]);
+  });
+
+  test("one a deploy was replacing stays stopped while the new one uses the same data", () => {
+    const box = (id: string, deployment: string, state: string) => ({
+      id,
+      name: id,
+      state,
+      status: state === "running" ? "Up" : "Exited (0)",
+      labels: { ...of("s1"), [NEARZERO_LABELS.deployment]: deployment },
+    });
+    const before = [
+      { id: "old", name: "old", service: "s1", healthy: true, swarm: false },
+      { id: "new", name: "new", service: "s1", healthy: true, swarm: false },
+    ];
+    const ids = (list: ReturnType<typeof box>[]) => stillDown(before, list).map((item) => item.id);
+    expect(ids([box("old", "d1", "exited"), box("new", "d2", "running")])).toEqual([]);
+    // With neither running there is nothing in its way.
+    expect(ids([box("old", "d1", "exited")])).toEqual(["old", "new"]);
   });
 
   test("a health check that passed must pass again; one that failed before needn't", () => {
@@ -472,10 +502,10 @@ describe("everything runs again (46.7)", () => {
       labels: of(id),
       createdAt: 1,
     });
-    const before = running([
-      item("a", "Up 2 days (healthy)"),
-      item("b", "Up 2 days (unhealthy)"),
-    ] as never);
+    const before = runningContainers(
+      [item("a", "Up 2 days (healthy)"), item("b", "Up 2 days (unhealthy)")],
+      { others: false },
+    );
     expect(
       stillDown(before, [
         item("a", "Up 5 seconds (health: starting)"),
@@ -485,6 +515,320 @@ describe("everything runs again (46.7)", () => {
     expect(
       stillDown(before, [item("a", "Up 1 minute (healthy)"), item("b", "Up 1 minute")]),
     ).toEqual([]);
+  });
+});
+
+describe("containers Nearzero didn't create (46.7)", () => {
+  test("they start again too, after the services, and are named to who may restart the server", async () => {
+    const machine = await machineFor();
+    const web = await service(machine, "Web");
+    machine.container("web", of(web));
+    machine.container("tunnel", {});
+    machine.container("off", {}, { state: "exited" });
+    machine.container("router", { [NEARZERO_LABELS.component]: "router" });
+    machine.container("helper", { [NEARZERO_LABELS.managed]: "true" });
+    const once = machine.container("once", {});
+    const broken = machine.container("broken", {});
+    machine.runner.crashing.set(broken.image, "no such file\n");
+    machine.container("theirs_web.1.q8f2v0y3m5n7p9r1t3u5w7x9z", {});
+
+    await machine.runner.sendState();
+    expect((await owner.get(`/servers/${machine.id}/restart`)).body.plan).toEqual({
+      services: ["Web"],
+      others: ["broken", "once", "theirs_web.1.q8f2v0y3m5n7p9r1t3u5w7x9z", "tunnel"],
+    });
+
+    await press(machine);
+    await step(machine);
+    machine.down();
+    // Docker removes a `docker run --rm` when it ends.
+    machine.runner.containers.delete(once.id);
+    await machine.up();
+    for (let n = 0; n < 8; n++) await step(machine);
+    const started = machine.started();
+    expect(started[0]).toBe("web");
+    expect([...new Set(started)].sort()).toEqual(["broken", "tunnel", "web"]);
+    expect(started.filter((name) => name === "broken")).toHaveLength(3);
+    await harness.test.db
+      .updateTable("server_restart")
+      .set({ back_at: new Date(Date.now() - restartTimes.servicesMs) })
+      .execute();
+    expect(await step(machine)).toBe("ended");
+    await machine.runner.sendState();
+    expect((await view(machine)).lastRestart).toMatchObject({
+      state: "done",
+      services: 1,
+      others: 2,
+      down: ["broken"],
+    });
+
+    // A member who may see the server, not manage it, reads nothing of them.
+    const policy = await owner.post("/workspace/policies", {
+      name: "Web only",
+      description: "",
+      capabilities: [],
+      scope: { serverIds: [machine.id], serviceIds: [web] },
+    });
+    const member = await addMemberThroughInvitation(harness, owner, "mia@example.com", {
+      policyIds: [policy.body.policy.id],
+    });
+    expect((await member.get(`/servers/${machine.id}/restart`)).status).toBe(403);
+    const seen = await member.get(`/servers/${machine.id}/security-updates`);
+    expect(seen.body.updates.lastRestart).toMatchObject({ services: 1, others: 0, down: [] });
+    expect(JSON.stringify(seen.body)).not.toContain("broken");
+    expect((await owner.get("/servers/not-a-server/restart")).status).toBe(404);
+
+    // A day later whether it should run is its owner's business alone.
+    await harness.test.db
+      .updateTable("server_restart")
+      .set({ finished_at: new Date(Date.now() - 25 * 3_600_000) })
+      .execute();
+    expect((await view(machine)).lastRestart?.down).toEqual([]);
+  });
+
+  test("they start last, also after a stack's own order", async () => {
+    const machine = await machineFor();
+    const stack = await service(machine, "Stack", {
+      kind: "compose",
+      settings: {
+        composeInventory: {
+          services: [
+            { name: "web", port: 3000, dependsOn: ["db"], published: [] },
+            { name: "db", port: null, dependsOn: [], published: [] },
+          ],
+          volumes: [],
+        },
+      },
+    });
+    machine.container("tunnel", {});
+    machine.container("s-web", { ...of(stack), "com.docker.compose.service": "web" });
+    machine.container("s-db", { ...of(stack), "com.docker.compose.service": "db" });
+    await press(machine);
+    await step(machine);
+    machine.down();
+    await machine.up();
+    await finish(machine);
+    expect(machine.started()).toEqual(["s-db", "s-web", "tunnel"]);
+  });
+
+  test("a job that runs to its end is run again once, and is no trouble", async () => {
+    const machine = await machineFor();
+    machine.container("web", of(await service(machine, "Web")));
+    const job = machine.container("nightly", {});
+    machine.runner.ending.add(job.image);
+    await press(machine);
+    await step(machine);
+    machine.down();
+    await machine.up();
+    await finish(machine);
+    expect(machine.started()).toEqual(["web", "nightly"]);
+    expect((await view(machine)).lastRestart).toMatchObject({ state: "done", down: [] });
+  });
+});
+
+describe("what somebody is told before it (46.7)", () => {
+  test("two services with one name say where they are; other workspaces' are counted", async () => {
+    const machine = await machineFor();
+    const first = await service(machine, "Web");
+    const second = await service(machine, "Web");
+    const api = await service(machine, "API");
+    machine.container("web-1", of(first));
+    machine.container("web-2", of(second));
+    machine.container("api", of(api));
+    await machine.runner.sendState();
+    const plan = async () => (await owner.get(`/servers/${machine.id}/restart`)).body.plan;
+    expect((await plan()).services).toEqual([
+      "API",
+      `Web (Shop ${projects - 2} / development)`,
+      `Web (Shop ${projects - 1} / development)`,
+    ]);
+    // The host runs services of other workspaces too; here one of those moves to such a workspace.
+    const other = await harness.test.db
+      .insertInto("workspace")
+      .values({ name: "Beta", slug: "beta" } as never)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await harness.test.db.transaction().execute(async (trx) => {
+      await sql`set local session_replication_role = replica`.execute(trx);
+      for (const table of ["service", "environment", "project"] as const) {
+        const id =
+          table === "service" ? "id" : `(select ${table}_id from service where id = '${second}')`;
+        await sql`update ${sql.table(table)} set workspace_id = ${other.id}
+          where id = ${table === "service" ? sql`${second}` : sql.raw(id)}`.execute(trx);
+      }
+    });
+    expect((await plan()).services).toEqual(["API", "Web", "1 service in other workspaces"]);
+  });
+});
+
+describe("a restart Nearzero didn't start (46.7)", () => {
+  /** A server whose runner names its boot, with one service running and one stopped. */
+  async function told(): Promise<{ machine: Machine; web: string }> {
+    const machine = await machineFor();
+    machine.runner.disconnect();
+    machine.runner.bootId = "boot-a";
+    await machine.runner.reconnect();
+    const web = await service(machine, "Web");
+    const off = await service(machine, "Off");
+    machine.container("web", of(web));
+    machine.container("off", of(off));
+    machine.container("tunnel", {});
+    await harness.test.db
+      .updateTable("service")
+      .set({ status: "stopped" })
+      .where("id", "=", off)
+      .execute();
+    await machine.runner.sendState();
+    return { machine, web };
+  }
+  const rows = () => harness.test.db.selectFrom("server_restart").selectAll().execute();
+
+  test("its services that ran start again, and it is written down as somebody else's", async () => {
+    const { machine } = await told();
+    // It goes down: Docker stops the containers and the runner still says so.
+    for (const item of machine.runner.containers.values()) item.state = "exited";
+    await machine.runner.sendState();
+    machine.runner.disconnect();
+    machine.runner.bootId = "boot-b";
+    await machine.runner.reconnect();
+    expect(await rows()).toMatchObject([
+      { outside: true, requested_by: null, state: "running", step: "checking" },
+    ]);
+    expect((await view(machine)).lastRestart).toMatchObject({ state: "restarting", services: 2 });
+    await finish(machine);
+    // Not the one its person had stopped, nor what Nearzero didn't create.
+    expect(machine.started()).toEqual(["web"]);
+    expect((await view(machine)).lastRestart).toMatchObject({ state: "done", down: [] });
+    const audit = await harness.test.db
+      .selectFrom("audit_event")
+      .select(["action", "actor_kind", "details"])
+      .where("target_id", "=", machine.id)
+      .where("action", "like", "server.restart%")
+      .execute();
+    expect(audit).toMatchObject([
+      {
+        action: "server.restart-finished",
+        actor_kind: "system",
+        details: { outside: true, started: ["Web"], down: [] },
+      },
+    ]);
+  });
+
+  test("in the middle of a database's deploy, the old one never starts beside the new one", async () => {
+    const { machine } = await told();
+    const data = await service(machine, "Orders", { kind: "postgres" });
+    const deploy = (id: string) => ({ ...of(data), [NEARZERO_LABELS.deployment]: id });
+    const old = machine.container("orders-old", deploy("d1"));
+    await machine.runner.sendState();
+    // The deploy stops the old one and starts the new one on the same volume.
+    await harness.services.runners.command(machine.id, "container.stop", { id: old.id });
+    machine.container("orders-new", deploy("d2"));
+    await machine.runner.sendState();
+    machine.down();
+    machine.runner.bootId = "boot-b";
+    await machine.up("web");
+    await finish(machine);
+    expect(machine.started()).toEqual(["orders-new"]);
+    expect(old.state).toBe("exited");
+  });
+
+  test("a server set up again, maybe on another machine, didn't restart", async () => {
+    const { machine } = await told();
+    const { token } = await createJoinToken(harness.test.db, machine.id);
+    await redeemJoinToken(harness.test.db, token);
+    machine.runner.disconnect();
+    machine.runner.containers.clear();
+    machine.runner.bootId = "boot-other";
+    await machine.runner.reconnect();
+    expect(await rows()).toEqual([]);
+  });
+
+  test("gone again for long while its services are checked: they start when it is back", async () => {
+    const { machine } = await told();
+    machine.down();
+    machine.runner.bootId = "boot-b";
+    await machine.up();
+    machine.runner.disconnect();
+    await Bun.sleep(50);
+    // However long it takes, its services keep their time.
+    await harness.test.db
+      .updateTable("server_restart")
+      .set({ back_at: new Date(Date.now() - 2 * restartTimes.servicesMs) })
+      .execute();
+    expect(await step(machine)).toBe("more");
+    expect((await rowOf(machine)).back_at?.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    // Given up on, and looked after once it is back.
+    const long = Date.now() + restartTimes.backMs + 1_000;
+    setSystemTime(new Date(long));
+    await harness.test.db.updateTable("server_restart").set({ updated_at: new Date() }).execute();
+    expect(await step(machine)).toBe("ended");
+    expect((await rowOf(machine)).failure_kind).toBe("no_return");
+    machine.runner.bootId = "boot-c";
+    await machine.up();
+    await onServerBack(harness.services, machine.id);
+    await finish(machine);
+    expect(machine.started()).toEqual(["web"]);
+    expect(await rowOf(machine)).toMatchObject({ state: "succeeded", outside: true });
+  });
+
+  test("the first boot it hears of, and the same one again, are no restart", async () => {
+    const { machine } = await told();
+    expect(await rows()).toEqual([]);
+    machine.runner.disconnect();
+    await machine.runner.reconnect();
+    expect(await rows()).toEqual([]);
+    // An older runner says nothing of it.
+    machine.runner.disconnect();
+    machine.runner.bootId = undefined;
+    await machine.runner.reconnect();
+    expect(await rows()).toEqual([]);
+  });
+
+  test("a server that ran nothing of Nearzero's has nothing to look after", async () => {
+    const machine = await machineFor();
+    machine.runner.disconnect();
+    machine.runner.bootId = "boot-a";
+    await machine.runner.reconnect();
+    machine.container("tunnel", {});
+    await machine.runner.sendState();
+    machine.runner.disconnect();
+    machine.runner.bootId = "boot-b";
+    await machine.runner.reconnect();
+    expect(await rows()).toEqual([]);
+  });
+
+  test("Nearzero's own restart stays one restart", async () => {
+    const { machine } = await told();
+    await press(machine);
+    await step(machine);
+    machine.down();
+    machine.runner.bootId = "boot-b";
+    await machine.up();
+    expect(await rows()).toHaveLength(1);
+    await finish(machine);
+    expect(machine.started()).toEqual(["web", "tunnel"]);
+    expect(await rows()).toMatchObject([{ outside: false, state: "succeeded" }]);
+  });
+
+  test("going down again while its services are checked gives them their time anew", async () => {
+    const { machine } = await told();
+    machine.down();
+    machine.runner.bootId = "boot-b";
+    await machine.up();
+    const long = new Date(Date.now() - 4 * 60_000);
+    await harness.test.db
+      .updateTable("server_restart")
+      .set({ back_at: long, starts: JSON.stringify({ x: { times: 3, at: long } }) as never })
+      .execute();
+    machine.down();
+    machine.runner.bootId = "boot-c";
+    await machine.up();
+    const [row, ...more] = await rows();
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({ state: "running", step: "checking", starts: {} });
+    expect(row?.back_at?.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    await finish(machine);
+    expect(machine.started()).toEqual(["web"]);
   });
 });
 

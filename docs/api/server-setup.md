@@ -177,6 +177,7 @@ On by default for the host, off for other servers (`server.docker_cleanup`, also
 | `PUT /servers/:id/security-updates` | Add and remove servers on that server (host: instance administrator) | `{ automatic }` | the same, with a check queued that writes the setting on the server; audited `server.security-updates-changed` with `automatic` |
 | `POST /servers/:id/security-updates/check` | Server access (host: instance administrator) | | 202, the same with `checking: true`. 409 "Set up <server> first: its security updates are checked once it's ready." before setup. |
 | `POST /servers/:id/security-updates/run` | Add and remove servers on that server (host: instance administrator) | | 202, the same with `installing: true`; audited `server.security-updates-started`. 409 before setup, while one runs ("Security updates are already being installed on <server>.") and during setup ("Setup is running on <server>. Try again when it ends."). |
+| `GET /servers/:id/restart` | Add and remove servers on that server (host: instance administrator) | | `{ plan: { services: string[], others: string[] } }`: the names of the services that run there and of the other containers, which a restart stops and starts again. |
 | `POST /servers/:id/restart` | Add and remove servers on that server (host: instance administrator) | | 202, the same with `lastRestart.state: "restarting"`; audited `server.restart-started`, then `server.restart-finished`. 409 in the cases under **Restarting a server** below. |
 
 ```ts
@@ -209,7 +210,8 @@ interface ServerRestartView {           // also `lastRestart` on ServerView
   at: string;
   finishedAt: string | null;
   services: number;                   // the reader's services that ran before it
-  down: string[];                     // those of them that aren't back up now, by name
+  others: number;                     // other containers that did; 0 for who may not restart it
+  down: string[];                     // those of both that aren't back up now, by name
   error: string | null;               // follows "Couldn't restart <server>: "
   away: boolean;                      // it hasn't come back
 }
@@ -221,11 +223,13 @@ Jobs, in the cleanup lanes: `servers.security-updates-tick` every hour (one chai
 
 **Restarting a server** (spec 46.7; `apps/control/src/server-setup/server-restart.ts`). `POST …/restart` answers 409 with the reason before setup, while a deploy, a task, a backup, a Docker cleanup, setup, a runner update or security updates run there, while it restarts already, and when its runner isn't connected. One job, `servers.restart`, then does it in short steps, each saved in `server_restart`, so Nearzero can stop at any point and go on without restarting the server twice:
 
-1. It holds new work for the server, notes which containers of Nearzero's services run, and checks that Docker and the runner start with the server (setting them to if they don't). A server without systemd or OpenRC is refused: nothing would start its apps again.
+1. It holds new work for the server, notes which containers run, those Nearzero didn't create too, and checks that Docker and the runner start with the server (setting them to if they don't). A server without systemd or OpenRC is refused: nothing would start its apps again.
 2. It asks the server to restart and waits up to 15 minutes for the runner to connect from another boot. The same boot after 5 minutes means it didn't restart.
-3. Containers that come back by themselves get 20 seconds. What still isn't up is started, databases first and a Compose stack in its own order, up to 3 times each, for up to 5 minutes. A health check that passed before has to pass again.
+3. Containers that come back by themselves get 20 seconds. What still isn't up is started, databases first, a Compose stack in its own order and other containers last, up to 3 times each, for up to 5 minutes. A health check that passed before has to pass again.
 
-Deploys asked for meanwhile wait ("Queued: <server> is restarting. This deploy starts when it is back."), task runs and backups stay queued too, and setup, Update now and deleting the server answer 409. A server that comes back after the 15 minutes has its services checked then. `down` and `services` cover only what the reader may see, and a service stopped or deleted since is left out.
+Deploys asked for meanwhile wait ("Queued: <server> is restarting. This deploy starts when it is back."), task runs and backups stay queued too, and setup, Update now and deleting the server answer 409. A server that comes back after the 15 minutes has its services checked then. `down` and `services` cover only what the reader may see, and a service stopped or deleted since is left out. Containers Nearzero didn't create are named to who may restart the server, for a day.
+
+**A restart Nearzero didn't start** (the provider's console, a power cut): each runner names its boot when it connects, and the control plane keeps what ran on each server from its reports. A new boot writes a `server_restart` row with `outside: true` at step 3, for the services that ran; other containers follow their own restart policy then.
 
 ## Deleting a server (spec 9.6)
 

@@ -11,6 +11,7 @@ import type {
   ProjectView,
   ServerTarget,
   ServiceKind,
+  ServiceLive,
   ServiceStatus,
   ServiceView,
 } from "./data/index.ts";
@@ -92,6 +93,26 @@ export const SERVICE_STATUS: Record<ServiceStatus, { pill: PillStatus; label: st
   stopped: { pill: "idle", label: "Not running" },
   idle: { pill: "idle", label: "Not running" },
 };
+
+/** What became of a running service since, by its containers and its server (spec 5.2). */
+const LIVE_STATUS: Record<ServiceLive, { pill: PillStatus; label: string }> = {
+  up: SERVICE_STATUS.running,
+  starting: { pill: "run", label: "Starting" },
+  unhealthy: { pill: "warn", label: "Unhealthy" },
+  down: { pill: "fail", label: "Down" },
+  restarting: { pill: "run", label: "Server restarting" },
+  offline: { pill: "fail", label: "Server offline" },
+};
+
+/** A service's status as every page shows it: what Nearzero last did, and what holds now. */
+export function serviceStatus(service: {
+  status: ServiceStatus;
+  live?: ServiceLive | null | undefined;
+}): { pill: PillStatus; label: string } {
+  return service.status === "running" && service.live
+    ? LIVE_STATUS[service.live]
+    : SERVICE_STATUS[service.status];
+}
 
 export { isDatabaseKind };
 

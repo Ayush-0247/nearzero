@@ -3,7 +3,7 @@ import type { DeploymentView, ServiceDetail, ServiceHostnames } from "../../lib/
 import { liveUrl } from "../../lib/deploys.ts";
 import { sourceFacts } from "../../lib/git-providers.ts";
 import { agoLabel } from "../../lib/previews.ts";
-import { applicationSource, SERVICE_STATUS, servicePortFact } from "../../lib/projects.ts";
+import { applicationSource, servicePortFact, serviceStatus } from "../../lib/projects.ts";
 import { dashboardPath } from "../../lib/routes.ts";
 import { appSource } from "../../lib/runtime-rules.ts";
 import { serviceShotUrl } from "../../lib/screenshots.ts";
@@ -43,7 +43,7 @@ interface Props {
 const { service, workspace, hostnames, suggested, deployments, sshKeys } = Astro.props;
 const shownSource = appSource(service.settings);
 const source = applicationSource(service);
-const status = SERVICE_STATUS[service.status];
+const status = serviceStatus(service);
 // Where traffic goes in the container, and why (spec 32.27b).
 const port = servicePortFact(service);
 const providers = ["GitHub", "GitLab", "Bitbucket", "Gitea"];
@@ -118,7 +118,7 @@ const tabs = [
       </div>
       <div class="nz-hero-fact">
         <span class="nz-eyebrow">Status</span>
-        <span class="nz-hero-value"><span class="nz-fact-status" data-status={status.pill}>{status.label}</span></span>
+        <span class="nz-hero-value"><span class="nz-fact-status" data-status={status.pill} data-service-status={service.id} data-service-was={service.status}>{status.label}</span></span>
       </div>
       <div class="nz-hero-fact">
         <span class="nz-eyebrow">Last deploy</span>

@@ -468,9 +468,12 @@ export const AUDIT_LINES: Record<string, Line> = {
       const server = t ?? "a server";
       const down = Array.isArray(d.down) ? d.down.length : 0;
       if (d.result === "failed") return `The restart of ${server} failed`;
+      const back = d.outside
+        ? `${server} restarted outside Nearzero and came back`
+        : `${server} came back from its restart`;
       return down > 0
-        ? `${server} came back from its restart with ${down === 1 ? "a service" : `${down} services`} down`
-        : `${server} came back from its restart with everything running`;
+        ? `${back} with ${down === 1 ? "a service" : `${down} services`} down`
+        : `${back} with everything running`;
     },
   ],
   "server.host-key-trusted": ["Server key trusted", verb("Trusted the new host key of")],

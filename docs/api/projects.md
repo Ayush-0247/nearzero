@@ -69,6 +69,8 @@ interface ServiceView {
   kind: ServiceKind; kindLabel: string; name: string;
   appName: string;               // internal name: chosen part + "-" + 6 random characters
   description: string; status: ServiceStatus;
+  live: "up" | "starting" | "unhealthy" | "down" | "restarting" | "offline" | null;
+                                 // how a running one does right now (below); null when status says it all
   serverId: string; onHost: boolean;   // serverId "host" for the Nearzero host
   settings: object;              // only what the kind lists as public (below); never secrets
   publicPort: number | null; publicPortNote: string | null;   // databases
@@ -82,6 +84,17 @@ interface ServiceView {
                                  // null before the first one, and always for databases and Compose
 }
 ```
+
+**`live`** (spec 5.2; `apps/control/src/services/live.ts`) is what became of a service that Nearzero left running: `status` is what Nearzero last did, `live` what its containers and its server do now. It is null for every other status, while the service moves to another server, and when the server hasn't said yet.
+
+| `live` | When |
+| --- | --- |
+| `up` | Its containers run |
+| `starting` | A health check hasn't passed yet, or its server is back from a restart and it isn't up yet |
+| `unhealthy` | A container fails its health check |
+| `down` | Nothing of it runs, or a container of a Compose service crashed. One that somebody stopped by itself doesn't count |
+| `restarting` | Its server is being restarted (spec 46.7) |
+| `offline` | Its server has been away for more than a minute |
 
 Public settings per kind (`apps/control/src/services/kinds/`):
 
@@ -217,6 +230,7 @@ Creating an environment copies **every** service of the project into it: idle, n
 | --- | --- | --- |
 | `GET /environments/:environmentId/services` | | `{ services: ServiceView[], can: { create } }` |
 | `POST /environments/:environmentId/services` | `{ kind, name, serverId, appName?, description?, settings?, variables?: { name, value }[] }`, settings per kind below | 201 `{ service, alsoAddedTo: { environmentId, environmentName, serviceId }[], notAddedTo: { environmentId, environmentName, reason }[], message, notes }`; 409 "<server> is being deleted." while that server's delete runs (spec 32.29b; every route and Agent tool that adds a service, templates, Compose and databases included, makes it here) |
+| `GET /services/status?ids=a,b` | | `{ services: { id, status, live }[] }` for up to 200 services, without those the viewer can't see: what an open page asks every 15 seconds |
 | `GET /services/:serviceId` | | `{ service: ServiceView & { environment: { id, name, isProduction }, project: { id, name }, copies: { id, environmentId, environmentName, status }[] } }`; copies are the ones the viewer can open; `pendingChanges: { groups, reloadApplies } \| null` says which saved changes the running version lacks (deploys.md, spec 32.27c) |
 | `PATCH /services/:serviceId` | `{ description?, settings? }`: application `{ image?, servicePort? }`, compose `{ composeFile? }`, databases `{ image? }` | `{ service, notes }`; a database image change notes that it applies on the next deploy and may need a manual data upgrade |
 | `POST /services/:serviceId/credentials/reveal` | | `{ credentials: { user, password, rootPassword, databaseName } }`, databases only ("Show password") |

@@ -1,6 +1,6 @@
 ---
 import type { DatabaseConnection, DeploymentView, ServiceDetail } from "../../lib/data/index.ts";
-import { SERVICE_STATUS } from "../../lib/projects.ts";
+import { serviceStatus } from "../../lib/projects.ts";
 import DeployLive from "../deploys/DeployLive.astro";
 import DeploymentsPanel from "../deploys/DeploymentsPanel.astro";
 import ConnectionCard from "./ConnectionCard.astro";
@@ -17,7 +17,7 @@ interface Props {
 }
 
 const { service, connection, deployments } = Astro.props;
-const status = SERVICE_STATUS[service.status];
+const status = serviceStatus(service);
 ---
 
 <div class="nz-stack">
@@ -27,7 +27,7 @@ const status = SERVICE_STATUS[service.status];
     <div class="nz-summary-row">
       <div class="nz-fact">
         <span class="nz-eyebrow">Status</span>
-        <span class="nz-fact-status" data-status={status.pill}>{status.label}</span>
+        <span class="nz-fact-status" data-status={status.pill} data-service-status={service.id} data-service-was={service.status}>{status.label}</span>
       </div>
       <div class="nz-fact">
         <span class="nz-eyebrow">Type</span>

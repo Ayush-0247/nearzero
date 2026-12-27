@@ -153,7 +153,10 @@ function sayRestartEnded(server: ServerView): void {
     restartProblem(server.name, last) ??
     (last.error ? SERVER_RESTART_TEXT.failed(server.name, last.error) : null);
   if (problem) showToast(problem, { tone: "error", persist: true });
-  else showToast(SERVER_RESTART_TEXT.done(server.name, last.services), { tone: "success" });
+  else
+    showToast(SERVER_RESTART_TEXT.done(server.name, last.services, last.others), {
+      tone: "success",
+    });
 }
 
 /** A dialog's stream follows this server: the page doesn't need to ask for it. */

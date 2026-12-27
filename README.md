@@ -73,6 +73,7 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 - Deploys on every push from GitHub, GitLab, Bitbucket and Gitea, or from a container image or an uploaded archive
 - Builds Node.js, Bun, Python, Go, PHP, Ruby, Java, Rust, .NET, Elixir, Deno and static sites without a Dockerfile, or uses yours
 - One click rollbacks, and a failed build never replaces the version that's running
+- Live status for every service, and server restarts that start everything that was running again
 - A command before each new version goes live, like a database migration, that stops the deploy when it fails
 - Postgres, MySQL, MariaDB, MongoDB, Redis and libSQL next to your apps
 - Scheduled database and volume backups to any S3 compatible storage, tested by a real restore every week, with restores from the dashboard over the live database or into a new one
@@ -105,9 +106,8 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 | **Free and open source** | ✅ | ❌ | ✅ | ✅ |
 | **Easy to leave: plain Docker underneath** | ✅ | ⚠️ Platform specific setup | ✅ | ✅ |
 | **App templates** | ✅ 20 | ⚠️ Templates or add-ons | ✅ | ❌ |
-| **Global CDN** | ❌ | ✅ | ❌ | ❌ |
 
-The [full comparisons](https://nearzero.dev/compare) cover each one, including where it is ahead.
+The [full comparisons](https://nearzero.dev/compare) go through each one.
 
 <hr>
 

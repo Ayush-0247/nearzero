@@ -63,6 +63,7 @@ const restart = (patch: Partial<ServerRestartView>): ServerRestartView => ({
   step: "waiting",
   finishedAt: null,
   services: 2,
+  others: 0,
   down: [],
   error: null,
   away: false,

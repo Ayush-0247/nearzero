@@ -19,6 +19,7 @@ import { runnerUpdateRunning } from "../server-setup/runner-update.ts";
 import { serverRestarting } from "../server-setup/server-restart-state.ts";
 import { HOST_NAME } from "../servers/targets.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
+import { justChanged } from "../services/handled.ts";
 import { deployBus } from "./log.ts";
 import { DEPLOYMENT_COLUMNS, type DeploymentRow } from "./records.ts";
 
@@ -580,6 +581,7 @@ export async function finishDeployment(
 ): Promise<void> {
   // Whether this call made the deployment live (a repeated call for one that ended doesn't).
   let wentLive = false;
+  let serviceId: string | null = null;
   const next = await db.transaction().execute(async (trx) => {
     const row = await trx
       .selectFrom("deployment")
@@ -624,6 +626,7 @@ export async function finishDeployment(
       }
     }
     if (!row.service_id) return null;
+    serviceId = row.service_id;
     const status = await settledStatus(trx, row.service_id, outcome.status);
     await trx
       .updateTable("service")
@@ -646,6 +649,7 @@ export async function finishDeployment(
       .executeTakeFirst();
     return waiting && !building ? waiting.id : null;
   });
+  if (serviceId) justChanged(serviceId);
   deployBus.emit(deploymentId, {
     type: "status",
     status: outcome.status,

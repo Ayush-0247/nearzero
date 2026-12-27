@@ -27,6 +27,7 @@ import {
 } from "@nearzero/shared";
 import type { Db } from "../db/database.ts";
 import type { Logger } from "../log.ts";
+import { RanLately, type RestartContainer, readContainers } from "./ran.ts";
 import { HubStream } from "./streams.ts";
 
 /**
@@ -199,7 +200,10 @@ interface Pending {
 }
 
 export interface TargetState {
+  /** When the runner looked, by its server's clock. */
   at: number;
+  /** When it arrived here. */
+  receivedAt: number;
   containers: ContainerState[];
   router: RouterState;
   checks: RunnerChecks;
@@ -215,6 +219,8 @@ export interface HubHooks {
   onRefused?: (target: string, hello: HelloMessage) => Promise<void>;
   /** A runner reported its checks (in a state message). */
   onChecks?: (target: string, checks: RunnerChecks) => Promise<void>;
+  /** A server's runner connects from another boot than last time, with what ran before (46.7). */
+  onRestarted?: (target: string, ran: RestartContainer[]) => Promise<void>;
   /** A target's runner went away (its connection closed and no other took its place). */
   onGone?: (target: string) => void;
   /** Plain words for "this target's runner isn't connected". */
@@ -243,6 +249,8 @@ export interface HubHooks {
 
 /** How long a command waits for the runner's acknowledgement. */
 const ACK_TIMEOUT_MS = 15_000;
+/** How long work waits for a runner Nearzero cut off itself, which connects again at once. */
+const RETURN_WAIT_MS = 15_000;
 /** How long a job waits for its server's runner to reconnect after Nearzero restarted. */
 export const RECONNECT_WAIT_MS = 60_000;
 /** Streams nobody watches are stopped after this. */
@@ -266,6 +274,13 @@ export class RunnerHub {
    * waits, for at most as long as each hold says.
    */
   readonly #held = new Map<string, Set<{ waitMs: number }>>();
+  /**
+   * Targets Nearzero cut off itself so that they connect again at once (a move to another
+   * workspace, a new address), and until when what is sent to them waits for that.
+   */
+  readonly #returning = new Map<string, number>();
+  /** What ran on each server lately, kept with its runner for when it restarts (spec 46.7). */
+  readonly #ran = new RanLately();
   #stopping = false;
   /**
    * When this control plane's hub started (ms): a runner last heard from shortly before was
@@ -405,9 +420,27 @@ export class RunnerHub {
   disconnect(target: string, code: number = RUNNER_CLOSE.reconnect, reason = "reconnect"): boolean {
     const connection = this.#connections.get(target);
     if (!connection) return false;
+    if (code === RUNNER_CLOSE.reconnect) this.#expectBack(target);
     connection.socket.close(code, reason);
     this.#closed(connection, code);
     return true;
+  }
+
+  #expectBack(target: string): void {
+    this.#returning.set(target, Date.now() + RETURN_WAIT_MS);
+  }
+
+  /** Waits for a runner Nearzero cut off a moment ago, which is on its way back. */
+  async #waitWhileReturning(target: string, signal?: AbortSignal): Promise<void> {
+    const until = this.#returning.get(target);
+    if (until === undefined) return;
+    while (!this.#served(target) && Date.now() < until) {
+      if (this.#stopping) throw new HubStopping();
+      if (signal?.aborted) throw new AppError("conflict", "Cancelled.");
+      await Bun.sleep(50);
+    }
+    // Back, or not coming: the next one doesn't wait.
+    if (this.#returning.get(target) === until) this.#returning.delete(target);
   }
 
   // ---- Replacing a runner (spec 32.25)
@@ -578,6 +611,7 @@ export class RunnerHub {
         const containers = message.containers.filter((item) => !isBackupHelper(item.labels));
         this.#states.set(connection.target, {
           at: message.at,
+          receivedAt: Date.now(),
           containers,
           router: message.router,
           checks: message.checks,
@@ -595,6 +629,7 @@ export class RunnerHub {
               })),
             ),
             containers_at: new Date(message.at),
+            ran: JSON.stringify(this.#ran.report(connection.target, containers)),
             last_seen_at: new Date(),
           })
           .where("id", "=", connection.identity.runnerId)
@@ -638,6 +673,47 @@ export class RunnerHub {
       .where("id", "=", connection.identity.runnerId)
       .execute()
       .catch(() => {});
+  }
+
+  /**
+   * The server's runner connects from another boot than last time: it restarted, and what ran
+   * before is looked after (spec 46.7).
+   */
+  async #noteBoot(connection: Connection, hello: HelloMessage): Promise<void> {
+    const runner = connection.identity.runnerId;
+    try {
+      if (!hello.bootId) {
+        // An older runner doesn't say: a boot noted before it would be compared with a later one.
+        await this.#db
+          .updateTable("runner")
+          .set({ boot_id: null })
+          .where("id", "=", runner)
+          .where("boot_id", "is not", null)
+          .execute();
+        return;
+      }
+      const last = await this.#db
+        .selectFrom("runner")
+        .select(["boot_id", "ran"])
+        .where("id", "=", runner)
+        .executeTakeFirst();
+      if (!last || last.boot_id === hello.bootId) return;
+      // The first time, there is no boot to compare with.
+      if (last.boot_id) {
+        this.#ran.forget(connection.target);
+        await this.#hooks.onRestarted?.(connection.target, readContainers(last.ran));
+      }
+      await this.#db
+        .updateTable("runner")
+        .set({ boot_id: hello.bootId })
+        .where("id", "=", runner)
+        .execute();
+    } catch (error) {
+      this.#log.error("couldn't look after a server that restarted", {
+        target: connection.target,
+        error,
+      });
+    }
   }
 
   async #hello(connection: Connection, hello: HelloMessage): Promise<void> {
@@ -705,6 +781,7 @@ export class RunnerHub {
       connection.welcomed = true;
       connection.moving = true;
       this.#connections.set(connection.target, connection);
+      this.#expectBack(connection.target);
       this.#send(connection, {
         type: "welcome",
         protocol: agreement.protocol,
@@ -731,6 +808,9 @@ export class RunnerHub {
       timer.unref?.();
       return;
     }
+
+    // Before the welcome: the reports that follow it write over what ran before.
+    await this.#noteBoot(connection, hello);
 
     // The pinned fallback and the next fingerprint for remote runners' welcome (C4-06, C4-10),
     // read before the streams and commands below, which nothing may await after.
@@ -1088,10 +1168,17 @@ export class RunnerHub {
   ): Promise<unknown> {
     // Work sent while the runner is replaced waits for the new one (spec 32.25).
     if (!options.throughHold) await this.#waitWhileHeld(target, kind, options.signal);
+    // Nothing to wait for: sent at once, while the runner that was just asked about is there.
+    if (this.#returning.has(target)) await this.#waitWhileReturning(target, options.signal);
     // Once the hub stopped nothing more reaches a runner, a clean-up of a job it cut off neither.
     if (this.#stopping) throw new HubStopping();
     const connection = this.#served(target);
     if (!connection) throw await this.#offline(target);
+    if (kind === "container.stop" || kind === "container.kill") {
+      this.#ran.stopped(target, (params as { id: string }).id);
+    } else if (kind === "container.start" || kind === "container.restart") {
+      this.#ran.started((params as { id: string }).id);
+    }
     const timeoutMs = options.timeoutMs ?? 60_000;
     const id = options.commandId ?? crypto.randomUUID();
     if (this.#pending.has(id)) {
@@ -1164,6 +1251,7 @@ export class RunnerHub {
     if (!STREAMING_COMMANDS.has(kind)) throw new Error(`${kind} doesn't stream.`);
     const throughHold = options.throughHold ?? false;
     if (!throughHold) await this.#waitWhileHeld(target, kind);
+    if (this.#returning.has(target)) await this.#waitWhileReturning(target);
     if (!this.isOnline(target)) throw await this.#offline(target);
     return this.#startStream(
       target,

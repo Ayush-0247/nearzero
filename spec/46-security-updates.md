@@ -118,7 +118,8 @@ The line is in the theme's warning colour, at the foot of the card with the butt
 The owner's request: a person who sees "Restart needed" can't always reach the server's own console, so Nearzero restarts it, asks first, and makes sure every service runs again.
 
 **Where:** Restart on the Security tab and Restart to finish updates on the server's card, both only while a restart is needed. Both open the same small dialog:
-- "Restart <server>?" with "Its apps stop for a minute or two. Nearzero then checks that every service is running again and starts any that isn't." and **Restart** and **Cancel**.
+- "Restart <server>?" with "The server and every service on it restart, which takes a minute or two. Nearzero then starts again everything that was running, and checks that it runs." and **Restart** and **Cancel**.
+- Under it, "Stops and starts again" names the **Services** that run there and the **Other containers** (ones Nearzero didn't create). A long list ends in "and 4 more", with every name on hover and at a press. Services that share a name come with their project and environment. On Nearzero's own server, services of other workspaces are only counted. What other containers are, and that programs outside Docker follow the server's own settings, is behind the ⓘ. A name shows only to who may see that service.
 - The Nearzero host has no card, so its restart is in the API only.
 
 **Refused, with nothing restarted (409):**
@@ -129,14 +130,14 @@ The owner's request: a person who sees "Restart needed" can't always reach the s
 - when its runner isn't connected: "<server> isn't connected to Nearzero, so it can't be restarted from here. Restart it in your provider's console."
 
 **What happens:**
-1. Nearzero notes which containers of its services run, and whether each is healthy. Services someone stopped aren't among them, so they stay stopped.
+1. Nearzero notes which containers run, and whether each is healthy: those of its services, and those it didn't create. What someone stopped isn't among them, so it stays stopped.
 2. On the server, as root: it checks that Docker and the runner start by themselves at boot and turns that on where it is off, then restarts the server a few seconds later, so the answer still arrives. A server with no init system (no systemd or OpenRC) isn't restarted: nothing would start there again.
 3. From then until the end, new work for the server waits: deploys, task runs and backups stay queued ("<server> is restarting"), and other commands wait for as long as a restart can take. What already runs there gets up to 2 minutes to end first. A picture of an app for its card (43) isn't waited for: its browser can take minutes to download, and the next deploy takes a new picture.
 4. It waits up to 15 minutes for the server's runner to connect from a new boot. The boot is told by the kernel's boot id and the start of process 1, never by the clock.
-5. It waits for what ran before to run again, and be healthy again where it was. Whatever is still down after 20 seconds is started, a stack's services in the order they depend on each other: a Compose file without a restart policy doesn't come back by itself. One that goes down again is started up to 3 times, 30 and then 90 seconds after the last try. Swarm starts its own. A service stopped or deleted meanwhile is left alone.
-6. After at most 5 minutes it records how it went, and a security check follows. Time Nearzero itself was away doesn't count: the 5 minutes start again when it is back.
+5. It waits for what ran before to run again, and be healthy again where it was. Whatever is still down after 20 seconds is started, a stack's services in the order they depend on each other: a Compose file without a restart policy doesn't come back by itself. One that goes down again is started up to 3 times, 30 and then 90 seconds after the last try. Other containers come last, started the same way whatever their restart policy says; one that is gone (a `docker run --rm`) was meant to go. Swarm starts its own. A service stopped, moved or deleted meanwhile is left alone. So is a container that a deploy was replacing, while the new one runs: both use the same data. A job that runs to its end after it was started, a stack's migration say, is done.
+6. After at most 5 minutes it records how it went, and a security check follows. Time that Nearzero or the server itself was away doesn't count: the 5 minutes start again when it is back.
 
-Containers Nearzero doesn't manage follow their own restart policy.
+**A restart Nearzero didn't start** (2026-12-27): the provider's console, `reboot` or a power cut. Each runner says which boot of its server it runs in, so Nearzero knows when it connects from another one. The services that ran in the minute before it went away get steps 5 and 6: whatever of them stays down is started. Nobody asked Nearzero for this restart, so other containers follow their own restart policy, and the audit log says "restarted outside Nearzero".
 
 **The host:** Nearzero stops with it. When it is back, the same job goes on from step 4.
 
@@ -144,12 +145,13 @@ Containers Nearzero doesn't manage follow their own restart policy.
 
 **What people see:**
 - While it goes, the card's badge and the Security tab say "Restarting", and the tab says which part: "Restarting <server>…", "Waiting for <server> to come back…", "Checking that its services are running…".
-- Everything runs: a toast, "<server> restarted. Its 6 services are running." ("Its service is running." for one, "<server> restarted." with none), and the card has no line.
-- Something is still down: "<server> restarted, but Shop API isn't back up." ("Shop API and 2 more aren't back up."), in the danger colour on the card and the tab, and as a toast that stays. The line goes as soon as those services run, or after the next restart. A service the person may not see is neither named nor counted (32.13).
+- Everything runs: a toast, "<server> restarted. Its 6 services are running." ("Its service is running." for one, "Its 6 services and 2 other containers are running." with others, "<server> restarted." with none), and the card has no line.
+- Something is still down: "<server> restarted, but Shop API isn't back up." ("Shop API and 2 more aren't back up."), in the danger colour on the card and the tab, and as a toast that stays. The line goes as soon as those services run, or after the next restart. A service the person may not see is neither named nor counted (32.13). Other containers are named and counted only for who may restart the server, and named for a day: after that, whether they should run is their owner's business.
+- Meanwhile every service on it says "Server restarting", then "Starting", then "Running" (5.2).
 - It didn't come back: "<server> hasn't come back after its restart. Check it in your provider's console."
 - It couldn't be restarted: "Couldn't restart <server>: <reason>".
 
-**API:** `POST /servers/:id/restart` (202, `{ updates }`), `host` for the host. The right is the server's "Add and remove servers" (the host: instance administrator). `SecurityUpdatesView` and the server list carry `lastRestart`: how the last restart goes or went, or null.
+**API:** `GET /servers/:id/restart` (`{ plan: { services, others } }`, what would stop and start again) and `POST /servers/:id/restart` (202, `{ updates }`), `host` for the host. The right is the server's "Add and remove servers" (the host: instance administrator). `SecurityUpdatesView` and the server list carry `lastRestart`: how the last restart goes or went, or null.
 
 **Audit:** `server.restart-started`, by the person, and `server.restart-finished`, by Nearzero, with what it had to start and what is still down.
 
@@ -167,6 +169,8 @@ Containers Nearzero doesn't manage follow their own restart policy.
   - A restart (46.7) is refused in each of the cases above, and by a member without the right.
   - What ran before runs after: a container that stayed down is started, one stopped on purpose isn't, a stack starts in order, and a Swarm service counts by its new containers.
   - A runner that only reconnects, from the same boot, isn't taken for a restart.
+  - A container Nearzero didn't create, with no restart policy, runs again after a restart from Nearzero; one that was stopped isn't started.
+  - After a restart made outside Nearzero, the services that ran are started; the first boot a runner names is no restart.
   - Nearzero stopping in the middle of it goes on where it was, and never restarts the server twice.
   - Task runs and backups asked for meanwhile wait and then run; a service stopped or deleted meanwhile isn't started.
   - A service that can't run again is named, and one the person may not see is neither named nor counted.

@@ -19,7 +19,7 @@ import {
   runDelete,
   stillConfirmed,
 } from "../flows/project-delete.ts";
-import { resolveProject, visibleProjects, visibleServices } from "../resolve.ts";
+import { resolveProject, statusNow, visibleProjects, visibleServices } from "../resolve.ts";
 import { asRequest, count, listingRefs, nameRef } from "./common.ts";
 
 /** Spec 20.1: projects and environments. */
@@ -60,7 +60,7 @@ export const listProjects = defineCapability({
                 id: service.id,
                 name: service.name,
                 kind: SERVICE_KIND_LABELS[service.kind],
-                status: service.status,
+                status: statusNow(service),
                 server: service.serverName,
               })),
           })),
@@ -117,7 +117,7 @@ export const readProject = defineCapability({
               id: service.id,
               name: service.name,
               kind: SERVICE_KIND_LABELS[service.kind],
-              status: service.status,
+              status: statusNow(service),
               server: service.serverName,
             })),
         })),

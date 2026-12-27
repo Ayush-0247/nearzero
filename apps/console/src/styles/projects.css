@@ -902,6 +902,10 @@
     background: var(--nz-run-dot);
   }
 
+  .nz-fact-status[data-status="warn"]::before {
+    background: var(--nz-warn-dot);
+  }
+
   .nz-fact-status[data-status="fail"]::before {
     background: var(--nz-fail-dot);
   }

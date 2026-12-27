@@ -1,6 +1,6 @@
 ---
 import type { ServiceView } from "../../lib/data/index.ts";
-import { canvasDetail, isDatabase, SERVICE_STATUS, serviceKindName } from "../../lib/projects.ts";
+import { canvasDetail, isDatabase, serviceKindName, serviceStatus } from "../../lib/projects.ts";
 import StatusPill from "../ui/StatusPill.astro";
 
 /**
@@ -14,7 +14,7 @@ interface Props {
 }
 
 const { service, href } = Astro.props;
-const status = SERVICE_STATUS[service.status];
+const status = serviceStatus(service);
 const detail = canvasDetail(service);
 const glyph = isDatabase(service) ? "database" : service.kind === "compose" ? "compose" : "app";
 ---
@@ -46,7 +46,7 @@ const glyph = isDatabase(service) ? "database" : service.kind === "compose" ? "c
   <div class="nz-node-rows">
     <div class="nz-node-row">
       <span class="nz-node-kind">{serviceKindName(service.kind)}</span>
-      <StatusPill status={status.pill} label={status.label} kind="text" />
+      <StatusPill status={status.pill} label={status.label} kind="text" data-service-status={service.id} data-service-was={service.status} />
     </div>
     <div class="nz-node-row nz-dim">
       <span>{detail.label}</span>

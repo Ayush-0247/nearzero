@@ -584,6 +584,8 @@ export interface ServiceTable {
   /** A pull request preview's app (spec 33.1, 42); null for every other service. */
   preview_of: ColumnType<string | null, string | null | undefined, string | null>;
   preview_number: ColumnType<number | null, number | null | undefined, number | null>;
+  /** Containers somebody stopped one by one (1019): their ids; written as a JSON string. */
+  left_stopped: ColumnType<string[], string | undefined, string>;
   created_by: string | null;
   created_at: DbTime;
   updated_at: DbTime;
@@ -773,6 +775,10 @@ export interface RunnerTable {
   /** The containers it last reported: id, Docker state and service (JSON string on write). */
   containers: ColumnType<unknown, string | null | undefined, string | null>;
   containers_at: Date | null;
+  /** The boot its runner last connected from (1019), or null from an older runner. */
+  boot_id: string | null;
+  /** The services' containers that ran when it last reported (RestartContainer[], 1019). */
+  ran: ColumnType<unknown, string | undefined, string>;
   connected_at: Date | null;
   last_seen_at: Date | null;
   disconnected_at: Date | null;

@@ -157,16 +157,19 @@
     border-bottom: 1px solid var(--nz-line);
   }
 
-  /* The Compose pill sits at the title's right without narrowing the line under it. */
+  /* The status and the Compose pill sit at the title's right without narrowing the line under it. */
   .nz-cs-section--first > .nz-cs-section-head {
     position: relative;
     padding-top: 32px;
   }
 
-  .nz-cs-section--first > .nz-cs-section-head > .nz-cs-pill {
+  .nz-cs-marks {
     position: absolute;
     top: 32px;
     right: 24px;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
   }
 
   /* Section headings: system UI 600 20px with -0.5px tracking (spec 21.10, as corrected after

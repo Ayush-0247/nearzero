@@ -366,7 +366,7 @@ The owner found a service page on a phone hard to use: the service's buttons sat
 - On phones (below 640px) the title row keeps the main action (Deploy or Redeploy), Cancel while a deploy runs, and Visit or Create URL. Reload (redeploy), Start, Stop, Reload and Terminal move under a **More** button (an icon button, 21.13) at the row's end. More is left out when there is nothing to put in it.
 - A deployment's page and a preview's page work the same way. On phones the deployment's Open service and Redeploy this version, and the preview's Open on phone and Redeploy, move under More.
 - Firewall keeps its **Server** dropdown and Strict mode in its title row; its tabs sit in the strip under it.
-- On phones, Domains keeps Add domain and More beside its title, with the description on the line under both. Analytics keeps Refresh and Settings beside its title, with "Recording requests" and "Last refreshed" on the line under it.
+- On phones, Domains keeps Add domain and More beside its title, with the description on the line under both. Analytics keeps Refresh and Settings beside its title, with "Recording requests" and "Last refreshed" on the lines under it.
 
 **One row of tabs.**
 - While a service is open (its tabs, or one of its previews), the project's row of tabs (Overview, Services, Logs, shown below 1024px) is left out. The back arrow returns to Services. On wider screens the project's column stays beside the page.

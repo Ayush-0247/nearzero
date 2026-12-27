@@ -487,6 +487,8 @@ export type ServiceKind =
 
 /** idle: never deployed (every new copy starts there). */
 export type ServiceStatus = "idle" | "deploying" | "running" | "stopped" | "failed";
+/** What became of a running service since: down, unhealthy, its server away… (spec 5.2). */
+export type ServiceLive = "up" | "starting" | "unhealthy" | "down" | "restarting" | "offline";
 
 export interface EnvironmentBrief {
   id: string;
@@ -551,6 +553,8 @@ export interface ServiceView {
   appName: string;
   description: string;
   status: ServiceStatus;
+  /** How a running one does right now (spec 5.2); null when its status says it all. */
+  live?: ServiceLive | null;
   /** "host" for the Nearzero host; null for a server the reader wasn't given. */
   serverId: string | null;
   onHost: boolean;

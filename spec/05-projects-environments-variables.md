@@ -55,6 +55,17 @@
   - At 640px and below the canvas becomes a list (see [21-design-system.md](21-design-system.md) 21.8).
 - "All services" below the canvas with "View all".
 
+**A service's status is what holds now** (2026-12-27). Nearzero knows what it last did with a service; its containers and its server say what became of it since. So a service that was left running shows, on its card, in the lists and on its own page:
+- **Running** while its containers run;
+- **Starting** while a health check hasn't passed yet, or its server is back from a restart and it isn't up yet;
+- **Unhealthy** (amber) when a container fails its health check;
+- **Down** (red) when nothing of it runs, or a container of a Compose service crashed (one that somebody stopped by itself, under Containers, didn't). **Start** then shows among its actions and starts the containers it has;
+- **Server restarting** and **Server offline** (red, after a minute away) when that is why.
+
+A service that Nearzero itself just started says **Starting** until its server has reported since, and its containers coming and going while somebody starts or stops it are no news.
+
+An open page keeps them current by itself, within about 15 seconds and without reloading. When a service was deployed, stopped or started from somewhere else, the page draws itself again, so its last deploy and its buttons are right too; what is typed on it stays. A stopped service stays "Not running": somebody chose that. The Agent reads the same.
+
 **Services page**: every service in the environment with its status.
 - Row menu: "Open service", "Delete service".
 - Bulk (2026-12-14, 21.12): the page header's "Select" button turns the rows into Select mode (no checkboxes on screen before that). A floating bar shows "N selected", "Select all", "Cancel" and "Delete N services", which opens the teardown dialog of 5.1 for those services (the person types the project name).

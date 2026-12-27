@@ -753,6 +753,11 @@ export const helloSchema = z.object({
   protocol: z.number().int().min(1),
   minProtocol: z.number().int().min(1),
   startedAt: z.number().int(),
+  /**
+   * Which boot of the server this is, from runners that say so (1.4.12 on): another one than last
+   * time means the server restarted meanwhile (spec 46.7).
+   */
+  bootId: z.string().min(1).max(200).optional(),
   system: systemInfoSchema,
   checks: runnerChecksSchema,
   /** Streams still open on the runner, with the output it still holds for each. */

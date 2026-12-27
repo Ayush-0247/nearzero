@@ -27,6 +27,7 @@ import {
   serverOptions,
   serviceKindName,
   servicePortFact,
+  serviceStatus,
   serviceTypeLabel,
 } from "../src/lib/projects.ts";
 import { newApplicationPath, servicePath } from "../src/lib/routes.ts";
@@ -315,6 +316,17 @@ describe("services on the Overview (spec 05 5.2)", () => {
     expect(SERVICE_STATUS.idle.label).toBe("Not running");
     expect(SERVICE_STATUS.failed).toEqual({ pill: "fail", label: "Error" });
     expect(SERVICE_STATUS.deploying.label).toBe("Deploying");
+    // What became of a running one since (spec 5.2).
+    expect(serviceStatus({ status: "running" })).toEqual(SERVICE_STATUS.running);
+    expect(serviceStatus({ status: "running", live: "up" }).label).toBe("Running");
+    expect(serviceStatus({ status: "running", live: "down" })).toEqual({
+      pill: "fail",
+      label: "Down",
+    });
+    expect(serviceStatus({ status: "running", live: "unhealthy" }).pill).toBe("warn");
+    expect(serviceStatus({ status: "running", live: "offline" }).label).toBe("Server offline");
+    // Stopped is what somebody chose, whatever its containers do.
+    expect(serviceStatus({ status: "stopped", live: "down" }).label).toBe("Not running");
   });
 
   test("the canvas holds services whose last deploy succeeded", () => {

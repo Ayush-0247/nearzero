@@ -17,8 +17,11 @@ import {
   getService,
   listServices,
   revealCredentials,
+  serviceStatuses,
   updateService,
 } from "./records.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Services in an environment (spec 05 5.2, 5.4; spec 06 6.1; spec 07 7.1; spec 08 8.1). */
 export function serviceRoutes(services: ControlServices): Hono<AppEnv> {
@@ -53,6 +56,14 @@ export function serviceRoutes(services: ControlServices): Hono<AppEnv> {
     const input = await readBody(c, deleteServicesRequestSchema);
     const run = await startServicesDelete(services, actor, c.req.param("environmentId"), input);
     return c.json({ run }, 202);
+  });
+
+  // The status of the services a page shows (spec 5.2): `?ids=` and their ids, commas between, up
+  // to 200, which is what fits in an address.
+  app.get("/services/status", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const asked = (c.req.query("ids") ?? "").split(",").filter((id) => UUID.test(id));
+    return c.json({ services: await serviceStatuses(services, actor, asked.slice(0, 200)) });
   });
 
   app.get("/services/:serviceId", async (c) => {

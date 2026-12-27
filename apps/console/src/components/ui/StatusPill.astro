@@ -14,9 +14,13 @@ interface Props {
   class?: string;
   /** The label in full, for a pill that may be cut with an ellipsis. */
   title?: string;
+  /** The service whose status it is: the page keeps it current (client/service-status.ts). */
+  "data-service-status"?: string;
+  /** The status this page was drawn with: when that changes, the page draws itself again. */
+  "data-service-was"?: string;
 }
 
-const { status, label, kind = "label", class: className, title } = Astro.props;
+const { status, label, kind = "label", class: className, title, ...rest } = Astro.props;
 ---
 
-<span class:list={["nz-pill", className]} data-status={status} data-kind={kind} title={title}>{label}</span>
+<span class:list={["nz-pill", className]} data-status={status} data-kind={kind} title={title} {...rest}>{label}</span>

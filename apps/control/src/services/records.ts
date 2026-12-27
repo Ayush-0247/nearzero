@@ -14,6 +14,7 @@ import {
   type ScreenshotView,
   SERVICE_KIND_LABELS,
   type ServiceKind,
+  type ServiceLive,
   type ServiceStatus,
   suggestAppNameBase,
   textFromRows,
@@ -51,6 +52,7 @@ import {
   type Secrets,
   type Settings,
 } from "./kinds/index.ts";
+import { liveOf } from "./live.ts";
 import {
   allocatePublicPort,
   choosePlacement,
@@ -117,10 +119,13 @@ const SERVICE_RETURNING = [
   "updated_at",
 ] as const;
 
-/** The push pause (33.2a) is read on its own, by the service's detail and the push checks. */
+/**
+ * The push pause (33.2a) is read on its own, by the service's detail and the push checks; so are
+ * the containers somebody stopped one by one, for its status (live.ts).
+ */
 export type ServiceRow = Omit<
   Selectable<ServiceTable>,
-  "secrets_sealed" | "created_by" | "push_paused_by"
+  "secrets_sealed" | "created_by" | "push_paused_by" | "left_stopped"
 >;
 
 export interface ServiceView {
@@ -133,6 +138,11 @@ export interface ServiceView {
   appName: string;
   description: string;
   status: ServiceStatus;
+  /**
+   * How a running one does right now (live.ts); null when its status says it all, when its server
+   * hasn't reported, and in answers to a change.
+   */
+  live: ServiceLive | null;
   /**
    * "host" for the Nearzero host; null for a server the reader wasn't given, whose id isn't
    * given either, as with a deployment's (32.11, 32.23a).
@@ -174,6 +184,7 @@ export function serviceView(
   row: ServiceRow,
   access: WorkspaceAccess,
   screenshot: ScreenshotView | null,
+  live: ServiceLive | null = null,
 ): ServiceView {
   const target = serviceTarget(row);
   return {
@@ -186,6 +197,7 @@ export function serviceView(
     appName: row.app_name,
     description: row.description,
     status: row.status,
+    live,
     serverId:
       row.server_id !== null && !access.seesServer(row.server_id)
         ? null
@@ -894,14 +906,15 @@ export async function getService(
       .executeTakeFirstOrThrow(),
     copiesOf(db, row),
   ]);
-  const [deploys, pending, paused, screenshot] = await Promise.all([
+  const [live, deploys, pending, paused, screenshot] = await Promise.all([
+    liveOf(services, [row]),
     deploySummaries(db, [row.id]),
     pendingChanges(services, row),
     pushDeploysPausedView(db, row.id),
     screenshotOf(db, row.id),
   ]);
   return {
-    ...serviceView(row, actor.access, screenshot),
+    ...serviceView(row, actor.access, screenshot, live.get(row.id) ?? null),
     deploy: deploys.get(row.id) ?? { last: null, inProgress: null },
     pendingChanges: pending,
     pushDeploysPaused: paused,
@@ -940,17 +953,46 @@ export async function listServices(
     .execute();
   const visible = rows.filter((row) => actor.access.can("service.see", serviceTarget(row)));
   const ids = visible.map((row) => row.id);
-  const [deploys, screenshots] = await Promise.all([
+  const [live, deploys, screenshots] = await Promise.all([
+    liveOf(services, visible),
     deploySummaries(services.db, ids),
     screenshotsOf(services.db, ids),
   ]);
   return {
     services: visible.map((row) => ({
-      ...serviceView(row, actor.access, screenshots.get(row.id) ?? null),
+      ...serviceView(row, actor.access, screenshots.get(row.id) ?? null, live.get(row.id) ?? null),
       deploy: deploys.get(row.id) ?? { last: null, inProgress: null },
     })),
     can: { create: actor.access.can("service.create", target) },
   };
+}
+
+export interface ServiceStatusNow {
+  id: string;
+  status: ServiceStatus;
+  live: ServiceLive | null;
+}
+
+/** The status of the services a page shows, read again and again while it is open. */
+export async function serviceStatuses(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  ids: readonly string[],
+): Promise<ServiceStatusNow[]> {
+  if (ids.length === 0) return [];
+  const rows = await services.db
+    .selectFrom("service as s")
+    .select(SERVICE_COLUMNS)
+    .where("s.workspace_id", "=", actor.workspace.id)
+    .where("s.id", "in", [...ids])
+    .execute();
+  const visible = rows.filter((row) => actor.access.can("service.see", serviceTarget(row)));
+  const live = await liveOf(services, visible);
+  return visible.map((row) => ({
+    id: row.id,
+    status: row.status,
+    live: live.get(row.id) ?? null,
+  }));
 }
 
 export async function updateService(

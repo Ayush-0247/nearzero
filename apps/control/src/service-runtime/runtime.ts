@@ -4,6 +4,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { deployBus } from "../deploys/log.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
+import { whileHandled } from "../services/handled.ts";
 import { loadService, type ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { type ContainerSummary, ServerOps } from "./server-ops.ts";
@@ -151,6 +152,15 @@ export async function runtimeAction(
   action: RuntimeAction,
 ): Promise<{ status: string; message: string }> {
   const row = await serviceForAction(services, actor, serviceId, "service.deploy");
+  return whileHandled(row.id, () => act(services, actor, row, action));
+}
+
+async function act(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  row: ServiceRow,
+  action: RuntimeAction,
+): Promise<{ status: string; message: string }> {
   if (row.kind === "compose") {
     // Stacks start and stop all their containers, and Reload is a redeploy (spec 07 7.2).
     const { composeRuntimeAction } = await import("../compose-runtime/runtime.ts");

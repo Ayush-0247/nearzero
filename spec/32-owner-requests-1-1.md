@@ -816,7 +816,7 @@ The owner asked to see which service each request went to (in place of the Durat
   - Every number on the page follows it (stats, chart, busiest hosts, countries, table), and "Clear filters" clears it.
   - The API takes `service=<id>` or `service=none`. Anything else is a 400: "That isn't a service the filter knows. Pick one from the list."
 - **Refresh and Last refreshed.**
-  - Refresh reads the log again in place, keeping the filters, page and scroll position. Since 35.3 (2026-12-14) it is an icon-only button named "Refresh", with "Last refreshed …" as its description and hover text.
+  - Refresh reads the log again in place, keeping the filters, page and scroll position. Since 35.3 (2026-12-14) it is an icon-only button named "Refresh", with "Last refreshed …" as its description and hover text. "Last refreshed …" also stands beside it, on Analytics and in a project's Logs (2026-12-27).
   - Beside it, "Last refreshed 1:42 PM", in the browser's clock, from the time the control plane read the log. After a minute it adds "· 3 min ago" (then hours), updated every 15 seconds.
   - On phones they wrap under the title.
 

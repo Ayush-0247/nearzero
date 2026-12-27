@@ -1,6 +1,7 @@
-import type { ServiceKind } from "@nearzero/shared";
+import type { ServiceKind, ServiceLive } from "@nearzero/shared";
 import { serviceTarget } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
+import { liveOf } from "../services/live.ts";
 import "./tables.ts";
 import type { AgentContext } from "./context.ts";
 
@@ -269,6 +270,22 @@ export interface ServiceRef extends Named {
   serverId: string;
   serverName: string;
   status: string;
+  /** What became of a running one since: see {@link statusNow}. */
+  live: ServiceLive | null;
+}
+
+const LIVE_WORDS: Record<ServiceLive, string> = {
+  up: "running",
+  starting: "running, its health check hasn't passed yet",
+  unhealthy: "running, but failing its health check",
+  down: "down: its containers stopped",
+  restarting: "its server is restarting",
+  offline: "its server is offline",
+};
+
+/** A service's status as it is now, for the model to read. */
+export function statusNow(service: Pick<ServiceRef, "status" | "live">): string {
+  return service.live ? LIVE_WORDS[service.live] : service.status;
 }
 
 export function serviceLabel(service: ServiceRef): string {
@@ -291,6 +308,7 @@ export async function visibleServices(ctx: AgentContext): Promise<ServiceRef[]> 
       "s.environment_id",
       "s.server_id",
       "s.status",
+      "s.moving_id",
       "p.name as project_name",
       "e.name as environment_name",
       "v.name as server_name",
@@ -301,6 +319,7 @@ export async function visibleServices(ctx: AgentContext): Promise<ServiceRef[]> 
     .orderBy("e.created_at")
     .orderBy("s.name")
     .execute();
+  const live = await liveOf(ctx.services, rows);
   return rows
     .filter((row) => ctx.actor.access.can("service.see", serviceTarget(row)))
     .map((row) => ({
@@ -322,6 +341,7 @@ export async function visibleServices(ctx: AgentContext): Promise<ServiceRef[]> 
           : "another server"
         : "Nearzero host",
       status: row.status,
+      live: live.get(row.id) ?? null,
     }));
 }
 

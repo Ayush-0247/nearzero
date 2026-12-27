@@ -106,6 +106,11 @@ export interface HeaderActions {
   redeploy: boolean;
   /** Compose: Deploy and Reload stay shown but disabled while a deploy runs (spec 7.2). */
   busy: boolean;
+  /**
+   * Start is among them for when a running service goes down (spec 5.2): it is shown only while
+   * it is (client/service-status.ts).
+   */
+  startWhenDown: boolean;
 }
 
 /**
@@ -143,12 +148,15 @@ export function headerActions(service: {
     terminal: false,
     redeploy: false,
     busy: false,
+    startWhenDown: false,
   };
   if (!service.can.deploy) return none;
   const deploying = service.status === "deploying" || Boolean(service.deploy?.inProgress);
   const running = service.status === "running";
   const deployed = service.status !== "idle";
   const runtime: RuntimeAction[] = [];
+  const startWhenDown = !deploying && running && service.format !== "stack";
+  if (startWhenDown) runtime.push("start");
   if (service.kind === "compose") {
     // Deploy and Reload (redeploy), both disabled while deploying; Start (Compose format, when
     // stopped) or Stop. A Stack is started by deploying it, so it has no Start.
@@ -161,6 +169,7 @@ export function headerActions(service: {
       terminal: !deploying && running,
       redeploy: deployed,
       busy: deploying,
+      startWhenDown,
     };
   }
   const database = service.kind !== "application";
@@ -179,7 +188,7 @@ export function headerActions(service: {
   }
   if (!deploying && service.status === "stopped") runtime.push("start");
   if (!deploying && (running || service.status === "failed")) runtime.push("stop");
-  return { ...none, primary, runtime, terminal: !deploying && running };
+  return { ...none, primary, runtime, terminal: !deploying && running, startWhenDown };
 }
 
 /** Durations as the Deployments page shows them ("1m 12s", "4s so far"). */

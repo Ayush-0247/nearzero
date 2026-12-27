@@ -15,6 +15,7 @@ import {
   resolveServer,
   resolveService,
   type ServiceRef,
+  statusNow,
   visibleServers,
 } from "../resolve.ts";
 
@@ -106,7 +107,7 @@ export function describeService(service: ServiceRef) {
     environment: service.environmentName,
     production: service.isProduction,
     server: service.serverName,
-    status: service.status,
+    status: statusNow(service),
     appName: service.appName,
   };
 }

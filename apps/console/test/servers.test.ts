@@ -160,6 +160,7 @@ describe("the server's card (spec 9.1, 32.2)", () => {
       at: "2026-12-25T09:00:00.000Z",
       finishedAt: null,
       services: 2,
+      others: 0,
       down: [],
       error: null,
       away: false,

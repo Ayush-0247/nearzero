@@ -687,6 +687,16 @@ describe("containers, Start, Stop and Reload (spec 07 7.2)", () => {
     );
     expect(killed.body.message).toBe(`Killed ${api.name}`);
     expect(killed.body.container.state).toBe("exited");
+    // Somebody chose that: the service isn't down for it, nor once it starts again.
+    const left = async () =>
+      (
+        await h.test.db
+          .selectFrom("service")
+          .select("left_stopped")
+          .where("id", "=", service.id)
+          .executeTakeFirstOrThrow()
+      ).left_stopped;
+    expect(await left()).toEqual([api.id]);
     const again = await owner.post(`/services/${service.id}/compose/containers/${api.id}/kill`, {});
     expect(again.status).toBe(409);
     const started = await owner.post(
@@ -694,6 +704,7 @@ describe("containers, Start, Stop and Reload (spec 07 7.2)", () => {
       {},
     );
     expect(started.body.message).toBe(`Started ${api.name}`);
+    expect(await left()).toEqual([]);
     const foreign = await owner.post(
       `/services/${service.id}/compose/containers/${"a".repeat(64)}/stop`,
       {},

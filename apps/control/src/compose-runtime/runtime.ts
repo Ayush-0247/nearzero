@@ -6,6 +6,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { RunnerCommandError } from "../runners/hub.ts";
 import { serverOf } from "../service-runtime/runtime.ts";
 import { type ContainerSummary, reasonOf, ServerOps } from "../service-runtime/server-ops.ts";
+import { whileHandled } from "../services/handled.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { startOrder } from "./model.ts";
@@ -85,7 +86,12 @@ async function setStatus(
   await services.db.transaction().execute(async (trx) => {
     await trx
       .updateTable("service")
-      .set({ status: running ? "running" : "stopped", updated_at: new Date() })
+      .set({
+        status: running ? "running" : "stopped",
+        // All of it was started or stopped, those stopped one by one before too.
+        left_stopped: "[]",
+        updated_at: new Date(),
+      })
       .where("id", "=", serviceId)
       .where("status", "!=", "deploying")
       .execute();
@@ -223,13 +229,25 @@ const DONE: Record<ContainerAction, string> = {
   kill: "Killed",
 };
 
-export async function containerAction(
+type ContainerAnswer = { container: StackContainerView | null; message: string };
+
+export function containerAction(
   services: ControlServices,
   actor: WorkspaceActor,
   row: ServiceRow,
   containerId: string,
   action: ContainerAction,
-): Promise<{ container: StackContainerView | null; message: string }> {
+): Promise<ContainerAnswer> {
+  return whileHandled(row.id, () => actOnContainer(services, actor, row, containerId, action));
+}
+
+async function actOnContainer(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  row: ServiceRow,
+  containerId: string,
+  action: ContainerAction,
+): Promise<ContainerAnswer> {
   if (row.status === "deploying") throw new AppError("conflict", WHILE_DEPLOYING);
   const list = await stackContainers(services, row);
   const found = list.find(
@@ -258,6 +276,17 @@ export async function containerAction(
     }
     throw error;
   }
+  // One that somebody stops by itself stays stopped, and the service isn't down for it.
+  const stops = action === "stop" || action === "kill";
+  await services.db
+    .updateTable("service")
+    .set({
+      left_stopped: stops
+        ? sql<string>`(left_stopped - ${found.id}::text) || jsonb_build_array(${found.id}::text)`
+        : sql<string>`left_stopped - ${found.id}::text`,
+    })
+    .where("id", "=", row.id)
+    .execute();
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: `compose.container-${action}`,
     workspaceId: actor.workspace.id,

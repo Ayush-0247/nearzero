@@ -6,8 +6,8 @@ import {
   canvasDetail,
   inServiceOrder,
   isDatabase,
-  SERVICE_STATUS,
   serviceKindName,
+  serviceStatus,
 } from "../../lib/projects.ts";
 import { appSource } from "../../lib/runtime-rules.ts";
 import { fullDate, pastTime } from "../../lib/time.ts";
@@ -132,7 +132,7 @@ const kindLine = (service: ServiceView) => {
   <div class="nz-service-list">
     {
       ordered.map((service) => {
-        const status = SERVICE_STATUS[service.status];
+        const status = serviceStatus(service);
         const menuId = `nz-service-menu-${service.id}`;
         const glyph = glyphOf(service);
         const last = service.deploy?.last ?? null;
@@ -224,7 +224,7 @@ const kindLine = (service: ServiceView) => {
                     </a>
                     <span class="nz-service-kind" title={kindLine(service)}>{kindLine(service)}</span>
                   </div>
-                  <span class="nz-fact-status nz-service-dot" data-status={status.pill}>
+                  <span class="nz-fact-status nz-service-dot" data-status={status.pill} data-service-status={service.id} data-service-was={service.status}>
                     {status.label}
                   </span>
                   {menu}
@@ -339,6 +339,8 @@ const kindLine = (service: ServiceView) => {
               label={status.label}
               kind="deploy"
               class="nz-service-status"
+              data-service-status={service.id}
+              data-service-was={service.status}
             />
             {menu}
             {pick}

@@ -36,7 +36,7 @@ import {
   setSecurityAutomatic,
   startSecurityUpdates,
 } from "./security-updates.ts";
-import { restartServer } from "./server-restart.ts";
+import { restartPlan, restartServer } from "./server-restart.ts";
 
 /**
  * Setting servers up over SSH, and what setup leaves to look at (spec 09 9.3–9.6):
@@ -412,6 +412,12 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
   app.post("/servers/:id/security-updates/run", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json({ updates: await startSecurityUpdates(services, actor, c.req.param("id")) }, 202);
+  });
+
+  // What a restart stops and starts again, read when its dialog opens (46.7).
+  app.get("/servers/:id/restart", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ plan: await restartPlan(services, actor, c.req.param("id")) });
   });
 
   // Restart (46.7); answers while it restarts.

@@ -17,12 +17,42 @@ export interface ServerRestartView {
   finishedAt: string | null;
   /** How many of the reader's services ran before it. */
   services: number;
-  /** The reader's services that ran before it and aren't back up now. */
+  /** How many other containers did, that Nearzero didn't create; only who may restart it knows. */
+  others: number;
+  /** What ran before it and isn't back up now: the reader's services, then other containers. */
   down: string[];
   /** Why it failed, in words that follow "Couldn't restart <server>: "; null otherwise. */
   error: string | null;
   /** It was restarted and hasn't come back. */
   away: boolean;
+}
+
+/** What a server's restart stops and starts again, before anyone asks for it (spec 46.7). */
+export interface ServerRestartPlan {
+  /** The reader's services that run there now. */
+  services: string[];
+  /** Containers that run there and that Nearzero didn't create. */
+  others: string[];
+}
+
+/** "Shop API", "Shop API and Web", "Shop API, Web and 4 more". */
+export function namesInShort(names: readonly string[], shown = 6): string {
+  const first = names.length <= shown ? names : names.slice(0, shown - 1);
+  const more = names.length - first.length;
+  if (more > 0) return `${first.join(", ")} and ${more} more`;
+  return first.length < 2
+    ? (first[0] ?? "")
+    : `${first.slice(0, -1).join(", ")} and ${first[first.length - 1]}`;
+}
+
+/** "Its service is", "Its 2 services and 1 other container are", "Its container is". */
+function ran(services: number, others: number): string {
+  const kinds = [
+    ...(services > 0 ? [[services, "service"] as const] : []),
+    ...(others > 0 ? [[others, services > 0 ? "other container" : "container"] as const] : []),
+  ];
+  if (kinds.length === 1 && kinds[0]?.[0] === 1) return `Its ${kinds[0][1]} is`;
+  return `Its ${kinds.map(([n, word]) => `${n} ${word}${n === 1 ? "" : "s"}`).join(" and ")} are`;
 }
 
 /** "Shop API isn't", "Shop API and 2 more aren't". */
@@ -37,19 +67,25 @@ export const SERVER_RESTART_TEXT = {
   /** The badge of a server while it restarts. */
   label: "Restarting",
   heading: (server: string) => `Restart ${server}?`,
-  body: "Its apps stop for a minute or two. Nearzero then checks that every service is running again and starts any that isn't.",
+  body: "The server and every service on it restart, which takes a minute or two. Nearzero then starts again everything that was running, and checks that it runs.",
+  /** The names in the dialog, and what they mean. */
+  plan: "Stops and starts again",
+  planServices: "Services",
+  planOthers: "Other containers",
+  elsewhere: (count: number) =>
+    `${count} ${count === 1 ? "service" : "services"} in other workspaces`,
+  planTip:
+    "Other containers are ones on this server that Nearzero didn't create. Programs that run outside Docker come back only if the server is set to start them.",
   step: (server: string, step: ServerRestartStep | null) =>
     step === "waiting"
       ? `Waiting for ${server} to come back…`
       : step === "checking"
         ? "Checking that its services are running…"
         : `Restarting ${server}…`,
-  done: (server: string, services: number) =>
-    services === 0
+  done: (server: string, services: number, others = 0) =>
+    services + others === 0
       ? `${server} restarted.`
-      : services === 1
-        ? `${server} restarted. Its service is running.`
-        : `${server} restarted. Its ${services} services are running.`,
+      : `${server} restarted. ${ran(services, others)} running.`,
   down: (server: string, names: readonly string[]) =>
     `${server} restarted, but ${who(names)} back up.`,
   away: (server: string) =>

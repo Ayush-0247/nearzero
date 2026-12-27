@@ -101,6 +101,9 @@ export async function redeemJoinToken(db: Db, token: string): Promise<Enrollment
           credential_issued_at: new Date(),
           revoked_at: null,
           refusal: null,
+          // It may be another machine, or a new system on this one: nothing ran there before.
+          boot_id: null,
+          ran: "[]",
           updated_at: new Date(),
         })
         .where("id", "=", found.id)
