@@ -77,7 +77,7 @@ export const readServiceCapability = defineCapability({
   name: "read_service",
   area: "finding",
   description:
-    "Read one service's settings: where it builds from (repository or Git URL, branch, folder, or image), its builder and install/build/start commands, push deploys (autodeploy and trigger), its hostnames, its last 5 deployments, and its saved changes that wait for a deploy (changesWaiting). Read-only; secrets are never included.",
+    "Read one service's settings: where it builds from (repository or Git URL, branch, folder, or image), its builder and install/build/start commands, the command run before each new version goes live (beforeCommand), push deploys (autodeploy and trigger), its hostnames, its last 5 deployments, and its saved changes that wait for a deploy (changesWaiting). Read-only; secrets are never included.",
   input: z.object(serviceInput),
   policies: [],
   changes: false,
@@ -94,6 +94,7 @@ export const readServiceCapability = defineCapability({
         source: sourceView(app.source),
         builder: app.builder,
         commands: app.commands,
+        beforeCommand: app.deploy.beforeCommand || null,
         servicePort: app.servicePort,
         autodeploy: app.deploy.autodeploy,
         trigger: app.source && "trigger" in app.source ? app.source.trigger : null,

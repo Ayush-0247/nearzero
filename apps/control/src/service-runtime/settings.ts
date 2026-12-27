@@ -1,6 +1,7 @@
 import {
   AppError,
   type AppSourceRequest,
+  BEFORE_COMMAND_APPS_ONLY,
   type BuildSettingsRequest,
   DEFAULT_COMPOSE_PATH,
   type deploySettingsRequestSchema,
@@ -565,6 +566,9 @@ export async function saveDeploySettings(
   if (row.kind !== "application" && row.kind !== "compose") {
     throw new AppError("conflict", APPLICATIONS_ONLY);
   }
+  if (input.beforeCommand && row.kind !== "application") {
+    throw new AppError("conflict", BEFORE_COMMAND_APPS_ONLY);
+  }
   const current = readAppSettings(row.settings).deploy;
   const deploy = {
     autodeploy: input.autodeploy ?? current.autodeploy,
@@ -572,13 +576,18 @@ export async function saveDeploySettings(
     stabilitySeconds: input.stabilitySeconds ?? current.stabilitySeconds,
     keepVersions: input.keepVersions ?? current.keepVersions,
   };
+  const beforeCommand = input.beforeCommand ?? current.beforeCommand;
   return save(
     services,
     actor,
     row.id,
-    { ...(row.settings ?? {}), deploy },
+    { ...(row.settings ?? {}), deploy: { ...deploy, ...(beforeCommand ? { beforeCommand } : {}) } },
     null,
     "service.deploy-settings-changed",
-    deploy,
+    // The audit log says whether there is one, never what it is, as for the build commands.
+    {
+      ...deploy,
+      ...(input.beforeCommand === undefined ? {} : { beforeCommand: beforeCommand !== "" }),
+    },
   );
 }

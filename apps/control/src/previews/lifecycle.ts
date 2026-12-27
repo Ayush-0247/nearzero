@@ -511,8 +511,15 @@ export function previewSettings(
       const { volume: _volume, sharedFrom: _shared, ...own } = mount;
       return own;
     });
-  const deploy = (settings.deploy ?? {}) as Record<string, unknown>;
-  settings.deploy = { ...deploy, autodeploy: false, keepVersions: 1 };
+  const { beforeCommand, ...deploy } = (settings.deploy ?? {}) as Record<string, unknown>;
+  // Its command before going live only when the preview settings say so (spec 54).
+  const runs = beforeCommand && readPreviewSettings(app.previews).beforeCommand;
+  settings.deploy = {
+    ...deploy,
+    ...(runs ? { beforeCommand } : {}),
+    autodeploy: false,
+    keepVersions: 1,
+  };
   settings.pendingVolumeRemovals = [];
   return settings;
 }

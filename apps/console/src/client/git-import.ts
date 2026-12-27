@@ -400,6 +400,12 @@ async function createFromGit(
         commands,
       });
     }
+    const beforeCommand = value(form, "beforeCommand");
+    if (beforeCommand) {
+      await callApi("PATCH", `/services/${encodeURIComponent(serviceId)}/deploy-settings`, {
+        beforeCommand,
+      });
+    }
   } catch (error) {
     if (failed) {
       failed.replaceChildren(`${asApiError(error).message} ${SETUP_FAILED} `);

@@ -31,6 +31,7 @@ A 1.0 rule: every capability below must also exist in the console (principle 1 i
 | Create an app from a container image | Create and configure services | |
 | Change an app's source (image, Git URL, provider repository with branch, path, watch paths, submodules) | Create and configure services | Same credential rules as creation. |
 | Change how an app builds (builder, Dockerfile path, context, stage, publish folder, single-page app, commands) | Create and configure services | Commands that look like they contain secrets are refused (assignments to TOKEN, SECRET, PASSWORD, API_KEY; provider key formats; private-key headers). |
+| Set or clear the command that runs before a new version goes live (54) | Create and configure services | Apps only. A command that looks like it contains secrets is refused, as for build commands. It runs at the next deploy; nothing is deployed by setting it. |
 | Add a port mapping (container port, published port, TCP or UDP, routed or host mode) | Create and configure services | Apps only. |
 | Add a mount (bind, named volume or file path) | Create and configure services | File contents are refused (they may be secret). |
 | Ask for variables through the secure form | Create and configure services | Apps and Compose. Values never reach the model. |

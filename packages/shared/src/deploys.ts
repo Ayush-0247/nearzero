@@ -145,14 +145,14 @@ export type AppSourceRequest = z.output<typeof appSourceRequestSchema>;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters refused.
 export const COMMAND_CONTROL_CHARACTERS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/;
 
-const commandField = z
+const commandText = z
   .string()
   .max(2000, "Use at most 2,000 characters.")
   .refine(
     (value) => !COMMAND_CONTROL_CHARACTERS.test(value),
     "Keep the command on one line, without line breaks or other control characters.",
-  )
-  .default("");
+  );
+const commandField = commandText.default("");
 
 export const builderSchema = z.discriminatedUnion(
   "type",
@@ -319,6 +319,8 @@ export const deploySettingsRequestSchema = z.object({
     .min(MIN_KEEP_VERSIONS, KEEP_VERSIONS_REFUSED)
     .max(MAX_KEEP_VERSIONS, KEEP_VERSIONS_REFUSED)
     .optional(),
+  /** "Command before going live" (spec 54): apps only; empty means none. */
+  beforeCommand: commandText.transform((value) => value.trim()).optional(),
 });
 
 export const DEFAULT_DEPLOY_SETTINGS = {
@@ -326,6 +328,7 @@ export const DEFAULT_DEPLOY_SETTINGS = {
   cleanCache: false,
   stabilitySeconds: DEFAULT_STABILITY_SECONDS,
   keepVersions: DEFAULT_KEEP_VERSIONS,
+  beforeCommand: "",
 } as const;
 
 export const startDeployRequestSchema = z.object({

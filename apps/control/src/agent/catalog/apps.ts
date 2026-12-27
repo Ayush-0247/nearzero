@@ -1,6 +1,7 @@
 import {
   AppError,
   appSourceRequestSchema,
+  BEFORE_COMMAND_APPS_ONLY,
   createServiceRequestSchema,
   deploySettingsRequestSchema,
   isVariableName,
@@ -44,6 +45,7 @@ import { ACCESS_WAIT_LABEL, accessCard, candidateAccounts } from "../flows/git-l
 import { chosenBranch, defaultFirst } from "../flows/kit.ts";
 import { type RepositoryLink, repositoryLink } from "../flows/parse.ts";
 import { HOST_LABELS, publicCloneUrl } from "../flows/public-repo.ts";
+import { secretLookingInput } from "../redact.ts";
 import { matchByName, ResolveFailure } from "../resolve.ts";
 import { agentSettings } from "../settings.ts";
 import {
@@ -673,6 +675,38 @@ export const changeAppBuild = defineCapability({
   },
 });
 
+export const setBeforeCommand = defineCapability({
+  name: "set_before_command",
+  area: "applications",
+  description:
+    "Set an app's command before going live, like \"npm run migrate\": each deploy runs it once in the new version's image, with the app's variables and volumes, before visitors reach the new version; if it fails, the deploy stops and the running version stays. An empty command removes it. Apps only. Commands that contain secrets are refused.",
+  input: z.object({ ...serviceInput, command: z.string().max(2000) }),
+  policies: ["services.configure"],
+  changes: true,
+  label: { running: "Setting the command", done: "Set the command" },
+  startTarget: (input) => input.service,
+  async run(ctx, input) {
+    const problem = input.command ? secretLookingInput(input.command) : null;
+    if (problem) throw new InputRefusal(problem);
+    const service = await findService(ctx, input);
+    guardService(ctx, service);
+    if (service.kind !== "application") throw new InputRefusal(BEFORE_COMMAND_APPS_ONLY);
+    const request = asRequest(deploySettingsRequestSchema, { beforeCommand: input.command });
+    await saveDeploySettings(ctx.services, ctx.actor, service.id, request);
+    return {
+      target: onServer(service),
+      refs: serviceRefs(service),
+      result: {
+        changed: service.name,
+        command: request.beforeCommand || null,
+        next: request.beforeCommand
+          ? "The next deploy runs it before the new version goes live."
+          : "The next deploy runs no command.",
+      },
+    };
+  },
+});
+
 export const addPort = defineCapability({
   name: "add_port",
   area: "applications",
@@ -1040,6 +1074,7 @@ export const appCapabilities = [
   createAppFromProvider,
   changeAppSource,
   changeAppBuild,
+  setBeforeCommand,
   addPort,
   addMount,
   requestVariables,

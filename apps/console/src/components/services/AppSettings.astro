@@ -9,6 +9,7 @@ import Fold from "../ui/Fold.astro";
 import FormError from "../ui/FormError.astro";
 import InfoTip from "../ui/InfoTip.astro";
 import Switch from "../ui/Switch.astro";
+import BeforeCommandField from "./BeforeCommandField.astro";
 import DangerZone from "./DangerZone.astro";
 import HostnameRows from "./HostnameRows.astro";
 import KeepVersionsField from "./KeepVersionsField.astro";
@@ -16,7 +17,7 @@ import KeepVersionsField from "./KeepVersionsField.astro";
 /**
  * An application's Settings tab (spec 06 6.6, 6.9, 21.10), one box of folds: Deployment settings
  * (closed: Autodeploy and the deploy webhook for Git and image sources, Clean cache; upload
- * sources have no webhook, 30b R2-03; Versions kept for rollback with the disk space they
+ * sources have no webhook, 30b R2-03; the command before going live, 54; Versions kept for rollback with the disk space they
  * use, 33.2), Domains (each hostname with Copy, Visit and Manage, Add domain, the service port,
  * the workspace's Domains) and the Danger zone, all closed until opened (spec 50.4). Switches save at once (PATCH …/deploy-settings); the webhook is
  * shown, copied and replaced by client/service-page.ts.
@@ -62,7 +63,7 @@ const domainsHref = canOpenDomains ? dashboardPath(workspace, "domains") : null;
 <div class="nz-folds">
   <Fold
     title="Deployment settings"
-    info="Autodeploy, the deploy webhook, the build cache and the versions kept for rollback."
+    info="Autodeploy, the deploy webhook, the build cache, a command before going live and the versions kept for rollback."
     id="nz-deploy-settings"
   >
     <div class="nz-stack-sm nz-switch-list">
@@ -93,6 +94,7 @@ const domainsHref = canOpenDomains ? dashboardPath(workspace, "domains") : null;
         data-service-id={service.id}
       />
     </div>
+    <BeforeCommandField service={service} />
     <KeepVersionsField service={service} serverName={serverName} />
     {
       hooks && webhook && (

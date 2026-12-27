@@ -19,6 +19,8 @@ export const previewSettingsRequestSchema = z.object({
   limit: z.number().int().min(PREVIEW_LIMIT_MIN).max(PREVIEW_LIMIT_MAX),
   forks: z.boolean().default(false),
   notShared: z.array(z.string().trim().min(1).max(255)).max(PREVIEW_NOT_SHARED_MAX).default([]),
+  /** The app's command before going live runs for previews too (spec 54); left out keeps it. */
+  beforeCommand: z.boolean().optional(),
 });
 export type PreviewSettingsRequest = z.infer<typeof previewSettingsRequestSchema>;
 

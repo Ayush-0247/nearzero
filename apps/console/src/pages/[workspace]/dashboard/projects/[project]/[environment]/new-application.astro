@@ -1,6 +1,7 @@
 ---
 import {
   APP_NAME_BASE_MAX,
+  BEFORE_COMMAND_LABEL,
   DESCRIPTION_MAX,
   GIT_PROVIDER_LABELS,
   NEW_APP_HOSTNAME_NO_SERVER,
@@ -20,6 +21,7 @@ import { dashboardContext } from "../../../../../../lib/page.ts";
 import { loadProjectPage } from "../../../../../../lib/project-page.ts";
 import { NO_SERVER_MESSAGE, serverChoices, serverOptions } from "../../../../../../lib/projects.ts";
 import { dashboardPath, projectPath, settingsPath } from "../../../../../../lib/routes.ts";
+import { BEFORE_COMMAND_HINT } from "../../../../../../lib/runtime-rules.ts";
 
 // "Create a new application" (spec 06 6.1, 21.10): "← Overview", the centred title and "Create
 // without Git" in the top row; then a centred 350px column with the four providers as large
@@ -268,6 +270,7 @@ const serverPicker = serverOptions(servers);
             <Field id="nz-app-install" name="installCommand" label="Install" placeholder="Optional" autocomplete="off" spellcheck="false" />
             <Field id="nz-app-build" name="buildCommand" label="Build" placeholder="Optional" autocomplete="off" spellcheck="false" />
             <Field id="nz-app-start" name="startCommand" label="Start" placeholder="Optional" autocomplete="off" spellcheck="false" />
+            <Field id="nz-app-before" name="beforeCommand" label={BEFORE_COMMAND_LABEL} hint={BEFORE_COMMAND_HINT} placeholder="Optional, like npm run migrate" autocomplete="off" spellcheck="false" />
           </div>
         </details>
         <fieldset class="nz-choice-list">

@@ -269,6 +269,25 @@ async function createApp(name: string, settings: Record<string, unknown>): Promi
   return ids[name] as string;
 }
 
+/** Sets an app's command before going live (spec 54); "" removes it. */
+async function runsBefore(serviceId: string, beforeCommand: string): Promise<void> {
+  const reply = await owner.patch(`/services/${serviceId}/deploy-settings`, { beforeCommand });
+  if (reply.status !== 200) throw new Error(JSON.stringify(reply.body));
+}
+
+/** The command ran in the new version's image, found its programs, and came before the version. */
+async function ranBefore(deploymentId: string, printed: string): Promise<string> {
+  const text = await deployLog(deploymentId);
+  expect(text).toContain(printed);
+  expect(text).toContain("The command before going live finished in");
+  expect(text.indexOf("The command before going live finished in")).toBeLessThan(
+    text.indexOf("\nStarting "),
+  );
+  const left = await HOST.must("docker ps -aq --filter label=dev.nearzero.before-deploy");
+  expect(left.trim()).toBe("");
+  return text;
+}
+
 /** The Git server here speaks plain HTTP, which the API refuses for people; set it directly. */
 async function useLocalRepository(serviceId: string, buildPath = ""): Promise<void> {
   const row = await harness.test.db
@@ -460,9 +479,11 @@ describe("deploying to a server through its runner", () => {
     const id = await createApp("web-railpack", { servicePort: 3000 });
     await useLocalRepository(id);
     await owner.put(`/services/${id}/build`, { builder: { type: "railpack" } });
+    await runsBefore(id, 'npm --version >/dev/null && echo "railpack $(node -p 40+2)"');
     // A first Railpack build downloads its builder images: give a slow network time.
     const done = await deployAndWait("web-railpack", 1_700_000);
     expect(done.status).toBe("active");
+    await ranBefore(done.id, "\nrailpack 42\n");
     expect((await deployment(done.id)).builder).toBe("railpack");
     const page = await eventually("the Railpack app to answer", async () => {
       const body = await curlHost("web-railpack.test.localhost");
@@ -476,9 +497,12 @@ describe("deploying to a server through its runner", () => {
     await useLocalRepository(id);
     // Heroku's stack 24 builder is published for amd64 and arm64 (Paketo's for amd64 only, C2-11).
     await owner.put(`/services/${id}/build`, { builder: { type: "heroku", stack: "24" } });
+    // Node is only on the PATH that the buildpacks' launcher sets up (spec 54.2).
+    await runsBefore(id, 'npm --version >/dev/null && echo "buildpacks $(node -p 40+2)"');
     // A first buildpacks build pulls the builder and its run image: give a slow network time.
     const done = await deployAndWait("web-buildpacks", 1_700_000);
     expect(done.status).toBe("active");
+    await ranBefore(done.id, "\nbuildpacks 42\n");
     const view = await deployment(done.id);
     expect(view.builder).toBe("heroku");
     // The buildpacks leave labels off; the runner gives the image Nearzero's (spec 3.3, 32.22).
@@ -871,11 +895,18 @@ describe("deploying to a server through its runner", () => {
     await owner.put(`/services/${ids.web}/variables`, {
       text: `DATABASE_URL=${connection.internal.url}\nAPI_TOKEN=${BUILD_SECRET}\n`,
     });
+    // Before the version goes live, its command reaches the database by its private name (54).
+    await runsBefore(
+      ids.web as string,
+      `node -e 'const u = new URL(process.env.DATABASE_URL); require("node:net").connect(Number(u.port), u.hostname, function () { console.log("migrating as", process.env.API_TOKEN); this.end(); })'`,
+    );
     // The build never had the values on a command line, and the image doesn't carry them
     // (30b R2-05); the app still gets them when it runs.
     const watched = await commandLinesWith(BUILD_SECRET, () => deployAndWait("web"));
     expect(watched.result.status).toBe("active");
     expect(watched.seen).toEqual([]);
+    await ranBefore(watched.result.id, "\nmigrating as [redacted]\n");
+    await runsBefore(ids.web as string, "");
     const webImage = (await deployment(watched.result.id)).image as string;
     expect(await imageText(webImage)).not.toContain(BUILD_SECRET);
     expect(
@@ -918,12 +949,14 @@ describe("deploying to a server through its runner", () => {
     await owner.put(`/services/${id}/variables`, {
       text: `API_TOKEN=${BUILD_SECRET}\nNEXT_PUBLIC_SITE=${PUBLIC_VALUE}\n`,
     });
+    await runsBefore(id, 'npm --version >/dev/null && echo "nixpacks $(node -p 40+2)"');
     // A first Nixpacks build downloads Nix packages: give a slow network time.
     const watched = await commandLinesWith(BUILD_SECRET, () =>
       deployAndWait("web-nixpacks", 1_700_000),
     );
     expect(watched.result.status).toBe("active");
     expect(watched.seen).toEqual([]);
+    await ranBefore(watched.result.id, "\nnixpacks 42\n");
     const view = await deployment(watched.result.id);
     expect(view.builder).toBe("nixpacks");
     const text = await imageText(view.image as string);
@@ -939,6 +972,25 @@ describe("deploying to a server through its runner", () => {
       BUILD_SECRET,
     );
   }, 1_800_000);
+
+  test("a failing command before going live leaves the old version serving, and nothing behind (spec 54)", async () => {
+    const running = async () =>
+      (
+        await HOST.must(`docker ps -q --filter label=dev.nearzero.service=${ids.web as string}`)
+      ).trim();
+    const before = await running();
+    await runsBefore(ids.web as string, "echo 'column exists already'; exit 3");
+    const done = await deployAndWait("web");
+    expect(done.status).toBe("failed");
+    const text = await deployLog(done.id);
+    expect(text).toContain("column exists already");
+    expect(text).toContain("The command before going live exited with code 3.");
+    expect(await running()).toBe(before);
+    await serves("web.test.localhost", "hello from v1");
+    const left = await HOST.must("docker ps -aq --filter label=dev.nearzero.before-deploy");
+    expect(left.trim()).toBe("");
+    await runsBefore(ids.web as string, "");
+  }, 900_000);
 
   test("a failing build leaves the old version serving", async () => {
     await commit("v2: a broken build", {

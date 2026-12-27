@@ -82,7 +82,14 @@ describe("pull request previews in the console (spec 33.1)", () => {
   test("Redeploy is offered only where the API takes it", () => {
     const view = (change: Record<string, unknown> = {}) =>
       ({
-        settings: { enabled: true, baseBranches: [], limit: 3, forks: false, notShared: [] },
+        settings: {
+          enabled: true,
+          baseBranches: [],
+          limit: 3,
+          forks: false,
+          notShared: [],
+          beforeCommand: false,
+        },
         appBranch: "main",
         available: true,
         reason: null,
@@ -100,7 +107,14 @@ describe("pull request previews in the console (spec 33.1)", () => {
     expect(
       canRedeployPreview(
         view({
-          settings: { enabled: false, baseBranches: [], limit: 3, forks: false, notShared: [] },
+          settings: {
+            enabled: false,
+            baseBranches: [],
+            limit: 3,
+            forks: false,
+            notShared: [],
+            beforeCommand: false,
+          },
         }),
         preview(),
       ),

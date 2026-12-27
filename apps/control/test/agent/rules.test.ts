@@ -402,6 +402,7 @@ describe("the capability catalog (spec 20)", () => {
       "create_app_from_image",
       "change_app_source",
       "change_app_build",
+      "set_before_command",
       "add_port",
       "add_mount",
       "request_variables",

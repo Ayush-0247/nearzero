@@ -103,6 +103,8 @@ export interface AppSettings {
     stabilitySeconds: number;
     /** Earlier versions whose images stay on the server for rollback, 1–20 (spec 33.2a). */
     keepVersions: number;
+    /** Run once per deploy in the new version's image before it goes live; "" for none (54). */
+    beforeCommand: string;
   };
   /** Volumes of removed mounts to delete after the next successful deploy. */
   pendingVolumeRemovals: string[];
@@ -301,6 +303,7 @@ export function readAppSettings(settings: Record<string, unknown> | null): AppSe
           ? deploy.stabilitySeconds
           : DEFAULT_DEPLOY_SETTINGS.stabilitySeconds,
       keepVersions: keepVersionsOf(deploy.keepVersions),
+      beforeCommand: text(deploy.beforeCommand).trim(),
     },
     pendingVolumeRemovals: Array.isArray(raw.pendingVolumeRemovals)
       ? raw.pendingVolumeRemovals.filter((item): item is string => typeof item === "string")

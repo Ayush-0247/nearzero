@@ -16,6 +16,7 @@ import {
   maskedConnectionUrl,
   mountsRequestSchema,
   normalizeBuildPath,
+  OutputCleaner,
   parseGitUrl,
   portsRequestSchema,
   rollbackConfirmText,
@@ -205,6 +206,37 @@ describe("build commands are one line (B2-01, spec 6.4)", () => {
         "Keep the command on one line, without line breaks or other control characters.",
       );
     }
+  });
+});
+
+describe("a command's output as it is followed (spec 54)", () => {
+  test("a value cut in two on its way is still found; only whole lines are given", () => {
+    const cleaner = new OutputCleaner(["supersecret", "abc"]);
+    expect(cleaner.push("one super")).toBe("");
+    expect(cleaner.push("secret two\nabc thr")).toBe("one [redacted] two\n");
+    expect(cleaner.push("ee")).toBe("");
+    expect(cleaner.end()).toBe("abc three\n");
+    expect(cleaner.end()).toBe("");
+  });
+
+  test("a value of several lines is found line by line; logins and escape codes go", () => {
+    const key = "-----BEGIN KEY-----\nMIIEvQIBADANBg\nshort\n-----END KEY-----";
+    const cleaner = new OutputCleaner([key]);
+    expect(cleaner.push("MIIEvQIBADANBg\nshort\n")).toBe("[redacted]\nshort\n");
+    expect(cleaner.once("\u001b[31mpostgres://a:b@db/x\u001b[0m")).toBe(
+      "postgres://[credentials-redacted]@db/x",
+    );
+  });
+
+  test("a line that never ends is left out, and what follows it is shown", () => {
+    const cleaner = new OutputCleaner([]);
+    let out = "";
+    for (let i = 0; i < 3; i++) out += cleaner.push("x".repeat(40_000));
+    out += cleaner.push("yy\nnext\n");
+    expect(out).not.toContain("xx");
+    expect(out).not.toContain("yy");
+    expect(out.endsWith("next\n")).toBe(true);
+    expect(out.split("\n").filter(Boolean)).toHaveLength(2);
   });
 });
 

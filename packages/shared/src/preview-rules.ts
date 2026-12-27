@@ -22,6 +22,11 @@ export interface PreviewSettings {
   forks: boolean;
   /** Variables (by name) a preview never gets, the app's own or the environment's shared ones. */
   notShared: string[];
+  /**
+   * The app's command before going live runs for previews too (spec 54). Off by default: a
+   * preview has the app's variables, so a migration would reach the app's own database.
+   */
+  beforeCommand: boolean;
 }
 
 export const DEFAULT_PREVIEW_SETTINGS: PreviewSettings = {
@@ -30,6 +35,7 @@ export const DEFAULT_PREVIEW_SETTINGS: PreviewSettings = {
   limit: PREVIEW_LIMIT_DEFAULT,
   forks: false,
   notShared: [],
+  beforeCommand: false,
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -62,6 +68,7 @@ export function readPreviewSettings(value: unknown): PreviewSettings {
     limit,
     forks: value.forks === true,
     notShared: names(value.notShared, PREVIEW_NOT_SHARED_MAX),
+    beforeCommand: value.beforeCommand === true,
   };
 }
 

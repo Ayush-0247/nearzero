@@ -974,9 +974,12 @@ export const NEARZERO_LABELS = {
   attempt: "dev.nearzero.migration-attempt",
 } as const;
 
+/** The container an app's command before going live runs in, by the service's id (spec 54). */
+export const BEFORE_DEPLOY_LABEL = "dev.nearzero.before-deploy";
+
 /**
  * For a container made from a service's own image that isn't the service: a backup's helper, a
- * restore test's database. Docker gives a container every label of its image, and Nearzero's
+ * restore test's database, a command before going live. Docker gives a container every label of its image, and Nearzero's
  * images carry the service they were made for, so without these it would be taken for the
  * service's running container (spec 53.2). An empty label matches no service.
  */

@@ -289,6 +289,7 @@ function sampleView(service: ServiceDetail, off: boolean): PreviewsResponse {
       limit: 3,
       forks: false,
       notShared: ["STRIPE_SECRET", "SENTRY_DSN"],
+      beforeCommand: false,
     },
     appBranch: base,
     available: true,

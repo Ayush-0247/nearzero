@@ -859,6 +859,19 @@
     width: 4.5rem;
   }
 
+  /* A command needs room: it takes what the label leaves, and the whole line on phones. */
+  .nz-before-command-controls {
+    flex: 1 1 18rem;
+    justify-content: flex-end;
+  }
+
+  .nz-before-command-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 24rem;
+    font-family: var(--font-mono);
+  }
+
   .nz-kept-images {
     margin: 0;
     overflow-wrap: anywhere;

@@ -189,13 +189,15 @@ export async function savePreviewSettings(
   input: z.output<typeof previewSettingsRequestSchema>,
 ): Promise<PreviewsResponse> {
   const row = await appToManage(services, actor, serviceId);
-  const wasOn = readPreviewSettings(row.settings?.previews).enabled;
+  const before = readPreviewSettings(row.settings?.previews);
+  const wasOn = before.enabled;
   const previews = {
     enabled: input.enabled,
     baseBranches: [...new Set(input.baseBranches)],
     limit: input.limit,
     forks: input.forks,
     notShared: [...new Set(input.notShared)],
+    beforeCommand: input.beforeCommand ?? before.beforeCommand,
   };
   const saved = (await services.db
     .updateTable("service")

@@ -1,5 +1,9 @@
 ---
-import { PREVIEW_LIMIT_MAX, PREVIEW_LIMIT_MIN } from "@nearzero/shared/browser";
+import {
+  BEFORE_COMMAND_LABEL,
+  PREVIEW_LIMIT_MAX,
+  PREVIEW_LIMIT_MIN,
+} from "@nearzero/shared/browser";
 import { branchList, isFilePath, type PreviewsView } from "../../lib/previews.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
@@ -10,7 +14,8 @@ import Switch from "../ui/Switch.astro";
 /**
  * The Previews tab's two dialogs (spec 33.1), for people who can deploy the app:
  * - Preview settings: on or off, the base branches (blank for the app's own), most at once (1 to
- *   10), pull requests from forks, and the variables that are not shared with previews. Base
+ *   10), pull requests from forks, the app's command before going live when it has one (54), and
+ *   the variables that are not shared with previews. Base
  *   branches are typed with commas between them (client/previews.ts turns them into a list).
  * - Remove a preview: its container, address and volumes go; the pull request stays open, and a
  *   push to it deploys a preview again. The opener names the pull request (data-preview-remove).
@@ -23,9 +28,11 @@ interface Props {
   variables: string[];
   /** The app's mounted files, by their path in the container, for "Not shared". */
   files?: string[];
+  /** The app's command before going live (spec 54); "" when it has none. */
+  beforeCommand?: string;
 }
 
-const { appId, appName, view, variables, files = [] } = Astro.props;
+const { appId, appName, view, variables, files = [], beforeCommand = "" } = Astro.props;
 const own = view.appBranch ?? "main";
 const notShared = new Set(view.settings.notShared);
 // A name marked before and since removed from the variables or mounts stays listed, so it can be
@@ -92,6 +99,18 @@ const choices = [...names, ...paths];
       description="A preview runs the pull request's code with this app's variables."
       checked={view.settings.forks}
     />
+    {
+      (beforeCommand || view.settings.beforeCommand) && (
+        <Switch
+          id="nz-pv-before"
+          name="beforeCommand"
+          data-json="bool"
+          label={`Run the ${BEFORE_COMMAND_LABEL.toLowerCase()}`}
+          description="A preview has this app's variables. If they name the live database, a pull request's migration changes it."
+          checked={view.settings.beforeCommand}
+        />
+      )
+    }
     <fieldset class="nz-pv-vars">
       <legend class="nz-label">Not shared with previews</legend>
       {

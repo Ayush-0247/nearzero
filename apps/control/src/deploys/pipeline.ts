@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  BEFORE_COMMAND_NOT_ON_ROLLBACK,
   BUILDER_LABELS,
   cleanContainerOutput,
   DATABASE_START_SECONDS,
@@ -72,6 +73,7 @@ import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
 import { applicationApplied, databaseApplied, readApplied, reloadApplied } from "./applied.ts";
+import { BeforeDeployFailure, runBeforeDeploy } from "./before-deploy.ts";
 import { fetchGitSource } from "./git-fetch.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { HostnameAnswer } from "./hostnames.ts";
@@ -1234,6 +1236,55 @@ async function deployApplication(
     ((rollback ? builder === "image" : source.type === "image") || builder === "dockerfile")
       ? { entrypoint: ["/bin/sh", "-c"], command: [settings.commands.start] }
       : {};
+  const mounts = settings.mounts.flatMap(
+    (mount): { type: "volume" | "bind"; source: string; target: string; readOnly: boolean }[] =>
+      mount.type === "volume"
+        ? [
+            {
+              type: "volume",
+              source: mountVolume(service.app_name, mount),
+              target: mount.containerPath,
+              readOnly: false,
+            },
+          ]
+        : mount.type === "bind"
+          ? [
+              {
+                type: "bind",
+                source: mount.hostPath,
+                target: mount.containerPath,
+                readOnly: mount.readOnly,
+              },
+            ]
+          : [],
+  );
+  // The app's command before going live (spec 54): with everything the new version gets, while
+  // the running one still serves. A Reload runs the same version again and a rollback one that
+  // was live before, so neither runs it.
+  const { beforeCommand } = settings.deploy;
+  if (beforeCommand && deployment.trigger === "rollback") log.line(BEFORE_COMMAND_NOT_ON_ROLLBACK);
+  if (beforeCommand && !reload && deployment.trigger !== "rollback") {
+    try {
+      await runBeforeDeploy(ops, log, {
+        command: beforeCommand,
+        serviceId: service.id,
+        containerName: `${service.app_name}-${short}`,
+        image,
+        builder,
+        env,
+        mounts,
+        files,
+        secrets: Object.values(runtime),
+      });
+    } catch (error) {
+      if (!(error instanceof BeforeDeployFailure)) throw error;
+      const serving = old.some((container) => container.state === "running");
+      throw new DeployFailure(
+        `${error.message}${serving ? " The running version wasn't changed." : ""}`,
+      );
+    }
+    ops.checkCancelled();
+  }
   const stopFirst = settings.ports.length > 0;
   const runningOld = old.filter((container) => container.state === "running");
   // Putting things back after a failed start runs even when the deploy was cancelled (32.28b),
@@ -1280,30 +1331,7 @@ async function deployApplication(
       network: PRIVATE_NETWORK,
       networkAliases: [service.app_name],
       restartPolicy: "unless-stopped",
-      mounts: settings.mounts.flatMap(
-        (
-          mount,
-        ): { type: "volume" | "bind"; source: string; target: string; readOnly: boolean }[] =>
-          mount.type === "volume"
-            ? [
-                {
-                  type: "volume",
-                  source: mountVolume(service.app_name, mount),
-                  target: mount.containerPath,
-                  readOnly: false,
-                },
-              ]
-            : mount.type === "bind"
-              ? [
-                  {
-                    type: "bind",
-                    source: mount.hostPath,
-                    target: mount.containerPath,
-                    readOnly: mount.readOnly,
-                  },
-                ]
-              : [],
-      ),
+      mounts,
       ports: settings.ports.map((port) => ({
         containerPort: port.containerPort,
         hostPort: port.publishedPort,

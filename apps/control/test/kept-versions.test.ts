@@ -205,6 +205,7 @@ describe("Versions kept for rollback, the setting (33.2a)", () => {
     expect(saved.status).toBe(200);
     expect(saved.body.service.settings.deploy).toEqual({
       autodeploy: true,
+      beforeCommand: "",
       cleanCache: false,
       stabilitySeconds: 0,
       keepVersions: 12,

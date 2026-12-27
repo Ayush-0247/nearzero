@@ -10,7 +10,7 @@ import {
   previewPath,
   usedSlots,
 } from "../../lib/previews.ts";
-import { appSource } from "../../lib/runtime-rules.ts";
+import { appSource, deploySettings } from "../../lib/runtime-rules.ts";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
 import Icon from "../ui/Icon.astro";
@@ -231,6 +231,7 @@ const buildsFrom =
           view={view}
           variables={variables}
           files={previewFiles(service.settings)}
+          beforeCommand={deploySettings(service.settings).beforeCommand}
         />
       )}
     </div>

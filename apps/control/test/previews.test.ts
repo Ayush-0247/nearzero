@@ -277,6 +277,52 @@ function commentsOn(number: number) {
 }
 
 describe("pull request previews (spec 33.1)", () => {
+  test("the app's command before going live runs for a preview only when its settings say so (54.4)", async () => {
+    const { id, providerId } = await previewedApp();
+    const saved = await owner.patch(`/services/${id}/deploy-settings`, {
+      beforeCommand: "npm run migrate",
+    });
+    expect(saved.status).toBe(200);
+    const commands = () =>
+      runner.commands.filter(
+        ({ kind, params }) =>
+          kind === "container.create" && String(params.name).endsWith("-before"),
+      ).length;
+    await send(providerId, pullRequestEvent({ number: 7, sha: "b".repeat(40) }));
+    await runJobs();
+    expect((await previewRow(id, 7))?.state).toBe("ready");
+    expect(commands()).toBe(0);
+
+    const settings = {
+      enabled: true,
+      baseBranches: [],
+      limit: 3,
+      forks: false,
+      notShared: ["STRIPE_SECRET"],
+    };
+    const on = await owner.put(`/services/${id}/previews`, { ...settings, beforeCommand: true });
+    expect(on.body.settings.beforeCommand).toBe(true);
+    // A client that doesn't know the setting leaves it as it is.
+    const kept = await owner.put(`/services/${id}/previews`, settings);
+    expect(kept.body.settings.beforeCommand).toBe(true);
+    await send(
+      providerId,
+      pullRequestEvent({ action: "synchronize", number: 7, sha: "c".repeat(40) }),
+    );
+    await runJobs();
+    expect((await previewRow(id, 7))?.state).toBe("ready");
+    expect(commands()).toBe(1);
+
+    const off = await owner.put(`/services/${id}/previews`, { ...settings, beforeCommand: false });
+    expect(off.body.settings.beforeCommand).toBe(false);
+    await send(
+      providerId,
+      pullRequestEvent({ action: "synchronize", number: 7, sha: "d".repeat(40) }),
+    );
+    await runJobs();
+    expect(commands()).toBe(1);
+  });
+
   test("open, push, close: one service, one address, one comment, nothing left after", async () => {
     const { id, environmentId, providerId } = await previewedApp();
 

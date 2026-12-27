@@ -1,6 +1,7 @@
 import { BUILD_CACHE_COMPONENT, isNearzeroPackCache, NEARZERO_LABELS } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { ServiceTeardown, TeardownResult, TeardownTarget } from "../deletion/teardown.ts";
+import { removeBeforeDeploy } from "../deploys/before-deploy.ts";
 import { routePrefix } from "../deploys/pipeline.ts";
 import { cancelDeployment } from "../deploys/queue.ts";
 import { removeServiceWebhook } from "../git-providers/sources.ts";
@@ -149,6 +150,8 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
           }
           await ops.stopAndRemove(container.id, 10);
         }
+        // A command before going live that a stopped Nearzero left there (spec 54).
+        if (target.kind === "application") await removeBeforeDeploy(ops, target.serviceId);
         const images = (await ops.command("image.list", {
           labels: [`${NEARZERO_LABELS.service}=${target.serviceId}`],
           reference: [],

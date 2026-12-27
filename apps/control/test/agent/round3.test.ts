@@ -1037,6 +1037,45 @@ describe("the model finishes the job (31d G4-05)", () => {
 });
 
 describe("host-mode ports, the Railpack version and the Heroku stack (31d G4-08)", () => {
+  test("a command before going live is set and removed; one with a secret is refused (spec 54)", async () => {
+    const browser = await owner();
+    const project = await makeProject(browser, "shop");
+    await makeService(browser, project.environments.development as string, {
+      kind: "application",
+      name: "web",
+      settings: { image: "nginx:alpine" },
+    });
+    const outcome = async (...calls: ReturnType<typeof call>[]) => {
+      a.model.queue.push(...calls, say("Done."));
+      const sent = await send(browser, "change what runs before web goes live");
+      await waitClosed(a.db, sent.turn.id);
+      return ((await savedEvents(a.db, sent.turn.id)) as Saved[])
+        .filter((event) => event.type === "step.finished")
+        .map((event) => event.data.state);
+    };
+    const saved = async () => {
+      const row = await serviceSettings("web");
+      const settings = (row?.settings ?? {}) as { deploy?: { beforeCommand?: string } };
+      return settings.deploy?.beforeCommand ?? "";
+    };
+    expect(
+      await outcome(call("set_before_command", { service: "web", command: "npm run migrate" })),
+    ).toEqual(["succeeded"]);
+    expect(await saved()).toBe("npm run migrate");
+    const [refused] = await outcome(
+      call("set_before_command", {
+        service: "web",
+        command: "API_KEY=sk_live_1234567890abcdef npm run migrate",
+      }),
+    );
+    expect(refused).not.toBe("succeeded");
+    expect(await saved()).toBe("npm run migrate");
+    expect(await outcome(call("set_before_command", { service: "web", command: "" }))).toEqual([
+      "succeeded",
+    ]);
+    expect(await saved()).toBe("");
+  });
+
   test("set the same fields the console sets", async () => {
     const browser = await owner();
     const project = await makeProject(browser, "shop");

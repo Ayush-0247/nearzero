@@ -31,7 +31,13 @@ export interface DeploySettings {
   stabilitySeconds: number;
   /** "Versions kept for rollback" (spec 33.2a), 1–20. */
   keepVersions: number;
+  /** "Command before going live" (spec 54); "" for none. */
+  beforeCommand: string;
 }
+
+/** What the command does, behind its ⓘ wherever it is typed (spec 54). */
+export const BEFORE_COMMAND_HINT =
+  "Runs once per deploy in the new version, with this app's variables and volumes, before visitors reach it. If it fails, the deploy stops and the running version stays. Good for database migrations. It can run again after an interrupted deploy, so it must be safe to repeat.";
 
 export interface AppSourceView {
   type: "git" | "image" | "upload" | "provider" | null;
@@ -77,6 +83,7 @@ export function deploySettings(settings: Record<string, unknown>): DeploySetting
     cleanCache: raw.cleanCache === true,
     stabilitySeconds: typeof raw.stabilitySeconds === "number" ? raw.stabilitySeconds : 10,
     keepVersions: keepVersionsOf(raw.keepVersions),
+    beforeCommand: text(raw.beforeCommand) ?? "",
   };
 }
 

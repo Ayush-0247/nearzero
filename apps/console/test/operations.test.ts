@@ -442,7 +442,11 @@ describe("runtime settings (spec 6.3, 6.6, 6.8)", () => {
       cleanCache: false,
       stabilitySeconds: 3,
       keepVersions: 5,
+      beforeCommand: "",
     });
+    expect(deploySettings({ deploy: { beforeCommand: "npm run migrate" } }).beforeCommand).toBe(
+      "npm run migrate",
+    );
   });
 
   test("ports: numbers from 1 to 65535, each published port once per protocol", () => {

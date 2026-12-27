@@ -1,4 +1,5 @@
 import {
+  BEFORE_DEPLOY_LABEL,
   type ControlMessage,
   encodeChunk,
   NEARZERO_LABELS,
@@ -28,6 +29,7 @@ export interface FakeContainer {
   env: Record<string, string>;
   state: "created" | "running" | "exited" | "dead";
   exitCode: number;
+  oomKilled?: boolean;
   startedAt: string;
   restartCount: number;
   output: string;
@@ -90,6 +92,14 @@ export class FakeRunner {
   buildGate: Promise<void> | null = null;
   #releaseGate: (() => void) | null = null;
   builds = 0;
+  /** How an app's command before going live (spec 54) ends, and what it prints, piece by piece. */
+  beforeCommand: { exitCode: number; output: string[]; oomKilled?: boolean } = {
+    exitCode: 0,
+    output: ["migrated\n"],
+  };
+  /** While set, such a command runs until it resolves. */
+  #commandGate: Promise<void> | null = null;
+  #releaseCommands: (() => void) | null = null;
   /**
    * The version its hello reports: Nearzero's own, so nothing updates it. Only the tests about
    * runner updates (spec 32.25) give an older one.
@@ -253,6 +263,31 @@ export class FakeRunner {
   releaseBuilds(): void {
     this.#releaseGate?.();
     this.buildGate = null;
+  }
+
+  /** Commands before going live run until releaseCommands(). */
+  holdCommands(): void {
+    this.#commandGate = new Promise((resolve) => {
+      this.#releaseCommands = resolve;
+    });
+  }
+
+  releaseCommands(): void {
+    this.#releaseCommands?.();
+    this.#commandGate = null;
+  }
+
+  /** Runs a container as such a command: it ends as `beforeCommand` says, once released. */
+  runCommand(container: FakeContainer): void {
+    const end = () => {
+      if (container.state === "exited") return;
+      container.state = "exited";
+      container.exitCode = this.beforeCommand.exitCode;
+      container.oomKilled = this.beforeCommand.oomKilled === true;
+    };
+    container.state = "running";
+    if (this.#commandGate) void this.#commandGate.then(end);
+    else end();
   }
 
   commandsOf(kind: string) {
@@ -568,7 +603,9 @@ export class FakeRunner {
           this.crashing.get(container.image) ??
           this.crashing.get(this.origins.get(container.image) ?? "");
         container.startedAt = new Date().toISOString();
-        if (crash !== undefined) {
+        if (container.labels[BEFORE_DEPLOY_LABEL]) {
+          this.runCommand(container);
+        } else if (crash !== undefined) {
           container.state = "exited";
           container.exitCode = 1;
           container.output = crash;
@@ -597,7 +634,7 @@ export class FakeRunner {
           exitCode: container.exitCode,
           startedAt: container.startedAt,
           finishedAt: null,
-          oomKilled: false,
+          oomKilled: container.oomKilled === true,
           restartCount: container.restartCount,
           health: container.health
             ? Date.now() < container.health.startingUntil
@@ -611,6 +648,12 @@ export class FakeRunner {
       }
       case "container.logs": {
         const container = this.#container(String(params.id));
+        if (container.labels[BEFORE_DEPLOY_LABEL]) {
+          for (const piece of this.beforeCommand.output) write(piece);
+          // Following ends when the command does, as Docker's does.
+          if (this.#commandGate) await Promise.race([this.#commandGate, cancel]);
+          return {};
+        }
         // As Docker does with timestamps: each line starts with the time it was recorded.
         write(
           params.timestamps === true

@@ -264,6 +264,14 @@ export const KEEP_VERSIONS_LABEL = "Versions kept for rollback";
 export const KEEP_VERSIONS_REFUSED = "Keep from 1 to 20 versions.";
 export const NO_KEPT_VERSIONS_DATABASE = "Databases keep no versions for rollback.";
 
+/** An app's command run once per deploy, before traffic moves to the new version (spec 54). */
+export const BEFORE_COMMAND_LABEL = "Command before going live";
+export const BEFORE_COMMAND_APPS_ONLY =
+  "Only applications run a command before going live. In a Compose stack, add a service that runs it and ends.";
+/** In a rollback's log: the version going back was live before, so nothing is run for it. */
+export const BEFORE_COMMAND_NOT_ON_ROLLBACK =
+  "The command before going live isn't run for a rollback.";
+
 /** One version `GET /services/:id/kept-versions` lists (33.2a). */
 export interface KeptVersion {
   deploymentId: string;
@@ -678,6 +686,67 @@ export function cleanContainerOutput(text: string, values: Iterable<string>): st
     if (firstBreak !== -1) kept = kept.slice(firstBreak + 1);
   }
   return kept;
+}
+
+/** A line longer than this is left out of a log it is followed into. */
+const FOLLOWED_LINE_MAX = 64 * 1024;
+const LINE_LEFT_OUT = "… a line too long to show was left out …\n";
+
+/**
+ * The same cleaning for output followed as it is printed (spec 54): text comes in pieces cut
+ * anywhere, and only whole lines go on, so a value cut in two between pieces is still found. A
+ * value of several lines (a key file) is also taken out line by line.
+ */
+export class OutputCleaner {
+  readonly #secrets: string[];
+  #rest = "";
+  #skipping = false;
+
+  constructor(values: Iterable<string>) {
+    const found = new Set<string>();
+    for (const value of values) {
+      if (value.length >= 4) found.add(value);
+      const lines = value.split(/\r?\n/);
+      if (lines.length > 1) for (const line of lines) if (line.length >= 8) found.add(line);
+    }
+    this.#secrets = [...found].sort((a, b) => b.length - a.length);
+  }
+
+  /** One text on its own, cleaned. */
+  once(text: string): string {
+    let out = stripTerminalCodes(text);
+    for (const secret of this.#secrets) out = out.split(secret).join(OUTPUT_REDACTED);
+    return out.replace(URL_LOGIN, `$1${CREDENTIALS_REDACTED}@`);
+  }
+
+  /** The whole lines there are now, cleaned; "" while there are none. */
+  push(text: string): string {
+    let next = this.#rest + text;
+    let before = "";
+    if (this.#skipping) {
+      const end = next.indexOf("\n");
+      if (end === -1) return "";
+      next = next.slice(end + 1);
+      this.#skipping = false;
+    }
+    const last = next.lastIndexOf("\n");
+    if (last !== -1) before = this.once(next.slice(0, last + 1));
+    this.#rest = next.slice(last + 1);
+    if (this.#rest.length > FOLLOWED_LINE_MAX) {
+      this.#rest = "";
+      this.#skipping = true;
+      before += LINE_LEFT_OUT;
+    }
+    return before;
+  }
+
+  /** What is left when the output ended without a line break. */
+  end(): string {
+    const rest = this.#skipping ? "" : this.#rest;
+    this.#rest = "";
+    this.#skipping = false;
+    return rest === "" ? "" : `${this.once(rest)}\n`;
+  }
 }
 
 /**

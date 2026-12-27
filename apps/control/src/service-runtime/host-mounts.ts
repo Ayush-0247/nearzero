@@ -137,8 +137,8 @@ function mountIdentity(mount: AppMount, files: AppDefinition["files"]): unknown 
 
 /**
  * A fingerprint of everything that shapes what an application runs (C1-04): its source, builder,
- * commands, mounts (file contents by digest), published ports, service port and variables. Values
- * only ever enter it through the digest.
+ * commands (the one before going live included), mounts (file contents by digest), published
+ * ports, service port and variables. Values only ever enter it through the digest.
  */
 export function appDefinitionFingerprint(definition: AppDefinition): string {
   const { settings } = definition;
@@ -160,6 +160,8 @@ export function appDefinitionFingerprint(definition: AppDefinition): string {
     settings.servicePortAuto ? "auto" : settings.servicePort,
     sortedEntries(definition.runtime),
     settings.source?.type === "image" ? null : sortedEntries(definition.build),
+    // Only when there is one, so approvals given before spec 54 stay valid.
+    ...(settings.deploy.beforeCommand ? [["before", settings.deploy.beforeCommand]] : []),
   ]);
   return digestOf(text).slice(0, 24);
 }
