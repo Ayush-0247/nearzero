@@ -293,8 +293,9 @@ describe("what a page is told", () => {
     expect(runners.disconnect(serverId)).toBe(true);
     expect(runners.isOnline(serverId)).toBe(false);
     // It comes back a moment later, as runners told to reconnect do.
-    setTimeout(() => void runner.reconnect(), 300);
+    const back = Bun.sleep(300).then(() => runner.reconnect());
     await runners.command(serverId, "container.list", {});
+    await back;
     expect(runner.commandsOf("container.list")).toHaveLength(1);
 
     // One that went away by itself is said to be offline at once.
