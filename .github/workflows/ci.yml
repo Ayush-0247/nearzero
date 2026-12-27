@@ -16,7 +16,8 @@ jobs:
   check:
     name: Lint, typecheck, test and build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # The whole job takes about 22 minutes, and over 25 on a slow machine.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18.1-alpine
