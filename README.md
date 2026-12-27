@@ -56,7 +56,7 @@ To upgrade, run the same command again. Your settings and data stay, and each se
 Pick any version from [Releases](https://github.com/nearzerohq/nearzero/releases):
 
 ```bash
-VERSION=1.4.11
+VERSION=1.4.12
 curl -fsSLO "https://cdn.nearzero.dev/v$VERSION/install.sh"
 curl -fsSLO "https://cdn.nearzero.dev/v$VERSION/install.sh.sha256"
 sha256sum -c install.sh.sha256 && sudo bash install.sh
@@ -74,7 +74,7 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 - Builds Node.js, Bun, Python, Go, PHP, Ruby, Java, Rust, .NET, Elixir, Deno and static sites without a Dockerfile, or uses yours
 - One click rollbacks, and a failed build never replaces the version that's running
 - Postgres, MySQL, MariaDB, MongoDB, Redis and libSQL next to your apps
-- Scheduled database and volume backups to any S3 compatible storage, with restores from the dashboard
+- Scheduled database and volume backups to any S3 compatible storage, tested by a real restore every week, with restores from the dashboard over the live database or into a new one
 - Docker Compose stacks, with domains and logs for each service
 - Your own domains, with Let's Encrypt certificates that renew themselves
 - Any number of servers over SSH, with CPU and memory charts and alerts
