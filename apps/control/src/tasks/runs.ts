@@ -323,7 +323,10 @@ async function runOnce(
   }, STOP_POLL_MS);
   const target = await targetOf(services, task);
   let container: string | undefined;
+  const ops = new ServerOps(services, target, controller.signal, { resume });
   try {
+    // One that falls due just after Nearzero started waits for its server to be back.
+    await ops.runnerReady();
     if (resume) {
       runLog.line("Nearzero restarted while this ran; following it again.");
     } else if (task.place === "container") {
@@ -344,7 +347,6 @@ async function runOnce(
         );
       container = found.id;
     }
-    const ops = new ServerOps(services, target, controller.signal, { resume });
     // Stop also sends task.stop, in case the stream's close doesn't reach the runner. Not while
     // the control plane stops: the run goes on and is followed again (B2-20).
     controller.signal.addEventListener(

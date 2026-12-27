@@ -20,7 +20,7 @@ Most apps with a database need a step between "built" and "live": the migration.
 - **It must end with exit code 0.** Then the deploy goes on. Any other end fails the deploy, and the running version keeps serving, never stopped.
 - It may run for 30 minutes. Then it is stopped and the deploy fails.
 - **Reload** runs the same version again, so the command isn't run. **Rolling back** starts a version that was live before, so it isn't run either, and the log says so. A command can't be undone by a rollback: what it did to the database stays.
-- Cancelling the deploy stops it.
+- Cancelling the deploy stops it, also when the deploy is still waiting for one that an earlier attempt started.
 - The server losing its connection to Nearzero for a moment doesn't stop it: Nearzero reads how it ended once the server is back, for up to two minutes.
 - When Nearzero itself restarts during the command, the command isn't cut off: the deploy, which starts from the beginning, waits for it and then runs it again. So a command must be safe to repeat, as migration tools are. The ⓘ says it.
 
@@ -38,7 +38,7 @@ Most apps with a database need a step between "built" and "live": the migration.
 ## 54.5 What it isn't
 
 - Its container is never taken for the app: the service's labels, which Docker hands on from the image, are blanked, as for a backup's helpers ([53-backups-you-can-trust.md](53-backups-you-can-trust.md) 53.2). The logs, the terminal, the health watch and the status page don't see it.
-- Its container is removed when it ends, however it ends. One left behind by a stopped Nearzero goes with the next deploy, or when the app is deleted.
+- Its container is removed when it ends, however it ends. One left behind by a stopped Nearzero goes with the app's next deploy, whichever kind it is (a Reload or a rollback too), or when the app is deleted. If it still runs, that deploy waits for it first.
 
 ## Acceptance
 

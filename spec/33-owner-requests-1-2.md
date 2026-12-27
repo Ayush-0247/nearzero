@@ -18,7 +18,7 @@ The look rules of 21 apply, phone width included (21.8, 32.9). Until 1.2.0-dev i
 - **Pull requests from forks are off by default.** A preview runs the pull request's code with the app's variables, so a pull request from a fork is built only when "Allow previews of pull requests from forks" is on. When it is off, the pull request shows "Not built: pull request from a fork."
 - **What happens.**
   - Opening a pull request, or pushing to it, builds and deploys a preview on the app's server. The rollout rule of 6 applies.
-  - The preview gets its own HTTPS address under the server's hostname: `pr-42-web.nolimit.example.com`.
+  - The preview gets its own HTTPS address under the server's hostname: `pr-42-web.norwood.example.com`.
   - Closing or merging the pull request removes the preview's container, address, certificate and volumes. Nothing of it stays on the server.
 - **Feedback on the pull request.**
   - One comment on the pull request shows the preview's address and status (Building, Ready, Failed, Removed). It is updated in place, never one comment per push.
@@ -126,7 +126,8 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
   - The log's first line after the fetch says "Using the Compose file that ran for 4f2a91c." Nearzero's additions are made again for the rollback, with its own deployment label and today's hostnames. The saved additions are a record of what ran, and give the built tags the target ran.
   - Built services: when every tag the target ran is on the server (`image.list` by reference), nothing is built, and the log says "Using the images built for 4f2a91c; nothing is rebuilt." The rollback runs those tags and records them in `image`.
   - When any of them is gone, the whole stack is built again, with the rollback's own tags, and the log says "The image for 4f2a91c was cleaned up, so it is built again."
-  - A built service that names its own image (`image:` beside `build:`) has no version kept, since each build replaces it. So the stack is built again: "web names its own image, which each build replaces, so 4f2a91c is built again."
+  - A built service that names its own image (`image:` beside `build:`) has no version kept, since each build replaces it. So the stack is built again: "web names its own image, which each build replaces, so 4f2a91c is built again." On the Nearzero host every built image has a name for its version (58.2), so there it is kept like any other.
+  - A service that runs an image another service of the file builds goes with that service: it has no digest of its own, and nothing is pulled for it.
   - Pulled services: "web and db run the exact images 4f2a91c pulled, by digest." One with no digest recorded runs its tag as written: "db isn't pinned: no digest was recorded for it, so it runs postgres:17 as that tag is today."
   - A stack from a repository fetches the target's commit with today's connection even when nothing is built: the files its Compose file reads (bind mounts, env files, build contexts) go back with it. The Compose file's path is the target's own.
   - It goes by the target's record. A pasted-YAML version runs as pasted YAML, whatever the source is today. A repository version of a service that now deploys pasted YAML fails before anything changes: "4f2a91c came from a Git repository, and this Compose service no longer deploys from one, so it can't be brought back. Deploy the version you want instead." One with no commit recorded fails too: "This version's commit wasn't recorded, so its files can't be fetched again. Deploy the commit you want instead."
@@ -216,7 +217,7 @@ What building the console settled (2026-12-11):
   - Every server runs the same image.
   - A deploy counts as Active only when every named server is serving the new version. If one server fails, the deploy is Failed and that server keeps its old version.
 - **Addresses.**
-  - Each server keeps its own hostname (`web.nolimit.example.com`).
+  - Each server keeps its own hostname (`web.norwood.example.com`).
   - A domain shared by all the app's servers needs one DNS record per server. The Domains page lists them: "Add these 2 records".
   - With Nearzero's managed DNS zone, Nearzero adds the records itself. It removes a server's record while that server is Not reporting, and adds it back when the server returns.
 - **A server goes down.**
@@ -244,7 +245,7 @@ What building the console settled (2026-12-11):
 
 Built differently in 37.1 (2026-12-14): Nearzero reads each server's request log instead of each runner sending requests in batches.
 
-Since 32.21, nothing new is deployed on the Nearzero host. Analytics (13) reads only the host's router, so apps deployed after that change aren't counted. The owner chose to fix this in 1.2.0-dev rather than delay 1.1.0-dev.
+Since 32.21, nothing new is deployed on the Nearzero host (unless an administrator turns it on, 58). Analytics (13) reads only the host's router, so apps deployed after that change aren't counted. The owner chose to fix this in 1.2.0-dev rather than delay 1.1.0-dev.
 
 - **Every server's requests.** Each server's runner reads its own router's request log and sends the requests to Nearzero over the runner link (D1), in batches. Analytics shows them with the host's, with the same columns, filters, long-text cuts (32.19) and countries (32.20).
 - **Which server.** A Server column and filter show which server answered. Members see only requests to services they were given (32.13), and a server they weren't given reads "another server" (32.11).

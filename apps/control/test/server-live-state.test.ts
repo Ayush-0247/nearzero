@@ -140,7 +140,7 @@ async function openStream(serverId: string) {
 async function addServer(): Promise<string> {
   const key = await owner.post("/ssh-keys", { name: "deploy", ...ed25519 });
   const created = await owner.post("/servers", {
-    name: "nolimit",
+    name: "norwood",
     sshKeyId: key.body.key.id,
     address: "203.0.113.50",
     sshUser: "ubuntu",

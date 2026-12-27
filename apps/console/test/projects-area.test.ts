@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { connectionUrl, encodeCredential, MASK, publicHint } from "../src/lib/connection.ts";
-import type { ServiceView } from "../src/lib/data/index.ts";
+import type { ServerTarget, ServiceView } from "../src/lib/data/index.ts";
 import { startDeploy } from "../src/lib/deploys.ts";
 import { nameHint, variablesHint } from "../src/lib/environments.ts";
 import {
@@ -19,6 +19,7 @@ import {
   canvasDetail,
   databaseSettings,
   NO_SERVER_MESSAGE,
+  offersHost,
   onCanvas,
   SERVICE_PORT_HINT,
   SERVICE_STATUS,
@@ -393,14 +394,28 @@ describe("services on the Overview (spec 05 5.2)", () => {
     });
   });
 
-  test("the server picker: the ready servers only, never the Nearzero host (spec 32.21)", () => {
-    const choices = serverChoices([
-      { id: "host", name: "Nearzero host", readiness: "ready", host: true },
-      { id: "s2", name: "builder", readiness: "setup_needed", host: false },
-      { id: "s1", name: "eu-1", readiness: "ready", host: false },
-      { id: "s3", name: "us-1", readiness: "ready", host: false },
-      { id: "s4", name: "asia-1", readiness: "inactive", host: false },
-    ]);
+  test("the server picker: the ready servers, and the Nearzero host only while it takes apps (spec 58)", () => {
+    const server = (id: string, name: string, readiness: ServerTarget["readiness"]) => ({
+      id,
+      name,
+      readiness,
+      host: false,
+      takesServices: true,
+    });
+    const host = (takesServices: boolean, readiness: ServerTarget["readiness"] = "ready") => ({
+      id: "host",
+      name: "Nearzero host",
+      readiness,
+      host: true,
+      takesServices,
+    });
+    const servers = [
+      server("s2", "builder", "setup_needed"),
+      server("s1", "eu-1", "ready"),
+      server("s3", "us-1", "ready"),
+      server("s4", "asia-1", "inactive"),
+    ];
+    const choices = serverChoices([host(false), ...servers]);
     expect(choices).toEqual([
       { id: "s1", label: "eu-1" },
       { id: "s3", label: "us-1" },
@@ -411,9 +426,21 @@ describe("services on the Overview (spec 05 5.2)", () => {
       { value: "s3", label: "us-1", selected: false },
     ]);
     // With only the host, or nothing ready, there's nothing to pick: the dialogs say so.
-    expect(
-      serverChoices([{ id: "host", name: "Nearzero host", readiness: "ready", host: true }]),
-    ).toEqual([]);
+    expect(serverChoices([host(false)])).toEqual([]);
+    // Turned on, it comes after the person's own servers, and by itself it is the choice.
+    expect(serverChoices([host(true), ...servers]).map((choice) => choice.id)).toEqual([
+      "s1",
+      "s3",
+      "host",
+    ]);
+    expect(serverChoices([host(true)])).toEqual([{ id: "host", label: "Nearzero host" }]);
+    expect(serverChoices([host(true, "inactive")])).toEqual([]);
+    // "Use this server" is for an instance administrator, while it's off and could take a deploy.
+    expect(offersHost([host(false)], true)).toBe(true);
+    expect(offersHost([host(false)], false)).toBe(false);
+    expect(offersHost([host(true)], true)).toBe(false);
+    expect(offersHost([host(false, "inactive")], true)).toBe(false);
+    expect(offersHost(servers, true)).toBe(false);
     expect(serverChoices([])).toEqual([]);
     expect(serverOptions([])).toEqual([]);
   });
@@ -429,8 +456,7 @@ describe("services on the Overview (spec 05 5.2)", () => {
     ];
     for (const path of dialogs) {
       const source = readFileSync(resolve(SRC, path), "utf8");
-      expect(source).toContain("serverOptions(");
-      expect(source).toContain("{NO_SERVER_MESSAGE}");
+      expect(source).toContain("<ServerField");
       expect(source).not.toContain("Nearzero (local)");
     }
     // The pages that give the dialogs their servers build them with serverChoices.

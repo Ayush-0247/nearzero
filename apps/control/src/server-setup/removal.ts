@@ -22,6 +22,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { Logger } from "../log.ts";
+import { refuseWhileServerMoves } from "../project-moves/held.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { revokeRunner } from "../runners/credentials.ts";
 import { forgetServerDomains } from "../servers/servers.ts";
@@ -272,6 +273,7 @@ export async function startServerRemoval(
     if (await serverRestarting(trx, serverId, services.log)) {
       throw new AppError("conflict", SERVER_RESTART_TEXT.busy(server.name));
     }
+    await refuseWhileServerMoves(trx, server);
     const ids =
       // A preview goes with its app (spec 33.1), never as a service of its own.
       (

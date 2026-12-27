@@ -162,11 +162,48 @@ export async function checkName(
   return finish({ ...withAddresses, status: "points_elsewhere" }, now);
 }
 
+/** How long a page waits for lookups before it is drawn without them. */
+const PAGE_WAIT_MS = 2_500;
+
+/**
+ * A lookup's answer for a page. Where the resolvers can't be reached (a network that lets no DNS
+ * out), every lookup takes its full 10 seconds, and the page with it; so after a moment the page
+ * gets `otherwise` instead. The lookup goes on, and the next look has its answer.
+ */
+export async function soon<T>(
+  work: Promise<T>,
+  otherwise: () => T,
+  waitMs = PAGE_WAIT_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(otherwise()), waitMs);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The result of a lookup that got no answer. */
+export function unanswered(name: string, expected: string | null, now = Date.now()): DnsCheck {
+  return finish(
+    { name, expected, addresses: [], ipv6: [], proxiedBy: null, status: "lookup_failed" },
+    now,
+  );
+}
+
 /** A random name under a wildcard, checked to see whether the wildcard record exists. */
 export function wildcardProbe(parent: string, random: (size: number) => Uint8Array): string {
   const bytes = random(6);
   const label = `nz${Array.from(bytes, (b) => b.toString(36).padStart(2, "0").slice(-2)).join("")}`;
   return `${label}.${parent}`;
+}
+
+/** The zone taken for a name when nothing says which it is: its last two labels. */
+export function likelyZone(name: string): { zone: string; nameservers: string[] } {
+  return { zone: name.replace(/^\*\./, "").split(".").slice(-2).join("."), nameservers: [] };
 }
 
 /**
@@ -189,7 +226,7 @@ export async function findZone(
       if (!(error instanceof LookupError) || error.kind === "failed") break;
     }
   }
-  return { zone: labels.slice(-2).join("."), nameservers: [] };
+  return likelyZone(name);
 }
 
 /** Statuses a second look at the name's own nameservers may turn into "points here". */
@@ -297,11 +334,18 @@ export class CachedChecks {
   async zone(name: string): Promise<{ zone: string; nameservers: string[] }> {
     const key = name.replace(/^\*\./, "");
     const hit = this.#zones.get(key);
-    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value;
+    // A zone nothing answered for is a guess: it is asked again sooner.
+    const keepMs = hit && hit.value.nameservers.length === 0 ? 60_000 : 10 * 60_000;
+    if (hit && Date.now() - hit.at < keepMs) return hit.value;
     const value = await findZone(this.#lookup(), key);
     this.#zones.set(key, { at: Date.now(), value });
     if (this.#zones.size > 5_000) this.#zones.clear();
     return value;
+  }
+
+  /** The last answer about a name, however old, for a page that can't wait for a new one. */
+  last(name: string, expected: string | null): DnsCheck | null {
+    return this.#checks.get(`${name}|${expected ?? ""}`)?.value ?? null;
   }
 
   forget(name: string): void {

@@ -2,6 +2,7 @@ import {
   AppError,
   createServerRequestSchema,
   hostAllowanceRequestSchema,
+  hostDeploysRequestSchema,
   isManagedRouterFile,
   ROUTER_FILE_MAX_BYTES,
   ROUTER_FILE_MESSAGES,
@@ -40,8 +41,9 @@ import type { StreamEvent } from "../runners/streams.ts";
 import { loadServerAccess } from "../server-setup/connection.ts";
 import { controlAddressView } from "../server-setup/reach.ts";
 import { startServerRemoval } from "../server-setup/removal.ts";
+import { hostTakesServices } from "../services/placement.ts";
 import type { ControlServices } from "../services.ts";
-import { hostView, listHostAllowances, setHostAllowance } from "./host.ts";
+import { hostView, listHostAllowances, setHostAllowance, setHostDeploys } from "./host.ts";
 import { createServer, getServer, listServers, loadView, updateServer } from "./servers.ts";
 import { sshTerminal } from "./ssh-terminal.ts";
 import { reachableContainer, resolveRouteTarget, resolveTarget, type Target } from "./targets.ts";
@@ -150,12 +152,18 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
   // ---- Deploy targets and the Nearzero host
 
   // The servers the person can use, and the Nearzero host when they may use it: the services
-  // already there keep deploying, and pages name the host. No new service goes there (spec
-  // 32.21), so the create dialogs leave it out.
+  // already there keep deploying, and pages name the host. The create dialogs offer it only
+  // while it takes new services (spec 58).
   app.get("/servers/targets", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const servers = await listServers(services, actor);
-    const targets: { id: string; name: string; readiness: string; host: boolean }[] = [];
+    const targets: {
+      id: string;
+      name: string;
+      readiness: string;
+      host: boolean;
+      takesServices: boolean;
+    }[] = [];
     if (actor.access.can("host.use")) {
       const runner = await hostRunnerView(services);
       targets.push({
@@ -163,10 +171,17 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
         name: "Nearzero host",
         readiness: runner.state === "online" ? "ready" : "inactive",
         host: true,
+        takesServices: await hostTakesServices(services.db),
       });
     }
     for (const server of servers) {
-      targets.push({ id: server.id, name: server.name, readiness: server.readiness, host: false });
+      targets.push({
+        id: server.id,
+        name: server.name,
+        readiness: server.readiness,
+        host: false,
+        takesServices: true,
+      });
     }
     return c.json({ targets });
   });
@@ -184,6 +199,17 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/host", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json({ host: await hostView(services, actor) });
+  });
+
+  /** Lets new services go on the machine Nearzero runs on, or stops that (spec 58.1). */
+  app.put("/host/deploys", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const { on } = await readBody(c, hostDeploysRequestSchema);
+    await setHostDeploys(services, actor, on);
+    return c.json({
+      on,
+      message: on ? "Apps can run on this server now" : "New apps no longer go on this server",
+    });
   });
 
   app.get("/host/allowed-workspaces", async (c) => {

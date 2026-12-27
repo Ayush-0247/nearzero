@@ -8,6 +8,7 @@ import {
   checkRows,
   HOST_SERVER_ID,
   isProductionEnvironment,
+  MOVING_REFUSAL,
   type PendingChanges,
   publicSecretWarnings,
   type ScreenshotView,
@@ -32,6 +33,7 @@ import {
   type ServiceDeploySummary,
 } from "../deploys/records.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { refuseOnServerLeaving } from "../project-moves/held.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import { screenshotOf, screenshotsOf } from "../screenshots/records.ts";
@@ -83,6 +85,7 @@ export const SERVICE_COLUMNS = [
   "s.public_port",
   "s.public_port_note",
   "s.deleting_run_id",
+  "s.moving_id",
   "s.preview_of",
   "s.preview_number",
   "s.created_at",
@@ -107,6 +110,7 @@ const SERVICE_RETURNING = [
   "public_port",
   "public_port_note",
   "deleting_run_id",
+  "moving_id",
   "preview_of",
   "preview_number",
   "created_at",
@@ -141,6 +145,8 @@ export interface ServiceView {
   publicPortNote: string | null;
   copyGroupId: string | null;
   deleting: boolean;
+  /** Its project is being moved to another workspace, so nothing of it can change now. */
+  moving: boolean;
   createdAt: string;
   updatedAt: string;
   can: {
@@ -194,6 +200,7 @@ export function serviceView(
     publicPortNote: row.public_port_note,
     copyGroupId: row.copy_group_id,
     deleting: row.deleting_run_id !== null,
+    moving: row.moving_id !== null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     can: {
@@ -256,7 +263,10 @@ async function insertService(
   services: ControlServices,
   record: NewService,
 ): Promise<ServiceRow> {
-  if (record.placement !== null) await refuseWhileDeleting(db, record.placement);
+  if (record.placement !== null) {
+    await refuseWhileDeleting(db, record.placement);
+    await refuseOnServerLeaving(db, record.placement);
+  }
   const id = randomUUID();
   const appName = await uniqueAppName(db, record.appNameBase);
   const made = record.make({ appName, generatePassword: () => generatePassword() });
@@ -540,11 +550,17 @@ export function duplicateServiceName(): AppError {
   });
 }
 
-/** Refuses changes to a project while it is being deleted. */
+/** Refuses changes to a project while it is being deleted, or moved to another workspace. */
 export async function refuseWhileProjectDeleting(
   db: Db,
   project: { id: string; name: string },
 ): Promise<void> {
+  const held = await db
+    .selectFrom("project")
+    .select("moving_id")
+    .where("id", "=", project.id)
+    .executeTakeFirst();
+  if (held?.moving_id) throw new AppError("conflict", MOVING_REFUSAL);
   const running = await db
     .selectFrom("delete_run")
     .select("id")
@@ -605,21 +621,26 @@ export function translateUniqueViolation(error: unknown): unknown {
   return error;
 }
 
-/**
- * Creates a service and adds linked copies to every other environment of the project where the
- * person may add services. All or nothing: either every record is made, or none.
- */
 export interface CreateServiceOptions {
   /**
    * Why the copy for another environment is left out, or null to make it: the Agent leaves
    * production out while its production changes are off (B1-56).
    */
   skipCopy?: (environment: { id: string; name: string }) => string | null;
+  /**
+   * Another environment's copy starts with these variables instead of the names alone: a
+   * template's passwords and keys, made again for each copy (spec 56.3).
+   */
+  copyVariables?: () => { name: string; value: string }[];
+  /** The template it was made from, for the audit log. */
+  template?: string;
 }
 
 /**
- * Every route and Agent tool creates services here: on one of the person's servers, never on
- * the Nearzero host (spec 32.21).
+ * Creates a service and adds linked copies to every other environment of the project where the
+ * person may add services. All or nothing: either every record is made, or none.
+ *
+ * Every route and Agent tool creates services here, on a server the person can use.
  */
 export async function createService(
   services: ControlServices,
@@ -629,13 +650,13 @@ export async function createService(
   options: CreateServiceOptions = {},
 ): Promise<CreateServiceResult> {
   await actor.access.require("service.create", { kind: "environment", id: environmentId });
-  const placement = await choosePlacement(actor, input.serverId);
+  const placement = await choosePlacement(services.db, actor, input.serverId);
   return createServiceAt(services, actor, environmentId, placement, input, options);
 }
 
 /**
  * createService once the server is settled. No route or Agent tool calls it: the tests use it
- * to set up services from before 32.21 that are already on the Nearzero host.
+ * to set up services that are on the Nearzero host while it takes no new ones.
  */
 export async function createServiceAt(
   services: ControlServices,
@@ -758,7 +779,9 @@ export async function createServiceAt(
             trx,
             services.secrets,
             serviceVariablesOwner(copy),
-            blankValues(ownText),
+            options.copyVariables
+              ? textFromRows("", options.copyVariables())
+              : blankValues(ownText),
             { by: actor.personId },
           );
         }
@@ -787,6 +810,7 @@ export async function createServiceAt(
       environment: environment.name,
       appName: created.original.app_name,
       alsoAddedTo: names,
+      ...(options.template ? { template: options.template } : {}),
     },
   });
   const notes = created.original.public_port_note ? [created.original.public_port_note] : [];

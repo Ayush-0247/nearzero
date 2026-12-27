@@ -15,7 +15,15 @@ import {
   type TargetInfo,
   wildcardRecord,
 } from "./addresses.ts";
-import { type DnsCheck, dnsChecks, dnsMessage, wildcardProbe } from "./dns-check.ts";
+import {
+  type DnsCheck,
+  dnsChecks,
+  dnsMessage,
+  likelyZone,
+  soon,
+  unanswered,
+  wildcardProbe,
+} from "./dns-check.ts";
 import { withoutHostnameOn } from "./hostnames.ts";
 import { detectProvider, providerSteps, recordTitle } from "./providers.ts";
 
@@ -93,6 +101,20 @@ export async function checkWildcard(services: ControlServices, target: TargetInf
   return named;
 }
 
+/**
+ * checkWildcard for a page that shows many things besides: without an answer in a moment it is
+ * the last one, or "couldn't look up", and Check again waits for a new one.
+ */
+async function wildcardForPage(services: ControlServices, target: TargetInfo) {
+  const parent = automaticParent(services, target);
+  if (!parent) return null;
+  const known = wildcardCache.get(services)?.get(`${parent}|${target.ipv4 ?? ""}`);
+  return soon<DnsCheck | null>(
+    checkWildcard(services, target),
+    () => known ?? unanswered(`*.${parent}`, target.ipv4),
+  );
+}
+
 /** The panel's one line about HTTPS, and where the docs say more (spec 32.3). */
 export const HTTPS_HELP = "Certificates are free, come from Let's Encrypt, and renew on their own.";
 export const HTTPS_LEARN_MORE = "https://nearzero.dev/docs/domains-and-https";
@@ -122,9 +144,9 @@ export const ADDRESS_STATUS_LABELS: Record<AddressStatus, string> = {
  */
 export interface AppAddressView {
   targetId: string;
-  /** "Nolimit", or "Nearzero host". */
+  /** "Norwood", or "Nearzero host". */
   server: string;
-  /** The wildcard its apps get addresses under, like *.nolimit.example.com. */
+  /** The wildcard its apps get addresses under, like *.norwood.example.com. */
   hostname: string;
   status: AddressStatus;
   statusLabel: string;
@@ -172,7 +194,7 @@ export function appAddress(input: {
   const { target, record, zone, check } = input;
   const hostname = record.name;
   const under = hostname.replace(/^\*\./, "");
-  // In a sentence: "Nolimit", or "the Nearzero host".
+  // In a sentence: "Norwood", or "the Nearzero host".
   const server = target.host ? "the Nearzero host" : target.name;
   const ip = target.ipv4 ?? "";
   const setUp = input.readiness === "host" || serverIsSetUp(input.readiness);
@@ -250,7 +272,7 @@ export async function automaticCard(
     ...(actor.access.can("host.use") ? [HOST_TARGET] : []),
     ...servers.map((server) => server.id),
   ];
-  const described = await describeTargets(services, ids);
+  const described = await describeTargets(services, ids, { forPage: !fresh });
   const targets = ids
     .map((id) => described.get(id))
     .filter((info): info is TargetInfo => info !== undefined);
@@ -274,6 +296,11 @@ export async function automaticCard(
   };
 }
 
+function zoneOf(services: ControlServices, name: string, fresh: boolean) {
+  const found = dnsChecks(services).zone(name);
+  return fresh ? found : soon(found, () => likelyZone(name));
+}
+
 async function recordRow(
   services: ControlServices,
   actor: WorkspaceActor,
@@ -283,8 +310,8 @@ async function recordRow(
 ) {
   const record = wildcardRecord(services, target);
   const [check, found] = await Promise.all([
-    checkWildcard(services, target, fresh),
-    record ? dnsChecks(services).zone(record.name) : Promise.resolve(null),
+    fresh ? checkWildcard(services, target, true) : wildcardForPage(services, target),
+    record ? zoneOf(services, record.name, fresh) : Promise.resolve(null),
   ]);
   const badge = check ? badgeOf(check) : "couldnt_check";
   const without = (await withoutHostnameOn(services, actor, target.id)).length;

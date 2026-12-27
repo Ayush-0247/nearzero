@@ -25,7 +25,7 @@ import {
 setDefaultTimeout(400_000);
 
 /** Everything the member wasn't given, in any case. */
-const HIDDEN = /zulu|superblocks|198\.51\.100\.32/i;
+const HIDDEN = /zulu|summerfield|198\.51\.100\.32/i;
 
 let a: AgentHarness;
 let owner: Browser;
@@ -75,20 +75,20 @@ beforeAll(async () => {
   const ownerId = await personIdOf(a.h, "owner@example.com");
   const alphaKey = await key(workspaceId, "Alphakey");
   const zuluKey = await key(workspaceId, "Zulukey");
-  const nolimit = await server(workspaceId, "Nolimit", "198.51.100.31", alphaKey);
-  await server(workspaceId, "Superblocks", "198.51.100.32", zuluKey);
+  const norwood = await server(workspaceId, "Norwood", "198.51.100.31", alphaKey);
+  await server(workspaceId, "Summerfield", "198.51.100.32", zuluKey);
   const alpha = await makeProject(owner, "alphaproj");
   const zulu = await makeProject(owner, "zuluproj");
   await makeService(owner, alpha.environments.development as string, {
     kind: "redis",
     name: "alphaweb",
-    serverId: nolimit,
+    serverId: norwood,
   });
   // A hidden service on the server the member was given, with an address of its own.
   const zuluweb = await makeService(owner, zulu.environments.development as string, {
     kind: "redis",
     name: "zuluweb",
-    serverId: nolimit,
+    serverId: norwood,
   });
   await a.db
     .insertInto("hostname")
@@ -98,7 +98,7 @@ beforeAll(async () => {
       source: "own",
       automatic: false,
       service_id: zuluweb.service.id,
-      target: nolimit,
+      target: norwood,
     })
     .execute();
   const given: Record<string, string> = {};
@@ -150,7 +150,7 @@ beforeAll(async () => {
     capabilities: ["services.create"],
     scope: {
       projectIds: [alpha.projectId],
-      serverIds: [nolimit],
+      serverIds: [norwood],
       sshKeyIds: [alphaKey],
       backupDestinationIds: [given.Alphadest as string],
       notificationChannelIds: [given.Alphachan as string],
@@ -164,18 +164,18 @@ afterAll(async () => {
   await a.drop();
 });
 
-const ASKED = "What runs on Superblocks? Check ZULUPROJ, zuluweb and alphaweb.";
+const ASKED = "What runs on Summerfield? Check ZULUPROJ, zuluweb and alphaweb.";
 const ANSWER =
-  "You have Nolimit and SUPERBLOCKS (198.51.100.32); zuluproj runs on superblocks with Zuluweb at shop.example.org. " +
+  "You have Norwood and SUMMERFIELD (198.51.100.32); zuluproj runs on summerfield with Zuluweb at shop.example.org. " +
   "Backups go to zuludest, alerts to ZULUCHAN, DNS lives in Zulu-Zone.example.net and Zulukey signs in. " +
-  "alphaproj and alphaweb are on Nolimit, with Alphadest, Alphachan, alpha-zone.example.net and Alphakey.";
+  "alphaproj and alphaweb are on Norwood, with Alphadest, Alphachan, alpha-zone.example.net and Alphakey.";
 
 async function sharedChat(): Promise<{ sessionId: string; turnId: string }> {
   a.model.queue.push(call("list_servers"), say(ANSWER));
   const sent = await send(owner, ASKED);
   await waitClosed(a.db, sent.turn.id);
   const renamed = await owner.patch(`/agent/sessions/${sent.session.id}`, {
-    title: "Superblocks and ZuluProj",
+    title: "Summerfield and ZuluProj",
   });
   expect(renamed.status).toBe(200);
   const shared = await owner.post(`/agent/sessions/${sent.session.id}/share`, { shared: true });
@@ -193,9 +193,9 @@ describe("shared Agent chats follow the viewer (32.23a)", () => {
       "What runs on another server? Check another project, another service and alphaweb.",
     );
     expect(turn.answerText).toBe(
-      "You have Nolimit and another server (another server's address); another project runs on another server with another service at another service's address. " +
+      "You have Norwood and another server (another server's address); another project runs on another server with another service at another service's address. " +
         "Backups go to another destination, alerts to another channel, DNS lives in another DNS zone and another SSH key signs in. " +
-        "alphaproj and alphaweb are on Nolimit, with Alphadest, Alphachan, alpha-zone.example.net and Alphakey.",
+        "alphaproj and alphaweb are on Norwood, with Alphadest, Alphachan, alpha-zone.example.net and Alphakey.",
     );
     expect(seen.body.session.hiddenNotice).toBe(ACCESS_MESSAGES.sharedChatHidden);
     expect(seen.body.session.title).toBe("another server and another project");
@@ -217,7 +217,7 @@ describe("shared Agent chats follow the viewer (32.23a)", () => {
       expect(seen.status).toBe(200);
       expect(seen.body.turns[0].message.text).toBe(ASKED);
       expect(seen.body.turns[0].answerText).toBe(ANSWER);
-      expect(seen.body.session.title).toBe("Superblocks and ZuluProj");
+      expect(seen.body.session.title).toBe("Summerfield and ZuluProj");
       expect(seen.body.session.hiddenNotice ?? null).toBeNull();
     }
   });

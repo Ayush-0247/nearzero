@@ -105,7 +105,7 @@ export function recordedDigests(
 ): Record<string, string> {
   const images: Record<string, string> = {};
   for (const item of inventory) {
-    if (item.build) continue;
+    if (item.build || item.builtHere) continue;
     const digest = reported?.[item.name] ?? pinned[item.name];
     if (typeof digest === "string" && digest.includes("@sha256:")) images[item.name] = digest;
   }
@@ -226,7 +226,8 @@ export async function composeRollbackImages(
       for (const [name, tag] of tags) images[name] = tag;
     }
   }
-  const pulled = inventory.filter((item) => !item.build);
+  // One that runs an image built here gets it with the service that builds it.
+  const pulled = inventory.filter((item) => !item.build && !item.builtHere);
   const pinned = pulled.filter((item) => rollback.files.images[item.name] !== undefined);
   for (const item of pinned) images[item.name] = rollback.files.images[item.name] as string;
   if (pinned.length > 0) {

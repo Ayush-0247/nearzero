@@ -27,6 +27,8 @@
   - If the project changed after the plan was shown, the delete is refused and the plan reloads.
   - If the platform restarted mid-delete, the dialog says the delete is no longer tracked and offers to start it again.
 
+- **Move to another workspace** (owners and admins of both): [55-move-a-project-to-another-workspace.md](55-move-a-project-to-another-workspace.md).
+
 **Acceptance**
 - A project with services on two servers deletes completely: afterwards neither server has any container, volume, folder, image, route or DNS record of it.
 - A member who cannot delete one of the services sees why and nothing is deleted.

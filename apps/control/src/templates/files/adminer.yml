@@ -1,0 +1,5 @@
+services:
+  adminer:
+    image: adminer:6.3.4
+    restart: unless-stopped
+    expose: ["8080"]

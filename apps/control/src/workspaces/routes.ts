@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { hasCapability } from "../access/evaluate.ts";
 import { recordAudit } from "../audit/audit.ts";
 import { workspaceDomainsCleanup } from "../domains/background.ts";
+import { showsStarNote } from "../first-deployment/state.ts";
 import { auditActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
@@ -109,6 +110,8 @@ export function workspaceRoutes(services: ControlServices): Hono<AppEnv> {
         // shows only to people with somewhere to run one (spec 12.1, R3-31, 32.13).
         ...(await workspaceSurfaces(services, actor)),
       },
+      // The thank you after this person's deployment was the workspace's first (spec 57.2).
+      starNote: await showsStarNote(db, actor),
     });
   });
 

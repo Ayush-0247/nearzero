@@ -27,6 +27,7 @@ import { legacyWebhookRoutes } from "./migration/webhook-paths.ts";
 import { monitoringRoutes } from "./monitoring/routes.ts";
 import { notificationRoutes } from "./notifications/routes.ts";
 import { previewRoutes } from "./previews/routes.ts";
+import { MOVE_PART_PATH, runnerMoveRoutes } from "./project-moves/relay.ts";
 import { projectAreaRoutes } from "./projects/area.ts";
 import { runnerGatewayRoutes } from "./runners/gateway.ts";
 import { screenshotRoutes } from "./screenshots/routes.ts";
@@ -99,7 +100,9 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
     },
   });
   api.use("*", (c, next) =>
-    UPLOAD_PATH.test(c.req.path) || AGENT_UPLOAD_PATH.test(c.req.path)
+    UPLOAD_PATH.test(c.req.path) ||
+    AGENT_UPLOAD_PATH.test(c.req.path) ||
+    MOVE_PART_PATH.test(c.req.path)
       ? next()
       : WEBHOOK_PATH.test(c.req.path)
         ? webhookLimit(c, next)
@@ -144,6 +147,8 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   // What a move from 0.1.x keeps working (spec 29.5): a runner's download of a volume archive
   // it restores, the old webhook addresses (answered like 1.0's own) and old console addresses.
   api.route("/", runnerMigrationRoutes(shared));
+  // Handing a moved project's data from one server to another (spec 55.3).
+  api.route("/", runnerMoveRoutes(shared));
   api.route(
     "/",
     legacyWebhookRoutes(shared, async (path, init, env) =>

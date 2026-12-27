@@ -3,6 +3,7 @@ import { join as joinPath } from "node:path";
 import { PRODUCT_NAME, VERSION } from "@nearzero/shared";
 import { AccessLogRuntime, attachAccessLog } from "./access-log/runtime.ts";
 import { startLeftStopped } from "./backups/handlers.ts";
+import { removeLeftHelpers, removeLeftScratch } from "./backups/helpers.ts";
 import { removeLeftTests } from "./backups/restore-test.ts";
 import { PULLED_IMAGES_FILE, recordPulledImages } from "./builds/pulled-images.ts";
 import { type RunnerConfig, readConfig } from "./config.ts";
@@ -19,6 +20,7 @@ import { attachDomains, DomainsRuntime, domainsSettings } from "./domains/runtim
 import { type ControlLink, linkFetch } from "./link/link.ts";
 import { createLog, type Log } from "./log.ts";
 import { systemInfo } from "./metrics.ts";
+import { removeLeftCopies } from "./moves/handlers.ts";
 import { attachRouterFirewall, RouterFirewallRuntime } from "./router/firewall-runtime.ts";
 import { Router } from "./router/router.ts";
 import { RunnerSession } from "./session.ts";
@@ -378,6 +380,10 @@ async function serve(options: {
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+  // Helpers of backups and restores this runner never finished (spec 53.2): gone before anything
+  // they were copying or filling runs again.
+  const helpers = await removeLeftHelpers(docker).catch(() => 0);
+  if (helpers > 0) log.info("removed helpers of unfinished backups", { containers: helpers });
   // Containers a backup or restore stopped before this runner was last stopped (C2-02).
   const restarted = await startLeftStopped(docker, config.workDirectory, log).catch(() => []);
   if (restarted.length > 0) {
@@ -386,6 +392,10 @@ async function serve(options: {
   // What a restore test left behind when this runner was last stopped (spec 53.2).
   const cleaned = await removeLeftTests(docker).catch(() => 0);
   if (cleaned > 0) log.info("removed what unfinished restore tests left", { tests: cleaned });
+  await removeLeftScratch(docker).catch(() => 0);
+  // And what a copy to another server left (spec 55.3).
+  const copies = await removeLeftCopies(docker, config.workDirectory).catch(() => 0);
+  if (copies > 0) log.info("removed what unfinished copies between servers left", { copies });
   await running.run();
   // Stopped commands clean up first (a backup starts what it stopped), within the stop grace.
   await running.drain(15_000);

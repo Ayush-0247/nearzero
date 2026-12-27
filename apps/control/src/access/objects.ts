@@ -20,6 +20,8 @@ export interface AccessTarget {
   environmentId?: string;
   /** For a pull request preview's service: its app, whose rights it has (spec 33.1). */
   previewOf?: string;
+  /** Its project is being moved to another workspace (spec 55.5): it can be read, not changed. */
+  moving?: boolean;
   /** For Git accounts: who connected it, and whether it is shared with the whole workspace. */
   ownerPersonId?: string;
   sharedWithWorkspace?: boolean;

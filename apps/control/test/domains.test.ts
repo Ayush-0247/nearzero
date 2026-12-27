@@ -640,6 +640,66 @@ describe("hostnames at deploy (spec 10.2)", () => {
     expect(server.of("router.write")).toHaveLength(2);
   });
 
+  test("resolvers that don't answer hold the page for a moment, not for the whole lookup", async () => {
+    const domains = harness.services.domains;
+    // A platform domain nothing was looked up under yet, and a server named by its hostname.
+    domains.platformDomain = "slow.example.com";
+    const named = "box.slow.example.com";
+    records.set(`*.${LABEL}.slow.example.com`, [SERVER_IP]);
+    records.set(named, [SERVER_IP]);
+    const { service } = await app("server", "slow");
+    records.set("shop.example.org", [SERVER_IP]);
+    const added = await owner.post("/domains/hostnames", {
+      hostname: "shop.example.org",
+      connect: { serviceId: service.id },
+    });
+    expect(added.status).toBe(201);
+    const line = async () => {
+      const card = await owner.get("/domains/automatic");
+      return card.body.card.rows.find(
+        (item: { target: { id: string } }) => item.target.id === serverId,
+      );
+    };
+    const timed = async <T>(work: () => Promise<T>) => {
+      const from = performance.now();
+      return { answer: await work(), ms: performance.now() - from };
+    };
+    lookups.delayMs = 6_000;
+    try {
+      const first = await timed(line);
+      expect(first.ms).toBeLessThan(5_000);
+      expect(first.answer).toMatchObject({
+        badge: "couldnt_check",
+        record: { name: `*.${LABEL}.slow.example.com`, value: SERVER_IP },
+        address: { status: "couldnt_check", record: { zone: "example.com" } },
+      });
+      // The lookup went on: its answer is there for the next look, with no wait at all.
+      await Bun.sleep(6_000);
+      const second = await timed(line);
+      expect(second.ms).toBeLessThan(2_000);
+      expect(second.answer.badge).toBe("points_here");
+
+      await harness.test.db
+        .updateTable("server")
+        .set({ address: named })
+        .where("id", "=", serverId)
+        .execute();
+      const list = await timed(() => owner.get("/domains/hostnames"));
+      expect(list.ms).toBeLessThan(5_000);
+      expect(list.answer.body.hostnames.map((row: { hostname: string }) => row.hostname)).toEqual([
+        "shop.example.org",
+      ]);
+    } finally {
+      lookups.delayMs = 0;
+      domains.platformDomain = DOMAIN;
+      await harness.test.db
+        .updateTable("server")
+        .set({ address: SERVER_IP })
+        .where("id", "=", serverId)
+        .execute();
+    }
+  });
+
   test("R3-21: Give N a hostname is offered before the record exists, and says they load once it does", async () => {
     // Only this test's services run on the server.
     await harness.test.db
@@ -744,16 +804,16 @@ describe("hostnames at deploy (spec 10.2)", () => {
 
   test("32.3: a server that isn't set up reads Not set up, on the Domains page and in its dialog", async () => {
     const added = await owner.post("/servers", {
-      name: "Nolimit",
+      name: "Norwood",
       sshKeyId: keyId,
       address: "198.51.100.77",
       sshUser: "root",
     });
     const id = added.body.server.id as string;
-    const nolimit = added.body.server.label as string;
+    const norwood = added.body.server.label as string;
     try {
       // DNS that already points here doesn't matter until setup has finished.
-      records.set(`*.${nolimit}.${DOMAIN}`, ["198.51.100.77"]);
+      records.set(`*.${norwood}.${DOMAIN}`, ["198.51.100.77"]);
       const card = await owner.get("/domains/automatic?fresh=1");
       const row = card.body.card.rows.find(
         (item: { target: { id: string } }) => item.target.id === id,
@@ -771,7 +831,7 @@ describe("hostnames at deploy (spec 10.2)", () => {
       const dns = (await owner.get(`/servers/${id}/dns-card?fresh=1`)).body.card;
       expect(dns.address).toMatchObject({
         status: "not_set_up",
-        hostname: `*.${nolimit}.${DOMAIN}`,
+        hostname: `*.${norwood}.${DOMAIN}`,
       });
       // Points elsewhere names the address and the fix, once it's set up.
       await harness.test.db
@@ -779,15 +839,15 @@ describe("hostnames at deploy (spec 10.2)", () => {
         .set({ setup_state: "ready" })
         .where("id", "=", id)
         .execute();
-      records.set(`*.${nolimit}.${DOMAIN}`, ["203.0.113.9"]);
+      records.set(`*.${norwood}.${DOMAIN}`, ["203.0.113.9"]);
       const checked = await owner.post(`/domains/targets/${id}/check`);
       expect(checked.body.row.address).toMatchObject({
         status: "points_elsewhere",
-        sentence: `*.${nolimit}.${DOMAIN} points to 203.0.113.9, not to Nolimit (198.51.100.77). Change the record's value to 198.51.100.77.`,
+        sentence: `*.${norwood}.${DOMAIN} points to 203.0.113.9, not to Norwood (198.51.100.77). Change the record's value to 198.51.100.77.`,
         pointsTo: ["203.0.113.9"],
       });
     } finally {
-      records.delete(`*.${nolimit}.${DOMAIN}`);
+      records.delete(`*.${norwood}.${DOMAIN}`);
       await deleteServerNow(harness, owner, id);
     }
   });

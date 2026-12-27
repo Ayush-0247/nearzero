@@ -13,8 +13,8 @@ import { addMember, makeProject, makeService } from "./projects.ts";
 /**
  * A workspace where every hidden thing sits beside a given one (spec 32.23a), for the tests of
  * what a member is counted, told and able to change: zuluweb shares the staging environment and
- * the Nolimit server with alphaweb. Mia, a member, was given alphaweb (which gives her staging
- * and its project too), Nolimit, the Alpha zone, and the whole qa environment of another
+ * the Norwood server with alphaweb. Mia, a member, was given alphaweb (which gives her staging
+ * and its project too), Norwood, the Alpha zone, and the whole qa environment of another
  * project, with its one app, betaweb. Ada is an admin and Olivia the owner. Every kind is
  * registered as the control plane registers it; no server has a runner unless a test connects
  * one.
@@ -48,7 +48,7 @@ export interface HiddenBeside {
   ada: Browser;
   workspaceId: string;
   miaId: string;
-  nolimit: string;
+  norwood: string;
   staging: string;
   qa: string;
   alphaweb: string;
@@ -80,9 +80,9 @@ export async function hiddenBeside(): Promise<HiddenBeside> {
       privateKey: generated.body.privateKey,
     })
   ).body.key.id;
-  const nolimit = (
+  const norwood = (
     await owner.post("/servers", {
-      name: "Nolimit",
+      name: "Norwood",
       sshKeyId: keyId,
       address: "198.51.100.41",
       sshUser: "root",
@@ -97,7 +97,7 @@ export async function hiddenBeside(): Promise<HiddenBeside> {
       await makeService(owner, environmentId, {
         kind: "application",
         name,
-        serverId: nolimit,
+        serverId: norwood,
         settings: { servicePort: 3000 },
       })
     ).service.id as string;
@@ -123,7 +123,7 @@ export async function hiddenBeside(): Promise<HiddenBeside> {
     scope: {
       serviceIds: [alphaweb],
       environmentIds: [qa],
-      serverIds: [nolimit],
+      serverIds: [norwood],
       dnsZoneIds: [alphaZone],
     },
   });
@@ -136,7 +136,7 @@ export async function hiddenBeside(): Promise<HiddenBeside> {
     ada,
     workspaceId,
     miaId,
-    nolimit,
+    norwood,
     staging,
     qa,
     alphaweb,

@@ -32,6 +32,8 @@ export interface JobContext {
  * - "task": task runs;
  * - "setup": server setups;
  * - "delete": deleting services and servers, and removing a server's runner;
+ * - "move": moving a project to another workspace (spec 55), fewer lanes, as one can copy data
+ *   for hours;
  * - "cleanup": the daily Docker cleanup of each server;
  * - "screenshot": screenshots of deployed sites (spec 43), fewer lanes, so they never crowd out
  *   anything that matters more;
@@ -45,6 +47,7 @@ export const JOB_LANES = [
   "task",
   "setup",
   "delete",
+  "move",
   "cleanup",
   "screenshot",
   "work",

@@ -22,8 +22,8 @@ import {
 
 /**
  * Spec 32.23a through the Agent: no counts of what isn't given. The key Mia was given signs in
- * to Nolimit, which she was given, and to Zulusrv, which she wasn't; zuluweb, a service she
- * wasn't given, runs beside her alphaweb on Nolimit in the same project. The Agent lists, refuses
+ * to Norwood, which she was given, and to Zulusrv, which she wasn't; zuluweb, a service she
+ * wasn't given, runs beside her alphaweb on Norwood in the same project. The Agent lists, refuses
  * and plans without naming, counting or hinting at Zulusrv or zuluweb; the owner gets names.
  */
 
@@ -39,7 +39,7 @@ let owner: Browser;
 let mia: Browser;
 let workspaceId = "";
 let keyId = "";
-let nolimit = "";
+let norwood = "";
 let alphawebId = "";
 const MIA_CAPABILITIES = [
   "ssh-keys.use",
@@ -93,20 +93,20 @@ beforeAll(async () => {
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
-  nolimit = await server(workspaceId, "Nolimit", "198.51.100.61", keyId);
+  norwood = await server(workspaceId, "Norwood", "198.51.100.61", keyId);
   await server(workspaceId, "Zulusrv", "198.51.100.62", keyId);
   const shop = await makeProject(owner, "shop");
   const development = shop.environments.development as string;
   const alphaweb = await makeService(owner, development, {
     kind: "redis",
     name: "alphaweb",
-    serverId: nolimit,
+    serverId: norwood,
   });
-  await makeService(owner, development, { kind: "redis", name: "zuluweb", serverId: nolimit });
+  await makeService(owner, development, { kind: "redis", name: "zuluweb", serverId: norwood });
   alphawebId = alphaweb.service.id;
   mia = await addMember(a.h, owner, "mia@example.com", {
     capabilities: [...MIA_CAPABILITIES],
-    scope: { serviceIds: [alphawebId], serverIds: [nolimit], sshKeyIds: [keyId] },
+    scope: { serviceIds: [alphawebId], serverIds: [norwood], sshKeyIds: [keyId] },
   });
 });
 
@@ -136,10 +136,10 @@ async function step(browser: Browser, tool: string, args: Record<string, unknown
 }
 
 describe("the Agent counts nothing Mia wasn't given (32.23a)", () => {
-  test("list_ssh_keys names Nolimit only, with no sign of another server", async () => {
+  test("list_ssh_keys names Norwood only, with no sign of another server", async () => {
     const { results, events } = await step(mia, "list_ssh_keys", {});
     expect(results).toContain("Alphakey");
-    expect(results).toContain("Nolimit");
+    expect(results).toContain("Norwood");
     expect(results).not.toContain("alsoUsedByServersYouCantSee");
     expect(results).not.toMatch(HIDDEN);
     expect(JSON.stringify(events)).not.toMatch(HIDDEN);
@@ -147,15 +147,15 @@ describe("the Agent counts nothing Mia wasn't given (32.23a)", () => {
     expect(own.results).toContain("Zulusrv");
   });
 
-  test("remove_server on Nolimit is refused in one sentence, naming and counting nothing", async () => {
-    const { finished, events } = await step(mia, "remove_server", { server: "Nolimit" });
+  test("remove_server on Norwood is refused in one sentence, naming and counting nothing", async () => {
+    const { finished, events } = await step(mia, "remove_server", { server: "Norwood" });
     expect(finished?.data.state).toBe("failed");
     expect(finished?.data.reason).toBe(ACCESS_MESSAGES.serverHasUngiven);
     expect(JSON.stringify(events)).not.toMatch(HIDDEN);
     expect(JSON.stringify(events)).not.toContain("other service");
-    const own = await step(owner, "remove_server", { server: "Nolimit" });
+    const own = await step(owner, "remove_server", { server: "Norwood" });
     expect(own.finished?.data.reason).toBe(
-      "Nolimit still has 2 services (alphaweb, zuluweb). Delete those services or move them to another server first.",
+      "Norwood still has 2 services (alphaweb, zuluweb). Delete those services or move them to another server first.",
     );
   });
 
@@ -171,14 +171,14 @@ describe("the Agent counts nothing Mia wasn't given (32.23a)", () => {
 
 describe("the Agent names nothing Mia wasn't given in errors and logs (32.23a)", () => {
   test("add_port on a port zuluapp publishes says another service; a deploy error naming it reads the same", async () => {
-    // Two apps on Nolimit, made after the server's count above: alphaapp is Mia's, zuluapp isn't.
+    // Two apps on Norwood, made after the server's count above: alphaapp is Mia's, zuluapp isn't.
     const tools = await makeProject(owner, "tools");
     const app = async (name: string) =>
       (
         await makeService(owner, tools.environments.development as string, {
           kind: "application",
           name,
-          serverId: nolimit,
+          serverId: norwood,
           settings: { image: "nginx:alpine", servicePort: 80 },
         })
       ).service as { id: string; appName: string };
@@ -186,7 +186,7 @@ describe("the Agent names nothing Mia wasn't given in errors and logs (32.23a)",
     const zuluapp = await app("zuluapp");
     await giveAccess(a.h, owner, "mia@example.com", {
       capabilities: [...MIA_CAPABILITIES, "services.create"],
-      scope: { serviceIds: [alphawebId, alphaapp.id], serverIds: [nolimit], sshKeyIds: [keyId] },
+      scope: { serviceIds: [alphawebId, alphaapp.id], serverIds: [norwood], sshKeyIds: [keyId] },
     });
     expect(
       (
@@ -221,8 +221,8 @@ describe("the Agent names nothing Mia wasn't given in errors and logs (32.23a)",
         app_name: alphaapp.appName,
         project_name: "tools",
         environment_name: "development",
-        server_id: nolimit,
-        server_name: "Nolimit",
+        server_id: norwood,
+        server_name: "Norwood",
         trigger: "manual",
         status: "failed",
         error: conflict("zuluapp"),

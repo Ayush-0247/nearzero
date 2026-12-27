@@ -116,6 +116,36 @@ export function servicesOf(model: Model): [string, Record<string, unknown>][] {
   );
 }
 
+/** The service of this file another one extends; one in another file can't be read here. */
+export function extendsHere(service: Record<string, unknown>): string | null {
+  if (typeof service.extends === "string") return service.extends;
+  if (!isObject(service.extends) || service.extends.file !== undefined) return null;
+  return typeof service.extends.service === "string" ? service.extends.service : null;
+}
+
+/** A service's definition and those it extends in this file, nearest first: what Compose merges. */
+export function definitionsOf(
+  model: Model,
+  service: Record<string, unknown>,
+): Record<string, unknown>[] {
+  const all = new Map(servicesOf(model));
+  const chain = [service];
+  for (let next = extendsHere(service); next !== null; ) {
+    const base = all.get(next);
+    if (!base || chain.includes(base)) break;
+    chain.push(base);
+    next = extendsHere(base);
+  }
+  return chain;
+}
+
+/** A service's setting, its own or the nearest one it extends. */
+export function settingOf(model: Model, service: Record<string, unknown>, key: string): unknown {
+  return definitionsOf(model, service)
+    .map((definition) => definition[key])
+    .find((value) => value !== undefined && value !== null);
+}
+
 // ---- Inventory
 
 export interface PublishedPort {
@@ -131,6 +161,8 @@ export interface InventoryService {
   published: PublishedPort[];
   image: string | null;
   build: boolean;
+  /** It runs the image another service of the file builds, so there is none to pull for it. */
+  builtHere: boolean;
   dependsOn: string[];
   /** network_mode, when set (such a service can't join Nearzero's network). */
   networkMode: string | null;
@@ -253,18 +285,37 @@ export function volumeEntry(entry: unknown): VolumeEntry {
   return { type: "other", source: null, target: null, readOnly: false, raw: entry };
 }
 
+/** The services that run an image another service of the file builds, by that image's name. */
+export function builtHereImages(model: Model): Map<string, unknown> {
+  const built = new Set<unknown>();
+  for (const [, service] of servicesOf(model)) {
+    const image = settingOf(model, service, "image");
+    if (image !== undefined && settingOf(model, service, "build") !== undefined) built.add(image);
+  }
+  const users = new Map<string, unknown>();
+  for (const [name, service] of servicesOf(model)) {
+    const image = settingOf(model, service, "image");
+    if (settingOf(model, service, "build") === undefined && built.has(image))
+      users.set(name, image);
+  }
+  return users;
+}
+
 export function composeInventory(model: Model, project: string): ComposeInventory {
   const services: InventoryService[] = [];
+  const builtHere = builtHereImages(model);
   const users = new Map<string, Set<string>>();
   for (const [name, service] of servicesOf(model)) {
     const exposed = Array.isArray(service.expose) ? service.expose : [];
     const ports = Array.isArray(service.ports) ? service.ports : [];
+    const image = settingOf(model, service, "image");
     services.push({
       name,
       port: [...exposed, ...ports].map(containerPort).find((value) => value !== null) ?? null,
       published: ports.flatMap(publishedPorts),
-      image: typeof service.image === "string" ? service.image : null,
-      build: service.build !== undefined && service.build !== null,
+      image: typeof image === "string" ? image : null,
+      build: settingOf(model, service, "build") !== undefined,
+      builtHere: builtHere.has(name),
       dependsOn: dependsOn(service.depends_on),
       networkMode: typeof service.network_mode === "string" ? service.network_mode : null,
     });

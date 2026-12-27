@@ -241,7 +241,10 @@ describe("copies of the audit log through the console", () => {
     expect(await page.locator("#nz-audit-copy-secret").isVisible()).toBe(false);
     expect(await words(row("Security archive"))).toContain("Offsite backups, in audit-log");
 
-    await row("Security archive").getByRole("button", { name: "Send a test" }).click();
+    const sendTest = row("Security archive").getByRole("button", { name: "Send a test" });
+    // So the button of the page that loads again is told from this one.
+    await sendTest.evaluate((button) => button.setAttribute("data-before", ""));
+    await sendTest.click();
     expect(await toast(/^Sent\./)).toBe(
       "Sent. Look for audit-log/nearzero-test.jsonl.gz in the bucket.",
     );
@@ -253,7 +256,9 @@ describe("copies of the audit log through the console", () => {
     });
     // The page loads again after a test, and the keyboard is still on the button that was used.
     await page.waitForFunction(
-      () => document.activeElement?.id.startsWith("nz-audit-copy-test-") === true,
+      () =>
+        document.activeElement?.id.startsWith("nz-audit-copy-test-") === true &&
+        !document.activeElement.hasAttribute("data-before"),
       null,
       { timeout: 20_000 },
     );

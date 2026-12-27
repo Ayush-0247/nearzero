@@ -53,7 +53,7 @@ const FINGERPRINT = "SHA256:mJxR0lW6c3o8q2hA9kV4sT7uY1eB5nD0fG3iK6lP8zQ";
 
 /** The servers, their addresses and what their app addresses come to. */
 const SERVERS = {
-  nolimit: { name: "Nolimit", address: "198.51.100.21" },
+  norwood: { name: "Norwood", address: "198.51.100.21" },
   edge: { name: "Edge", address: "198.51.100.22" },
   mirror: { name: "Mirror", address: "198.51.100.23" },
   fresh: { name: "Fresh", address: "198.51.100.24" },
@@ -169,10 +169,10 @@ beforeAll(async () => {
     publicKey: pair.publicKey,
     privateKey: pair.privateKey,
   });
-  for (const which of ["fresh", "mirror", "edge", "nolimit"] as ServerKey[]) {
+  for (const which of ["fresh", "mirror", "edge", "norwood"] as ServerKey[]) {
     const created = await api.call<{ server: { id: string; label: string } }>("POST", "/servers", {
       name: SERVERS[which].name,
-      description: which === "nolimit" ? "Shop and API, Frankfurt." : "",
+      description: which === "norwood" ? "Shop and API, Frankfurt." : "",
       sshKeyId: key.key.id,
       address: SERVERS[which].address,
       sshUser: "ubuntu",
@@ -213,7 +213,7 @@ afterAll(async () => {
   dns?.stop();
 });
 
-/** Nolimit as it is while its setup runs: a run at step 5, with its job going. */
+/** Norwood as it is while its setup runs: a run at step 5, with its job going. */
 async function setupRunning(serverId: string): Promise<string> {
   const workspace = (await db`select workspace_id from server where id = ${serverId}`)[0]
     .workspace_id as string;
@@ -327,21 +327,21 @@ describe("spec 32.1: the server dialog", () => {
   let runId = "";
 
   test("a server that needs setup opens on Setup; the tabs follow the arrow keys, Home and End", async () => {
-    runId = await setupRunning(ids.nolimit);
+    runId = await setupRunning(ids.norwood);
     await page.goto(`${base}/servers`);
-    await card("nolimit").waitFor();
-    expect(await card("nolimit").locator("[data-server-badge]").textContent()).toBe("Setting up");
+    await card("norwood").waitFor();
+    expect(await card("norwood").locator("[data-server-badge]").textContent()).toBe("Setting up");
     // A marker the page keeps unless it reloads.
     await page.evaluate(() => {
       (window as unknown as { __u1: number }).__u1 = 1;
     });
-    await openFromMenu("nolimit", "View");
+    await openFromMenu("norwood", "View");
     await dialog().waitFor({ state: "visible" });
     expect(await selectedTab()).toBe("Setup");
     await dialog()
       .locator("[data-setup-state]", { hasText: "Step 5 of 16: Install Docker" })
       .waitFor({ timeout: 15_000 });
-    expect(await dialog().locator("[data-sd-name]").textContent()).toBe("Nolimit");
+    expect(await dialog().locator("[data-sd-name]").textContent()).toBe("Norwood");
     expect(await dialog().locator("[data-sd-target]").textContent()).toBe("ubuntu@198.51.100.21");
     expect(await dialog().locator("[data-sd-badge]").textContent()).toBe("Setting up");
 
@@ -415,9 +415,9 @@ describe("spec 32.1: the server dialog", () => {
   test("the bug: setup finishing turns the dialog, the card and its menu to Ready, with no reload", async () => {
     // The person stays on the DNS tab they chose.
     expect(await selectedTab()).toBe("DNS");
-    await setupSucceeds(ids.nolimit, runId);
+    await setupSucceeds(ids.norwood, runId);
     // Its runner connects (as setup's step 6 leaves it): the control plane tells the dialog.
-    await joinServer(ids.nolimit);
+    await joinServer(ids.norwood);
     await dialog().locator("[data-sd-badge]", { hasText: "Ready" }).waitFor({ timeout: 20_000 });
     expect(await toast("Server setup completed")).toBe("Server setup completed");
     // The chosen tab stayed, and its line moved on from Not set up to the record to add.
@@ -427,16 +427,16 @@ describe("spec 32.1: the server dialog", () => {
       .locator("[data-address-badge]", { hasText: "Waiting for DNS" })
       .waitFor({ timeout: 15_000 });
     expect(await dnsLine.locator("[data-address-sentence]").textContent()).toBe(
-      "Add one DNS record so apps on Nolimit get their own address.",
+      "Add one DNS record so apps on Norwood get their own address.",
     );
     expect(await dnsLine.locator('[data-address-field="name"]').textContent()).toBe(
-      `*.${labels.nolimit}.apps`,
+      `*.${labels.norwood}.apps`,
     );
     expect(await dnsLine.locator('[data-address-field="value"]').textContent()).toBe(
-      SERVERS.nolimit.address,
+      SERVERS.norwood.address,
     );
     // The card behind the dialog already says Ready.
-    expect(await card("nolimit").locator("[data-server-badge]").textContent()).toBe("Ready");
+    expect(await card("norwood").locator("[data-server-badge]").textContent()).toBe("Ready");
     // Setup: the record is missing, so the dialog stays open and says where it goes.
     await dialog().getByRole("tab", { name: "Setup" }).click();
     await dialog()
@@ -469,11 +469,11 @@ describe("spec 32.1: the server dialog", () => {
     await page.keyboard.press("Escape");
     await dialog().waitFor({ state: "hidden" });
     // After closing: Ready on the card, View alone in its menu, and the page never reloaded.
-    expect(await card("nolimit").locator("[data-server-badge]").textContent()).toBe("Ready");
-    expect(JSON.parse((await card("nolimit").getAttribute("data-server")) ?? "{}").readiness).toBe(
+    expect(await card("norwood").locator("[data-server-badge]").textContent()).toBe("Ready");
+    expect(JSON.parse((await card("norwood").getAttribute("data-server")) ?? "{}").readiness).toBe(
       "ready",
     );
-    expect(await serverMenuItems("nolimit")).toEqual([
+    expect(await serverMenuItems("norwood")).toEqual([
       "View",
       "Terminal",
       "Edit",
@@ -594,7 +594,7 @@ describe("spec 32.1: the server dialog", () => {
 
   test("Overview's copy buttons, Checks and Security open in place", async () => {
     await page.goto(`${base}/servers`);
-    await openFromMenu("nolimit", "View");
+    await openFromMenu("norwood", "View");
     await dialog().waitFor({ state: "visible" });
     // A ready server opens on Overview.
     expect(await selectedTab()).toBe("Overview");
@@ -609,7 +609,7 @@ describe("spec 32.1: the server dialog", () => {
   }, 60_000);
 
   test("32.23c: the DNS tab says when its card can't load, and Try again loads it", async () => {
-    const cardUrl = `**/api/v1/servers/${ids.nolimit}/dns-card**`;
+    const cardUrl = `**/api/v1/servers/${ids.norwood}/dns-card**`;
     const logged = problems.length;
     await page.route(cardUrl, (route) =>
       route.fulfill({
@@ -622,7 +622,7 @@ describe("spec 32.1: the server dialog", () => {
     );
     try {
       await page.goto(`${base}/servers`);
-      await openFromMenu("nolimit", "View");
+      await openFromMenu("norwood", "View");
       await dialog().waitFor({ state: "visible" });
       await dialog().getByRole("tab", { name: "DNS" }).click();
       const panel = dialog().locator('[data-sd-panel="dns"]');
@@ -686,7 +686,7 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
       .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.autoRow));
     const at = (which: ServerKey) => order.indexOf(ids[which]);
     expect(at("mirror")).toBe(0);
-    expect(at("nolimit")).toBe(1);
+    expect(at("norwood")).toBe(1);
     expect(at("fresh")).toBeLessThan(at("edge"));
 
     // Ready: one line. Its sentence is kept out of sight: its ⓘ says what the address gives, and
@@ -717,33 +717,33 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     expect(await toggle.getAttribute("aria-expanded")).toBe("true");
 
     // Waiting for DNS: the record (type A, name, value, each with Copy) and Check again.
-    expect(await badge("nolimit")).toBe("Waiting for DNS");
-    expect(await sentence("nolimit")).toBe(
-      "Add one DNS record so apps on Nolimit get their own address.",
+    expect(await badge("norwood")).toBe("Waiting for DNS");
+    expect(await sentence("norwood")).toBe(
+      "Add one DNS record so apps on Norwood get their own address.",
     );
-    expect(await recordShown("nolimit")).toBe(true);
-    expect(await line("nolimit").locator("[data-address-sentence]").isVisible()).toBe(true);
-    expect(await line("nolimit").locator("[data-address-toggle]").isVisible()).toBe(false);
+    expect(await recordShown("norwood")).toBe(true);
+    expect(await line("norwood").locator("[data-address-sentence]").isVisible()).toBe(true);
+    expect(await line("norwood").locator("[data-address-toggle]").isVisible()).toBe(false);
     for (const [key, value] of [
       ["type", "A"],
-      ["name", `*.${labels.nolimit}.apps`],
-      ["value", SERVERS.nolimit.address],
+      ["name", `*.${labels.norwood}.apps`],
+      ["value", SERVERS.norwood.address],
     ] as const) {
-      expect(await line("nolimit").locator(`[data-address-field="${key}"]`).textContent()).toBe(
+      expect(await line("norwood").locator(`[data-address-field="${key}"]`).textContent()).toBe(
         value,
       );
       // The name and the value each have Copy; the type is one letter.
-      const copy = line("nolimit").getByRole("button", { name: `Copy ${key}` });
+      const copy = line("norwood").getByRole("button", { name: `Copy ${key}` });
       if (key === "type") expect(await copy.count()).toBe(0);
       else expect(await copy.isEnabled()).toBe(true);
     }
-    expect(await line("nolimit").getByRole("button", { name: "About DNS only" }).isVisible()).toBe(
+    expect(await line("norwood").getByRole("button", { name: "About DNS only" }).isVisible()).toBe(
       true,
     );
-    expect(await line("nolimit").locator("[data-address-hint]").textContent()).toBe(
+    expect(await line("norwood").locator("[data-address-hint]").textContent()).toBe(
       "In the domain e2e.test, as DNS only (not proxied).",
     );
-    await line("nolimit").getByRole("button", { name: "Copy name" }).click();
+    await line("norwood").getByRole("button", { name: "Copy name" }).click();
     expect(await toast(/Copied/)).toContain("Copied");
 
     // Points elsewhere: where it points, and the value to change it to.
@@ -778,19 +778,19 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     await page.evaluate(() => {
       (window as unknown as { __u1: number }).__u1 = 2;
     });
-    dns.set(`*.${labels.nolimit}.${DOMAIN}`, "A", [SERVERS.nolimit.address]);
-    await line("nolimit").getByRole("button", { name: "Check again" }).click();
-    await line("nolimit")
+    dns.set(`*.${labels.norwood}.${DOMAIN}`, "A", [SERVERS.norwood.address]);
+    await line("norwood").getByRole("button", { name: "Check again" }).click();
+    await line("norwood")
       .locator("[data-address-badge]", { hasText: "Ready" })
       .waitFor({ timeout: 15_000 });
     // Nothing needs doing any more: the record folds away behind "DNS record", and the line at a
     // glance counts it as ready.
-    await line("nolimit").locator(".nz-address-record").waitFor({ state: "hidden" });
-    expect(await line("nolimit").locator("[data-address-toggle]").isVisible()).toBe(true);
+    await line("norwood").locator(".nz-address-record").waitFor({ state: "hidden" });
+    expect(await line("norwood").locator("[data-address-toggle]").isVisible()).toBe(true);
     expect(await summary.textContent()).not.toContain("waiting for DNS");
     expect(await toast(/points at this server/)).toContain("points at this server");
     expect(await page.evaluate(() => (window as unknown as { __u1?: number }).__u1)).toBe(2);
-    dns.remove(`*.${labels.nolimit}.${DOMAIN}`, "A");
+    dns.remove(`*.${labels.norwood}.${DOMAIN}`, "A");
   }, 120_000);
 });
 
@@ -1119,20 +1119,20 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
           { name: "nz_theme", value: theme, url: stack.consoleUrl },
         ]);
         await target.goto(`${base}/servers`);
-        await target.locator(`[data-server-card="${ids.nolimit}"]`).waitFor();
+        await target.locator(`[data-server-card="${ids.norwood}"]`).waitFor();
         expect(await target.evaluate(() => document.documentElement.dataset.theme)).toBe(theme);
         // Each card: name, address, status and the number of services; actions in one menu.
-        const nolimit = target.locator(`[data-server-card="${ids.nolimit}"]`);
-        expect(await nolimit.locator("[data-server-title]").textContent()).toBe("Nolimit");
-        expect(await nolimit.locator("[data-server-meta]").isVisible()).toBe(true);
-        expect(await nolimit.locator("[data-server-meta]").textContent()).toBe(
-          `${SERVERS.nolimit.address} · 0 services`,
+        const norwood = target.locator(`[data-server-card="${ids.norwood}"]`);
+        expect(await norwood.locator("[data-server-title]").textContent()).toBe("Norwood");
+        expect(await norwood.locator("[data-server-meta]").isVisible()).toBe(true);
+        expect(await norwood.locator("[data-server-meta]").textContent()).toBe(
+          `${SERVERS.norwood.address} · 0 services`,
         );
-        expect(await nolimit.locator("[data-server-badge]").textContent()).toBe("Ready");
+        expect(await norwood.locator("[data-server-badge]").textContent()).toBe("Ready");
         found.push(...(await phoneProblems(target, `${theme} Servers`, "[data-servers-page]")));
         // The menu opens inside the screen.
-        await target.getByRole("button", { name: "Actions for Nolimit" }).click();
-        const menu = target.locator(`#nz-server-menu-${ids.nolimit}`);
+        await target.getByRole("button", { name: "Actions for Norwood" }).click();
+        const menu = target.locator(`#nz-server-menu-${ids.norwood}`);
         await menu.waitFor({ state: "visible" });
         const menuBox = await menu.boundingBox();
         if (!menuBox || menuBox.x < 0 || menuBox.x + menuBox.width > 375)
@@ -1259,11 +1259,11 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
   }, 300_000);
 
   test("screenshots of the dialog and the panel on a desktop, in Light, Dark and Dusk", async () => {
-    await seedInspection(ids.nolimit);
+    await seedInspection(ids.norwood);
     for (const theme of THEMES) {
       await context.addCookies([{ name: "nz_theme", value: theme, url: stack.consoleUrl }]);
       await page.goto(`${base}/servers`);
-      await openFromMenu("nolimit", "View");
+      await openFromMenu("norwood", "View");
       await dialog().locator("[data-sd-badge]", { hasText: "Ready" }).waitFor();
       await page.waitForTimeout(400);
       for (const tab of ["Overview", "Monitoring", "Checks", "Security", "DNS", "Setup"]) {

@@ -47,6 +47,7 @@ Toasts: "Task created", "Task updated", "Task deleted". Tasks on production serv
 - **Run** starts the task in the background and opens the side panel ("Run history", task name, Refresh, Close); toast "Task started".
 - Each run: status (Queued, Running, Succeeded, Failed, Stopped, Skipped), start time, age, duration. A run is "Queued" ("waiting to start") until a task lane takes it, and counts as running only from then: its start time is when it really started, and its duration leaves out the wait (31c C1-09). Task runs have job lanes of their own, so a run due now starts within a minute however many backups, setups or deletes are going (23.2). A run is stopped after 6 hours. Stop ends the whole process tree the run started. Expanding shows its log (last 1,000 lines). The panel updates every few seconds while a run is active.
 - **Stop** on a queued or running run ends it ("Run stopped"); the run ends as "Stopped", and a queued one never starts.
+- **A run that falls due while Nearzero starts** waits up to a minute for its server's runner to reconnect. It fails, with the reason, only when the server stays away.
 - Empty: "No runs yet. Use Run to start this task now."
 - A scheduled run that is still going when the next is due is skipped, not doubled, and the skip is recorded as a "Skipped" run: "Skipped: the previous run was still going when this one was due." When the run before it is still queued, the skip says "Skipped: the previous run was still waiting to start when this one was due."
 - Each task keeps its last 100 runs.

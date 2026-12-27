@@ -182,17 +182,29 @@ export async function runHelper(
   const timer = setTimeout(() => stop.abort(), step.timeoutMs ?? 12 * 3_600_000);
   const onAbort = () => stop.abort();
   context.signal.addEventListener("abort", onAbort, { once: true });
+  // A signal that was stopped before anyone listened says so only here: while the container was
+  // made, and again below while it was started.
+  if (context.signal.aborted) stop.abort();
   try {
     if (step.files?.length) await putHelperFiles(docker, id, step.files);
+    if (stop.signal.aborted) return { exitCode: null, stdout: "" };
     await docker.startContainer(id);
     const redactor = new Redactor(context.secrets);
-    const logs = pipeLogs(docker, id, redactor, context.out, stop.signal, !step.captureStdout);
+    const logs = pipeLogs(
+      docker,
+      id,
+      redactor,
+      context.out,
+      stop.signal,
+      !step.captureStdout,
+    ).catch(() => {});
     const killOnStop = () => {
       void docker.call("POST", `/containers/${encodeURIComponent(id)}/kill`).catch(() => {});
     };
     stop.signal.addEventListener("abort", killOnStop, { once: true });
+    if (stop.signal.aborted) killOnStop();
     const waited = await docker.waitContainer(id, "not-running");
-    await logs.catch(() => {});
+    await logs;
     stop.signal.removeEventListener("abort", killOnStop);
     if (stop.signal.aborted) {
       return { exitCode: null, stdout: "" };
@@ -232,6 +244,34 @@ export async function removeScratch(docker: DockerClient, runId: string): Promis
   await docker.removeVolume(scratchVolumeName(runId), true).catch((error) => {
     if (error instanceof DockerError && error.status === 404) return;
   });
+}
+
+/**
+ * At the runner's start, before it takes any work: a helper that is still there belongs to a run
+ * an earlier runner process never finished (it was stopped or killed), and that run is over for
+ * the control plane. It holds the bucket's keys and may still be writing, so it is removed.
+ * Returns how many there were.
+ */
+export async function removeLeftHelpers(docker: DockerClient): Promise<number> {
+  const left = await docker.listContainers({ labels: [BACKUP_RUN_LABEL] });
+  for (const helper of left) {
+    await docker.removeContainer(helper.Id, { force: true }).catch(() => {});
+  }
+  return left.length;
+}
+
+/** The scratch volumes such runs left, with a dump or an archive in them (after the helpers). */
+export async function removeLeftScratch(docker: DockerClient): Promise<number> {
+  let removed = 0;
+  for (const volume of await docker.listVolumes([BACKUP_RUN_LABEL])) {
+    const runId = volume.Labels?.[BACKUP_RUN_LABEL];
+    if (!runId || volume.Name !== scratchVolumeName(runId)) continue;
+    await docker.removeVolume(volume.Name, true).then(
+      () => removed++,
+      () => {},
+    );
+  }
+  return removed;
 }
 
 // ---- Reading and writing one file of the scratch volume through Docker's archive endpoint

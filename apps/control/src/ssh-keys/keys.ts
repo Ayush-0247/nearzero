@@ -53,7 +53,7 @@ export interface SshKeyView {
   }[];
 }
 
-function privateKeyContext(workspaceId: string, keyId: string): string {
+export function privateKeyContext(workspaceId: string, keyId: string): string {
   return `workspace:${workspaceId}:ssh-key:${keyId}`;
 }
 

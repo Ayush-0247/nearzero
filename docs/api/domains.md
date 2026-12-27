@@ -119,10 +119,10 @@ Each automatic-hostnames row and the server's DNS card carry `address`, what the
 
 ```ts
 interface AppAddressView {
-  targetId; server: "Nolimit" | "Nearzero host"; hostname: "*.nolimit.example.com";
+  targetId; server: "Norwood" | "Nearzero host"; hostname: "*.norwood.example.com";
   status: "ready" | "waiting_dns" | "points_elsewhere" | "not_set_up" | "couldnt_check";
   statusLabel: "Ready" | "Waiting for DNS" | "Points elsewhere" | "Not set up" | "Couldn't check";
-  sentence;          // "Apps on Nolimit get addresses like web.nolimit.example.com, with HTTPS." and so on
+  sentence;          // "Apps on Norwood get addresses like web.norwood.example.com, with HTTPS." and so on
   record: { type: "A"; name (relative to the zone); value; fullName; zone };
   recordFolded;      // Ready and Not set up: behind "Show DNS record"
   recordHint;        // "In the domain example.com, as DNS only (not proxied)."
@@ -131,7 +131,7 @@ interface AppAddressView {
 }
 ```
 
-A server reads **Not set up** ("This server needs setup before its apps get addresses.") until its setup has finished (Ready or Not reporting), whatever DNS says. **Points elsewhere** names where the record points and the value to use ("*.nolimit.example.com points to 203.0.113.9, not to Nolimit (198.51.100.7). Change the record's value to 198.51.100.7."); a proxied or IPv6-only record has its own fix. A lookup that failed reads **Couldn't check** with the lookup's own words. A server's names that DNS answers from the platform domain's own wildcard (`*.apps.example.com`, the Nearzero host's) have no record of their own yet: they read **Waiting for DNS**, never "points elsewhere, change its value" (the second lookup, of a random name right under the platform domain, tells them apart).
+A server reads **Not set up** ("This server needs setup before its apps get addresses.") until its setup has finished (Ready or Not reporting), whatever DNS says. **Points elsewhere** names where the record points and the value to use ("*.norwood.example.com points to 203.0.113.9, not to Norwood (198.51.100.7). Change the record's value to 198.51.100.7."); a proxied or IPv6-only record has its own fix. A lookup that failed reads **Couldn't check** with the lookup's own words. A server's names that DNS answers from the platform domain's own wildcard (`*.apps.example.com`, the Nearzero host's) have no record of their own yet: they read **Waiting for DNS**, never "points elsewhere, change its value" (the second lookup, of a random name right under the platform domain, tells them apart).
 
 ## The server's DNS card (spec 9.5)
 

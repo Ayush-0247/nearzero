@@ -5,8 +5,11 @@ import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { DatabaseBackupKind } from "@nearzero/shared";
 import {
+  archiveRolesStep,
   checkArchiveScript,
+  checkedFormat,
   checkScript,
+  countedItems,
   type DatabaseTarget,
   dumpScript,
   LIBSQL_DUMP_CUT,
@@ -16,6 +19,9 @@ import {
   POSTGRES_RESET,
   unpackFromBucketStep,
 } from "../src/backups/database-steps.ts";
+import { namedRoles } from "../src/backups/dump-roles.ts";
+import { countNamespacesStep } from "../src/backups/libsql.ts";
+import { watchedSpace, watchSpaceScript } from "../src/backups/volume-steps.ts";
 import { createTar } from "../src/docker/tar.ts";
 
 /**
@@ -88,9 +94,13 @@ exit 0`,
   // pg_restore turns a 0.1.x archive into SQL on its standard output.
   await fake(
     "pg_restore",
-    `cat >/dev/null\nprintf 'CREATE TABLE from_archive();\\n'\n[ -n "$NZ_FAIL_RESTORE" ] && exit 1\nexit 0`,
+    `cat >/dev/null\nprintf '%s\\n' "\${NZ_ARCHIVE_SQL:-CREATE TABLE from_archive();}"\n[ -n "$NZ_FAIL_RESTORE" ] && exit 1\nexit 0`,
   );
-  await fake("mysql", `case "$*" in *--execute=*) exit 0 ;; esac\ncat > "$NZ_LOADED"\nexit 0`);
+  await fake(
+    "mysql",
+    `case "$*" in *@@GLOBAL*) echo "$NZ_TRUSTED"; exit 0 ;; *--execute=*) exit 0 ;; esac
+cat > "$NZ_LOADED"\nexit "\${NZ_LOAD_EXIT:-0}"`,
+  );
   await fake("mongorestore", `cat > "$NZ_LOADED"\nexit 0`);
 });
 
@@ -278,7 +288,7 @@ describe("a restore test measures what a file unpacks to (spec 53.2)", () => {
   test("a dump's bytes, with its format still last", async () => {
     const sql = "CREATE TABLE items (id int);\n".repeat(500);
     for (const kind of ["postgres", "mongodb"] as const) {
-      const script = checkScript(kind, DESTINATION, "shop-db/daily/f.gz", true);
+      const script = checkScript(kind, DESTINATION, "shop-db/daily/f.gz", { measure: true });
       const checked = await run(script, { NZ_DOWNLOAD: await stored(gzipSync(sql)) });
       expect(checked.code).toBe(0);
       expect(measured(checked.stdout)).toEqual({ bytes: sql.length, files: null });
@@ -314,10 +324,167 @@ describe("a restore test measures what a file unpacks to (spec 53.2)", () => {
     const cut = await stored(whole.subarray(0, 30_000));
     const volume = checkArchiveScript(DESTINATION, "shop/daily/v.tar.gz", false);
     expect((await run(volume, { NZ_DOWNLOAD: cut })).code).toBe(11);
-    const dump = checkScript("postgres", DESTINATION, "shop-db/daily/f.gz", true);
+    const dump = checkScript("postgres", DESTINATION, "shop-db/daily/f.gz", { measure: true });
     expect((await run(dump, { NZ_DOWNLOAD: cut })).code).toBe(11);
     expect((await run(dump, { NZ_DOWNLOAD: cut, NZ_FAIL_DOWNLOAD: "1" })).code).toBe(12);
     expect((await run(volume, { NZ_DOWNLOAD: cut, NZ_FAIL_DOWNLOAD: "1" })).code).toBe(12);
+  });
+});
+
+describe("the roles a Postgres backup names (spec 53.3)", () => {
+  const DUMP = `-- PostgreSQL database dump
+SET SESSION AUTHORIZATION 'it''s him';
+ALTER SCHEMA sales OWNER TO shop_owner;
+CREATE FUNCTION public.f() RETURNS void
+    AS $$ BEGIN
+GRANT nothing TO ' || quote_ident(x);
+END $$;
+ALTER TABLE public."moved OWNER TO x" OWNER TO "Über role";
+COPY public.notes (id, body) FROM stdin;
+1\tALTER
+GRANT ALL ON TABLE public.notes TO not_a_role;
+2\tx
+\\.
+ALTER TABLE public.notes OWNER TO shop_owner;
+CREATE POLICY mine ON public.notes FOR SELECT TO reader, "Read, Er" USING ((body = 'sent TO nobody'::text));
+CREATE POLICY everyone ON public.notes USING ((body = 'sent TO nobody'::text));
+CREATE USER MAPPING FOR mapped SERVER other OPTIONS (
+    password 'secret'
+);
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE ALL ON TABLE public.notes FROM once_there;
+GRANT SELECT ON TABLE public.notes TO "a ""quoted"" TO b";
+GRANT pg_monitor TO monitor WITH ADMIN OPTION;
+GRANT ALL ON TABLE public.notes TO CURRENT_USER;
+ALTER DEFAULT PRIVILEGES FOR ROLE maker IN SCHEMA public GRANT SELECT ON TABLES TO taker;
+ALTER DEFAULT PRIVILEGES FOR ROLE maker REVOKE ALL ON FUNCTIONS FROM PUBLIC;
+`;
+  const names = (stdout: string) =>
+    namedRoles(stdout).map((hex) => Buffer.from(hex, "hex").toString("utf8"));
+  const NAMED = [
+    "it's him",
+    "maker",
+    "mapped",
+    "monitor",
+    "once_there",
+    "Read, Er",
+    "reader",
+    "shop_owner",
+    "taker",
+    'a "quoted" TO b',
+    "Über role",
+  ];
+
+  test("they are read while the file is checked, and nothing in a table's rows is", async () => {
+    for (const measure of [false, true]) {
+      const checked = await run(
+        checkScript("postgres", DESTINATION, "k", { roles: true, measure }),
+        {
+          NZ_DOWNLOAD: await download(gzipSync(DUMP)),
+        },
+      );
+      expect(checked.code).toBe(0);
+      expect(names(checked.stdout).sort()).toEqual([...NAMED].sort());
+      expect(checked.stdout).not.toContain("secret");
+      // What the check always said is still read from it.
+      expect(checkedFormat(checked.stdout)).toBe("sql");
+      expect(measured(checked.stdout)?.bytes).toBe(measure ? Buffer.byteLength(DUMP) : undefined);
+    }
+  });
+
+  test("a dump of many tables prints each name once, and a damaged one still fails", async () => {
+    const many = "ALTER TABLE public.t OWNER TO shop_owner;\nCREATE TABLE x();\n".repeat(20_000);
+    const script = checkScript("postgres", DESTINATION, "k", { roles: true });
+    const whole = gzipSync(many);
+    const checked = await run(script, { NZ_DOWNLOAD: await download(whole) });
+    expect(checked.stdout).toBe("names shop_owner;\nsql\n");
+    const cut = await run(script, { NZ_DOWNLOAD: await download(whole.subarray(0, -30)) });
+    expect(cut.code).toBe(11);
+  });
+
+  test("a 0.1.x archive's are read with pg_restore", async () => {
+    const script = (step: { files?: { name: string; content: string }[] }) =>
+      step.files?.find((file) => file.name === "steps.sh")?.content ?? "";
+    const step = archiveRolesStep(target("postgres"), DESTINATION, "k");
+    const env = { NZ_DOWNLOAD: await download(gzipSync("PGDMP")) };
+    const read = await run(script(step), {
+      ...env,
+      NZ_ARCHIVE_SQL: "GRANT SELECT ON TABLE public.notes TO reporting;",
+    });
+    expect(read.code).toBe(0);
+    expect(names(read.stdout)).toEqual(["reporting"]);
+    expect(read.calls).toContain("--schema-only --no-owner --file=-");
+    expect((await run(script(step), { ...env, NZ_FAIL_RESTORE: "1" })).code).toBe(15);
+  });
+});
+
+describe("the free disk is watched during a restore test (spec 53.2)", () => {
+  test("it says what is free until there is too little, and ends when it can't tell", async () => {
+    // One step of space less at every look.
+    await fake(
+      "df",
+      `n=$(cat "$NZ_STATUS.n" 2>/dev/null || echo 3); echo $((n - 1)) > "$NZ_STATUS.n"
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+[ -n "$NZ_NO_DF" ] || echo "/dev/vda1 9000000 1 $((n * 300000)) 5% /scratch"`,
+    );
+    const watch = await run(watchSpaceScript(512 * 1024 * 1024, 0));
+    expect(watch.code).toBe(0);
+    expect(watch.stdout).toBe("free 900000\nfree 600000\nfree 300000\n");
+    expect(watchedSpace(watch.stdout)).toBe(300_000 * 1024);
+    expect(watchedSpace("")).toBeNull();
+    expect((await run(watchSpaceScript(1, 0), { NZ_NO_DF: "1" })).code).toBe(3);
+  });
+});
+
+describe("a libSQL data folder with namespaces (spec 53.2)", () => {
+  /** A data folder with these namespaces, and a libSQL that answers each as told. */
+  async function counted(namespaces: Record<string, string>): Promise<Run> {
+    const data = await mkdtemp(join(dir, "data-"));
+    for (const name of Object.keys(namespaces)) {
+      await mkdir(join(data, "iku.db", "dbs", name, "wallog"), { recursive: true });
+      await writeFile(join(data, "answers"), "", { flag: "a" });
+      await writeFile(join(data, `answer-${name}`), namespaces[name] as string);
+    }
+    await mkdir(join(data, "iku.db", "metastore"), { recursive: true });
+    const files = await mkdtemp(join(dir, "files-"));
+    const step = countNamespacesStep("tools", target("libsql"), "data");
+    for (const file of step.files ?? []) await writeFile(join(files, file.name), file.content);
+    // nc: runs the exchange with the server's answer for the request's namespace as its input.
+    await fake(
+      "nc",
+      `name=$(sed -n 's/^Host: \\([^.]*\\)\\.nearzero:.*/\\1/p' "$NZ_STATUS/request" | head -n 1)
+cat "$NZ_DATA/answer-$name" | "$4" "$5" >> "$NZ_DATA/sent"`,
+    );
+    const script = step.files?.find((file) => file.name === "count.sh")?.content ?? "";
+    const result = await run(script, { NZ_DATA: data, NZ_FILES: files });
+    return { ...result, calls: await readFile(join(data, "sent"), "utf8").catch(() => "") };
+  }
+  const tables = (count: number) =>
+    `HTTP/1.0 200 OK\r\ncontent-type: application/json\r\n\r\n{"baton":null,"results":[{"type":"ok","response":{"type":"execute","result":{"cols":[{"name":"count(*)","decltype":null}],"rows":[[{"type":"integer","value":"${count}"}]],"rows_read":1}}},{"type":"ok"}]}`;
+
+  test("every namespace is asked for its tables, with the credentials only in a file", async () => {
+    const result = await counted({ default: tables(2), shop_eu: tables(11), "s-3": tables(0) });
+    expect(result.stderr).toBe("Namespaces read: 3.\n");
+    expect(result.code).toBe(0);
+    expect(countedItems(result.stdout)).toBe(13);
+    expect(result.calls).toContain("Host: shop_eu.nearzero:5432\r\nAuthorization: Basic ");
+    const step = countNamespacesStep("tools", target("libsql"), "data");
+    expect(`${step.argv.join(" ")} ${JSON.stringify(step.env)}`).not.toContain("pw");
+  });
+
+  test("a folder libSQL doesn't know is passed over; one it can't read is a failure", async () => {
+    const gone = "HTTP/1.0 404 Not Found\r\n\r\n{}";
+    const left = await counted({ default: tables(4), old: gone });
+    expect(left.code).toBe(0);
+    expect(countedItems(left.stdout)).toBe(4);
+    expect(left.stderr).toContain("Passed over old");
+    const malformed =
+      'HTTP/1.0 200 OK\r\n\r\n{"results":[{"type":"error","error":{"message":"database disk image is malformed"}}]}';
+    const damaged = await counted({ default: tables(4), shop: malformed });
+    expect(damaged.code).toBe(22);
+    expect(damaged.stderr).toContain("The namespace shop couldn't be read");
+    expect(damaged.stderr).toContain("malformed");
+    expect((await counted({ old: gone })).code).toBe(22);
   });
 });
 
@@ -410,6 +577,31 @@ describe("loading into the database asked for (R3-45, B1-19)", () => {
     );
     expect(result.calls).toContain("--execute=CREATE DATABASE IF NOT EXISTS `analytics`");
     expect(result.calls).toContain("--database=analytics");
+  });
+
+  test("MySQL: a new database takes the functions its binary log would refuse, during the load", async () => {
+    const dump = await download(gzipSync("CREATE FUNCTION f() RETURNS int RETURN 1;\n"));
+    const load = (fresh: boolean, trusted: string) =>
+      run(loadScript(target("mysql"), DESTINATION, "k", "sql", "app", { fresh }), {
+        NZ_DOWNLOAD: dump,
+        NZ_TRUSTED: trusted,
+      });
+    const settings = (calls: string) =>
+      [...calls.matchAll(/(SET GLOBAL \w+ = \d|--database=)/g)].map((match) => match[1]);
+    const set = "SET GLOBAL log_bin_trust_function_creators =";
+    const loaded = await load(true, "0");
+    expect(loaded.code).toBe(0);
+    expect(settings(loaded.calls)).toEqual([`${set} 1`, "--database=", `${set} 0`]);
+    // It goes off again when the load fails too, and the failure stays what it was.
+    const broken = await run(
+      loadScript(target("mysql"), DESTINATION, "k", "sql", "app", { fresh: true }),
+      { NZ_DOWNLOAD: dump, NZ_TRUSTED: "0", NZ_LOAD_EXIT: "1" },
+    );
+    expect(broken.code).toBe(14);
+    expect(settings(broken.calls)).toEqual([`${set} 1`, "--database=", `${set} 0`]);
+    // One that is on already stays as it is, and a live database's settings are never changed.
+    expect(settings((await load(true, "1")).calls)).toEqual(["--database="]);
+    expect(settings((await load(false, "0")).calls)).toEqual(["--database="]);
   });
 
   test("MongoDB: the archive goes to mongorestore with --drop and the renamed database", async () => {

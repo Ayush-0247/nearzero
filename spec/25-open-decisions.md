@@ -169,7 +169,7 @@ spec             this specification
 | Public HTTP API in 1.0 | (a) none beyond deploy webhooks; (b) a documented, versioned REST API with personal API keys covering projects, services, deploys and logs | (a) for 1.0, since nobody can use today's API keys or REST layer (see 27-dropped). Keep the console's own API clean and permission-checked so (b) can ship in 1.1 |
 | A `nearzero` command for app deploys from a laptop | Build one, or not in 1.0 | Not in 1.0; the server command stays server-only |
 | Rollbacks | Build "redeploy this previous version" on the Deployments list, or keep dropped | Keep dropped for 1.0 (a failed build already never replaces the running version). Have builds produce versioned images so "Redeploy this version" is cheap in 1.1 |
-| Templates catalog | Build, or keep dropped | Keep dropped for 1.0 |
+| Templates catalog | Build, or keep dropped | Keep dropped for 1.0. Built after 1.4.11 ([56](56-templates.md)) |
 | Model providers for the Agent | OpenRouter only, or also direct provider keys | OpenRouter only in 1.0, behind a provider interface so direct keys can follow. Decided 2026-12-24: OpenRouter, OpenAI, Anthropic, Google, xAI and Mistral, one at a time ([48](48-model-providers-and-console-polish.md) 48.1) |
 | Email delivery for invitations | Resend only, or also SMTP | Add SMTP alongside Resend; many self-hosters already have SMTP |
 | Invitation sign-up email check | Trust the invited address, or verify it | Verify: the invitee must open the link sent to that address (closes a known gap, see 24) |

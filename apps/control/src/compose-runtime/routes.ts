@@ -6,6 +6,7 @@ import type { AppEnv } from "../http/context.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
+import { NEEDS_ADDRESS_NOTE, type StackAddress, stackAddress } from "./address.ts";
 import { NO_COMPOSE_FILE, stackVariables } from "./deploy.ts";
 import { hostDecision } from "./host-policy.ts";
 import { composeInventory, parseComposeFile } from "./model.ts";
@@ -81,14 +82,24 @@ async function currentRoutes(
   serviceId: string,
   ports: Map<string, number | null>,
   fallback: string | null,
-): Promise<RouteForLabels[]> {
+): Promise<{ routes: RouteForLabels[]; address: StackAddress | null }> {
   const rows = await services.db
     .selectFrom("hostname")
-    .select(["host", "path", "port", "compose_service"])
+    .select(["host", "path", "port", "compose_service", "automatic"])
     .where("service_id", "=", serviceId)
     .orderBy("created_at")
     .execute();
-  return rows.flatMap((row) => {
+  const address = stackAddress(
+    rows.map((row) => ({
+      host: row.host,
+      path: row.path,
+      https: true,
+      automatic: row.automatic,
+      ...(row.compose_service ? { composeService: row.compose_service } : {}),
+    })),
+    fallback,
+  );
+  const routes = rows.flatMap((row) => {
     const inner = row.compose_service ?? fallback;
     if (!inner) return [];
     return [
@@ -99,6 +110,7 @@ async function currentRoutes(
       },
     ];
   });
+  return { routes, address };
 }
 
 export interface PreviewView {
@@ -180,7 +192,7 @@ export async function previewStack(
     }).catch(() => {});
   }
   const web = webService(inventory.services);
-  const routes = await currentRoutes(
+  const { routes, address } = await currentRoutes(
     services,
     row.id,
     new Map(inventory.services.map((item) => [item.name, item.port])),
@@ -194,6 +206,7 @@ export async function previewStack(
     deploymentId: null,
     variables: delivered,
     routes,
+    address,
     onHost,
   });
   if (!planned.ok) {
@@ -225,6 +238,7 @@ export async function previewStack(
         : "This stack has no hostname yet. Add one under Domains and pick the service it goes to.",
     );
   }
+  if (plan.needsAddress) notes.push(NEEDS_ADDRESS_NOTE);
   if (row.settings?.format === "stack") notes.push(FORMAT_NOTE);
   if (additionsFromDeploy)
     notes.push("Nearzero's additions are shown as the last deploy wrote them.");

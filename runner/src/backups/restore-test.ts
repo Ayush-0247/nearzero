@@ -38,8 +38,9 @@ import {
   SCRATCH_PATH,
   scratchVolumeName,
 } from "./helpers.ts";
-import { listObjects, loadLibsqlDump } from "./libsql.ts";
+import { countNamespacesStep, listObjects, loadLibsqlDump } from "./libsql.ts";
 import { destinationSecrets, downloadStep, remoteStatStep, statSize } from "./rclone.ts";
+import { watchedSpace, watchSpaceStep } from "./volume-steps.ts";
 import {
   BackupStepError,
   bringRoles,
@@ -57,8 +58,9 @@ import {
  *
  * A test gives way to the server's real work: its database has little memory and a small share of
  * the processor, is the first thing the system stops when memory runs out, and isn't started at
- * all without room to spare. Only the backup's own fault is a failure; anything else, a full disk
- * or a database that didn't start, is "not tested" with the reason.
+ * all without room to spare; the free disk is watched for as long as it is there. Only the
+ * backup's own fault is a failure; anything else, a full disk or a database that didn't start, is
+ * "not tested" with the reason.
  */
 
 const MB = 1024 * 1024;
@@ -69,8 +71,12 @@ const DISK_TIMES_COMPRESSED = 12;
 const DISK_EXTRA = 1024 * MB;
 /** Memory left to the server beyond what the test's database may use. */
 const MEMORY_SPARE = 256 * MB;
-/** A disk this full after a failed load is why it failed. */
-const DISK_FULL = 256 * MB;
+/**
+ * Free disk a test never goes under: it stops there. An empty database takes a few hundred MB, so
+ * a test that had room to start doesn't end for that alone.
+ */
+const DISK_FLOOR = 512 * MB;
+const DISK_WATCH_SECONDS = 2;
 /** A libSQL dump is loaded through the runner's own memory, which a test keeps small. */
 const LIBSQL_TEST_MAX = 128 * MB;
 const START_MS = 5 * 60_000;
@@ -129,6 +135,8 @@ interface WholeFile {
   unpackedBytes: number;
   files: number | null;
   format: BackupFormat | null;
+  /** What the check printed, with the roles a Postgres dump names (`namedRoles`). */
+  checked: string;
 }
 
 /** Reads the file once, whole, as a restore does, and measures what it unpacks to. */
@@ -144,7 +152,9 @@ async function readWhole(
   if (bytes === 0) throw new Failed("The backup file is empty.");
   for (let attempt = 1; ; attempt++) {
     try {
-      const [checked] = await steps(helpers, [checkStep(image, kind, destination, key, true)]);
+      const [checked] = await steps(helpers, [
+        checkStep(image, kind, destination, key, { measure: true, roles: kind === "postgres" }),
+      ]);
       const size = measured(checked?.stdout ?? "");
       if (!size) throw new NotTested("The size of the unpacked backup couldn't be read.");
       return {
@@ -152,6 +162,7 @@ async function readWhole(
         unpackedBytes: size.bytes,
         files: size.files,
         format: checkedFormat(checked?.stdout ?? ""),
+        checked: checked?.stdout ?? "",
       };
     } catch (error) {
       if (helpers.signal.aborted || !(error instanceof BackupStepError)) throw error;
@@ -304,14 +315,104 @@ async function showOutput(helpers: HelperContext, id: string): Promise<void> {
   }
 }
 
-/** Why a load stopped, when it wasn't the backup's fault: memory, a full disk, a dead database. */
-async function notItsFault(
+const DISK_FILLED = "The server's disk was filling up, so the test stopped.";
+
+/**
+ * What a database and its clients say when a write finds no room: only on a line that is an
+ * error, since a backup's own rows can be printed beside one.
+ */
+export function saysDiskFull(text: string): boolean {
+  return (
+    /(?:error|fatal|panic|errcode|errno|warning)[^\n]*no space left on device/i.test(text) ||
+    /\b(?:errcode|errno|error number):? ?28\b/i.test(text)
+  );
+}
+
+interface Disk {
+  /** The least free space seen so far, in bytes. */
+  lowest: number | null;
+  /** The database or its client said a write found no room. */
+  full: boolean;
+}
+
+/**
+ * Does the work while a helper watches the server's free disk, and stops it before the disk is
+ * full (spec 53.2): a load can take far more room than was asked for at its start, or something
+ * else can fill the disk meanwhile. Whatever the work was doing then, the test ends as not
+ * tested. The least free space is kept, because a database that failed for want of room gives
+ * its files back at once, and the disk looks free again a moment later.
+ */
+export async function whileWatchingDisk<T>(
   helpers: HelperContext,
   image: string,
-  id: string,
   scratch: string,
+  work: (watched: HelperContext, disk: Disk) => Promise<T>,
+): Promise<T> {
+  const stop = new AbortController();
+  const over = new AbortController();
+  const onAbort = () => {
+    stop.abort();
+    over.abort();
+  };
+  helpers.signal.addEventListener("abort", onAbort, { once: true });
+  if (helpers.signal.aborted) onAbort();
+  const disk: Disk = { lowest: null, full: false };
+  let why: string | null = null;
+  let said = "";
+  const watch = runHelper(
+    {
+      ...helpers,
+      signal: over.signal,
+      out: (text) => {
+        said += text;
+        const whole = said.lastIndexOf("\n") + 1;
+        const least = watchedSpace(said.slice(0, whole));
+        said = said.slice(whole);
+        if (least !== null) disk.lowest = Math.min(least, disk.lowest ?? least);
+      },
+    },
+    watchSpaceStep(image, scratch, DISK_FLOOR, DISK_WATCH_SECONDS),
+    85,
+  )
+    .catch(() => null)
+    .then((ended) => {
+      if (over.signal.aborted) return;
+      why = ended?.exitCode === 0 ? DISK_FILLED : "The server's free disk couldn't be watched.";
+      stop.abort();
+    });
+  let printed = "";
+  const watched: HelperContext = {
+    ...helpers,
+    signal: stop.signal,
+    out: (text) => {
+      printed = (printed + text).slice(-8_192);
+      if (saysDiskFull(printed)) disk.full = true;
+      helpers.out(text);
+    },
+  };
+  try {
+    return await work(watched, disk);
+  } catch (error) {
+    if (why !== null && !helpers.signal.aborted) throw new NotTested(why);
+    throw error;
+  } finally {
+    over.abort();
+    await watch;
+    helpers.signal.removeEventListener("abort", onAbort);
+  }
+}
+
+/** Why a load stopped, when it wasn't the backup's fault: memory, a full disk, a dead database. */
+export async function notItsFault(
+  helpers: Pick<HelperContext, "docker">,
+  id: string,
+  disk: Disk,
   memoryBytes: number,
 ): Promise<string | null> {
+  // The database's own last lines were just printed, so what it said of the disk is known too.
+  if (disk.full || (disk.lowest !== null && disk.lowest < DISK_FLOOR)) {
+    return "The server's disk filled up while the backup was loading.";
+  }
   const details = await helpers.docker.findContainer(id).catch(() => null);
   const outOfMemory = `The test's database ran out of the ${formatBytes(memoryBytes)} of memory it may use.`;
   if (details?.State.OOMKilled) return outOfMemory;
@@ -330,11 +431,38 @@ async function notItsFault(
     {},
   ).catch(() => null);
   if (/^oom_kill [1-9]/m.test(events?.output ?? "")) return outOfMemory;
-  const free = await freeSpace(helpers, image, scratch);
-  if (free !== null && free < DISK_FULL) {
-    return "The server's disk filled up while the backup was loading.";
+  return null;
+}
+
+/**
+ * How the second database is started when the image's own command isn't enough, or null: MySQL
+ * without its binary log, which would write everything loaded to the disk a second time, and a
+ * libSQL data folder with every namespace in it readable. An image that starts another way than
+ * the official ones is left alone.
+ */
+export function testCommand(
+  kind: DatabaseBackupKind,
+  format: BackupFormat,
+  imageCommand: readonly string[],
+): string[] | null {
+  const program = imageCommand[0]?.split("/").at(-1) ?? "";
+  if ((kind === "mysql" || kind === "mariadb") && ["mysqld", "mariadbd"].includes(program)) {
+    return [...imageCommand, "--skip-log-bin"];
+  }
+  if (kind === "libsql" && format === "tar" && program === "sqld") {
+    return [...imageCommand, "--enable-namespaces"];
   }
   return null;
+}
+
+async function imageCommandOf(docker: DockerClient, image: string): Promise<string[]> {
+  const details = await docker
+    .json<{ Config?: { Cmd?: string[] | null } | null }>(
+      "GET",
+      `/images/${encodeURIComponent(image)}/json`,
+    )
+    .catch(() => null);
+  return details?.Config?.Cmd ?? [];
 }
 
 /**
@@ -346,10 +474,12 @@ export function testContainerConfig(
   runId: string,
   image: string,
   params: Pick<ParsedCommandParams<"restore.test-database">, "env" | "mountPath" | "memoryBytes">,
+  command: string[] | null = null,
 ): Record<string, unknown> {
   const name = testName(runId);
   return {
     Image: image,
+    ...(command ? { Cmd: command } : {}),
     Env: Object.entries(params.env).map(([key, value]) => `${key}=${value}`),
     Labels: { ...NOT_A_SERVICE_LABELS, ...testLabels(runId) },
     Healthcheck: { Test: ["NONE"] },
@@ -393,7 +523,6 @@ export async function testDatabase(
   return answerOf(helpers, async () => {
     const labels = testLabels(params.runId);
     const scratch = scratchVolumeName(params.runId);
-    let id: string | null = null;
     try {
       await createScratch(docker, params.runId, labels);
       const file = await readWhole(helpers, image, params.kind, params.destination, params.key);
@@ -411,62 +540,107 @@ export async function testDatabase(
         throw new Failed("The backup file isn't a dump this database can load.");
       }
       await requireRoom(helpers, image, scratch, file, params.memoryBytes);
-
-      const live = params.container ? await docker.findContainer(params.container) : null;
-      if (live) target.image = live.Image;
-      else await ensureImage(docker, params.image, helpers.out, helpers.signal);
-      await docker.createNetwork(name, labels);
-      await docker.createVolume(name, labels);
-      if (format === "tar") {
-        await steps(helpers, [unpackFromBucketStep(image, name, params.destination, params.key)]);
-      }
-      helpers.out("→ Starting a second database for the test\n");
-      id = await docker.createContainer(
-        name,
-        testContainerConfig(params.runId, target.image, params),
+      const items = await whileWatchingDisk(helpers, image, scratch, (watched, disk) =>
+        loadAndCount(watched, disk, image, target, params, { ...file, format }, scratch),
       );
-      await docker.startContainer(id);
-      await waitUntilReady(helpers, id, params, () =>
-        libsqlAnswers(helpers, image, target, scratch),
-      );
-      helpers.out("✓ Starting a second database for the test\n");
-      if (params.rolesFrom && params.kind === "postgres") {
-        await bringRoles(helpers, target, params.rolesFrom);
-      }
-      let items: number | null = null;
-      if (format !== "tar") {
-        await load(helpers, image, target, params, format, scratch);
-        items =
-          params.kind === "libsql"
-            ? (await listObjects(helpers, image, target, scratch, 9)).filter(
-                (item) => item.type === "table",
-              ).length
-            : countedItems((await steps(helpers, [countStep(target)]))[0]?.stdout ?? "");
-      }
       return {
         result: "passed",
         bytes: file.bytes,
         unpackedBytes: file.unpackedBytes,
         items,
       };
-    } catch (error) {
-      if (helpers.signal.aborted || error instanceof Failed) throw error;
-      if (id) {
-        await showOutput(helpers, id);
-        if (error instanceof LoadStopped) {
-          const reason = await notItsFault(helpers, image, id, scratch, params.memoryBytes);
-          throw reason ? new NotTested(reason) : new Failed(error.message);
-        }
-      }
-      throw error;
     } finally {
       await removeTest(docker, params.runId, helpers.out);
     }
   });
 }
 
+/** Starts the second database, loads the backup into it and counts what is there then. */
+async function loadAndCount(
+  helpers: HelperContext,
+  disk: Disk,
+  image: string,
+  target: DatabaseTarget,
+  params: ParsedCommandParams<"restore.test-database">,
+  file: WholeFile & { format: BackupFormat },
+  scratch: string,
+): Promise<number | null> {
+  const { docker } = helpers;
+  const { format } = file;
+  const name = testName(params.runId);
+  const labels = testLabels(params.runId);
+  let id: string | null = null;
+  try {
+    const live = params.container ? await docker.findContainer(params.container) : null;
+    if (live) target.image = live.Image;
+    else await ensureImage(docker, params.image, helpers.out, helpers.signal);
+    await docker.createNetwork(name, labels);
+    await docker.createVolume(name, labels);
+    if (format === "tar") {
+      await steps(helpers, [unpackFromBucketStep(image, name, params.destination, params.key)]);
+    }
+    helpers.out("→ Starting a second database for the test\n");
+    const command = testCommand(params.kind, format, await imageCommandOf(docker, target.image));
+    id = await docker.createContainer(
+      name,
+      testContainerConfig(params.runId, target.image, params, command),
+    );
+    await docker.startContainer(id);
+    await waitUntilReady(helpers, id, params, () => libsqlAnswers(helpers, image, target, scratch));
+    helpers.out("✓ Starting a second database for the test\n");
+    if (format === "tar" && command !== null) return await countNamespaces(helpers, image, target);
+    if (format !== "tar") {
+      if (params.kind === "postgres") {
+        const { destination, key } = params;
+        await bringRoles(
+          helpers,
+          target,
+          { toolsImage: image, scratch, destination, key, format, checked: file.checked },
+          params.rolesFrom,
+        );
+      }
+      await load(helpers, image, target, params, format, scratch);
+    }
+    if (params.kind === "libsql") {
+      const objects = await listObjects(helpers, image, target, scratch, 9);
+      return objects.filter((item) => item.type === "table").length;
+    }
+    return countedItems((await steps(helpers, [countStep(target)]))[0]?.stdout ?? "");
+  } catch (error) {
+    if (helpers.signal.aborted || error instanceof Failed) throw error;
+    if (id) {
+      await showOutput(helpers, id);
+      if (error instanceof LoadStopped) {
+        const reason = await notItsFault(helpers, id, disk, params.memoryBytes);
+        throw reason ? new NotTested(reason) : new Failed(error.message);
+      }
+    }
+    throw error;
+  }
+}
+
 /** The load itself stopped: the backup's fault, unless the test's database died under it. */
 class LoadStopped extends Error {}
+
+const DIDNT_LOAD =
+  "The backup didn't load into a new database. The log shows what the database said.";
+
+/** A libSQL data folder is there as soon as it starts; reading each namespace is its test. */
+async function countNamespaces(
+  helpers: HelperContext,
+  image: string,
+  target: DatabaseTarget,
+): Promise<number | null> {
+  try {
+    const [counted] = await steps(helpers, [countNamespacesStep(image, target, target.host)]);
+    return countedItems(counted?.stdout ?? "");
+  } catch (error) {
+    if (error instanceof BackupStepError && error.exitCode === 22) {
+      throw new LoadStopped(DIDNT_LOAD);
+    }
+    throw error;
+  }
+}
 
 async function load(
   helpers: HelperContext,
@@ -502,7 +676,7 @@ async function load(
         [
           rcloneCopyStep(image),
           loadStep(target, params.destination, params.key, format, params.sourceDatabase, {
-            keepUsers: true,
+            fresh: true,
           }),
         ],
         scratch,
@@ -521,9 +695,7 @@ async function load(
     if (params.kind === "libsql" && error instanceof Error && !(error instanceof BackupStepError)) {
       helpers.out(`${error.message}\n`);
     }
-    throw new LoadStopped(
-      "The backup didn't load into a new database. The log shows what the database said.",
-    );
+    throw new LoadStopped(DIDNT_LOAD);
   }
 }
 

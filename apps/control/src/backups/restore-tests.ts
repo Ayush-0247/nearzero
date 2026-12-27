@@ -22,6 +22,7 @@ import {
 import { Cancelled, NotResumable, reasonOf, ServerOps } from "../service-runtime/server-ops.ts";
 import { generatePassword } from "../services/generate.ts";
 import type { ControlServices } from "../services.ts";
+import { variablesForDeploy } from "../variables/deploy.ts";
 import { emitBackupEvent } from "./events.ts";
 import { checkRestoreKey } from "./files.ts";
 import { RunReaders } from "./readers.ts";
@@ -208,6 +209,28 @@ export async function testRestoreNow(
   return answer(run, BACKUP_MESSAGES.testStarted);
 }
 
+/**
+ * The service's variables a test's database gets too: those a new database is made with, such as
+ * POSTGRES_INITDB_ARGS (its encoding and locale), without which a sound backup may not load. No
+ * other one is: some have a database follow another server, join a cluster or write its log into
+ * an archive, and those are the live one's.
+ */
+const MADE_WITH = /^(?:LANG|LANGUAGE|LC_[A-Z]+|TZ|PGTZ|[A-Z]+_INITDB_[A-Z_]+)$/;
+
+async function madeWith(
+  services: ControlServices,
+  serviceId: string,
+): Promise<Record<string, string>> {
+  // Variables that can't be resolved fail a deploy; a test goes on without them.
+  const found = await variablesForDeploy(services.db, services.secrets, serviceId, "runtime");
+  if (!found.ok) return {};
+  return Object.fromEntries(
+    found.variables
+      .filter(({ name, value }) => MADE_WITH.test(name) && value.length <= 4_096)
+      .map(({ name, value }) => [name, value]),
+  );
+}
+
 /** Has the service's server test the run's file. */
 async function test(
   services: ControlServices,
@@ -250,7 +273,8 @@ async function test(
     primaryUrl: null,
   };
   const container = databaseContainer(kind, settings, secrets);
-  log.hide([live.password, live.rootPassword, ...container.secrets]);
+  const variables = await madeWith(services, row.id);
+  log.hide([live.password, live.rootPassword, ...container.secrets, ...Object.values(variables)]);
   const containers = await ops.serviceContainers(row.id);
   const running = containers.find((item) => item.state === "running");
   return (await ops.stream(
@@ -260,7 +284,7 @@ async function test(
       ...params,
       container: (running ?? containers[0])?.id ?? null,
       image: settings.image,
-      env: container.env,
+      env: { ...variables, ...container.env },
       mountPath: container.mountPath,
       ready: readinessCheck(kind, settings, secrets),
       memoryBytes: TEST_MEMORY[kind],
@@ -307,6 +331,7 @@ export async function executeTest(
   const ops = new ServerOps(services, targetOf(run.server_id), signal, { resume });
   let outcome: RunOutcome;
   try {
+    await ops.runnerReady();
     outcome = outcomeOf(run, await test(services, run, runLog, ops));
   } catch (error) {
     if (error instanceof HubStopping) {

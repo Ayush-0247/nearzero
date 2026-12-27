@@ -14,8 +14,8 @@ import { addMember, makeProject, makeService } from "./support/projects.ts";
 
 /**
  * Spec 32.23a, nothing not given reaches a member. Every hidden thing sits beside a given one:
- * Zulusrv beside the given Nolimit, both signing in with the given key; zuluweb, a service of a
- * project not given, on the given Nolimit and with a hostname in the given zone; a destination,
+ * Zulusrv beside the given Norwood, both signing in with the given key; zuluweb, a service of a
+ * project not given, on the given Norwood and with a hostname in the given zone; a destination,
  * channel and zone not given beside given ones. Mia, a member, is given the Alpha things; Ada is
  * an admin and Olivia the owner.
  */
@@ -49,7 +49,7 @@ let mia: Browser;
 let ada: Browser;
 let workspaceId = "";
 let keyId = "";
-let nolimit = "";
+let norwood = "";
 let zulusrv = "";
 let alphaproj = "";
 let alphaDev = "";
@@ -84,7 +84,7 @@ async function zoneHostname(label: string, serviceId: string): Promise<void> {
       source: "zone",
       zone_id: alphaZone,
       service_id: serviceId,
-      target: nolimit,
+      target: norwood,
       dns: null as never,
     })
     .returning("id")
@@ -133,21 +133,21 @@ beforeAll(async () => {
   const server = async (name: string, address: string) =>
     (await owner.post("/servers", { name, sshKeyId: keyId, address, sshUser: "root" })).body.server
       .id as string;
-  nolimit = await server("Nolimit", "198.51.100.41");
+  norwood = await server("Norwood", "198.51.100.41");
   zulusrv = await server("Zulusrv", "198.51.100.42");
   const alpha = await makeProject(owner, "alphaproj");
   alphaproj = alpha.projectId;
   alphaDev = alpha.environments.development as string;
   const zulu = await makeProject(owner, "zuluproj");
   alphaweb = (
-    await makeService(owner, alphaDev, { kind: "redis", name: "alphaweb", serverId: nolimit })
+    await makeService(owner, alphaDev, { kind: "redis", name: "alphaweb", serverId: norwood })
   ).service.id;
   // A hidden service on the server Mia was given.
   zuluweb = (
     await makeService(owner, zulu.environments.development as string, {
       kind: "redis",
       name: "zuluweb",
-      serverId: nolimit,
+      serverId: norwood,
     })
   ).service.id;
   alphaZone = await zone("alpha-zone.example.net");
@@ -199,7 +199,7 @@ beforeAll(async () => {
     ],
     scope: {
       projectIds: [alphaproj],
-      serverIds: [nolimit],
+      serverIds: [norwood],
       sshKeyIds: [keyId],
       dnsZoneIds: [alphaZone],
       backupDestinationIds: [given.Alphadest as string],
@@ -329,11 +329,11 @@ describe("a DNS zone given shows only its own records", () => {
 });
 
 describe("no counts of what isn't given: SSH keys", () => {
-  test("the key Mia was given lists Nolimit only, with no sign of Zulusrv, and can't be deleted from under it", async () => {
+  test("the key Mia was given lists Norwood only, with no sign of Zulusrv, and can't be deleted from under it", async () => {
     const listed = await mia.get("/ssh-keys");
     expect(listed.status).toBe(200);
     const key = listed.body.keys.find((item: { id: string }) => item.id === keyId);
-    expect(key.usedBy).toEqual([{ id: nolimit, name: "Nolimit" }]);
+    expect(key.usedBy).toEqual([{ id: norwood, name: "Norwood" }]);
     expect(key).not.toHaveProperty("onHiddenServers");
     expect(key).not.toHaveProperty("hiddenGitUsers");
     expect(JSON.stringify(listed.body)).not.toContain(zulusrv);
@@ -344,23 +344,23 @@ describe("no counts of what isn't given: SSH keys", () => {
     // The owner sees both servers, and is told which.
     const told = await owner.delete(`/ssh-keys/${keyId}`);
     expect(told.status).toBe(409);
-    expect(told.body.error.message).toContain("Nolimit");
+    expect(told.body.error.message).toContain("Norwood");
     expect(told.body.error.message).toContain("Zulusrv");
   });
 });
 
 describe("no counts of what isn't given: removing a server", () => {
-  test("Nolimit, which runs zuluweb, can't be removed by Mia, and nothing names or counts zuluweb", async () => {
-    for (const path of [`/servers/${nolimit}`, `/servers/${nolimit}?deleteServices=true`]) {
+  test("Norwood, which runs zuluweb, can't be removed by Mia, and nothing names or counts zuluweb", async () => {
+    for (const path of [`/servers/${norwood}`, `/servers/${norwood}?deleteServices=true`]) {
       const refused = await mia.delete(path);
       expect(refused.status).toBe(409);
       expect(refused.body.error.message).toBe(ACCESS_MESSAGES.serverHasUngiven);
     }
     // The server's own view counts only alphaweb.
-    expect((await mia.get(`/servers/${nolimit}`)).body.server.services).toBe(1);
-    expect((await owner.get(`/servers/${nolimit}`)).body.server.services).toBe(2);
+    expect((await mia.get(`/servers/${norwood}`)).body.server.services).toBe(1);
+    expect((await owner.get(`/servers/${norwood}`)).body.server.services).toBe(2);
     // The owner, who sees both, is told as before.
-    const told = await owner.delete(`/servers/${nolimit}`);
+    const told = await owner.delete(`/servers/${norwood}`);
     expect(told.status).toBe(409);
     expect(told.body.error.message).toBe("Server has active services, please delete them first");
     expect(await harness.test.db.selectFrom("server_removal").select("id").execute()).toEqual([]);
@@ -393,10 +393,10 @@ describe("a taken name or address names nothing, whatever holds it", () => {
       { name: "Mine", sshKeyId: keyId, address: "198.51.100.42", sshUser: "root" },
       ACCESS_MESSAGES.addressTaken,
     );
-    // Nolimit, which Mia sees, reads the same.
+    // Norwood, which Mia sees, reads the same.
     await bothRefused(
       "/servers",
-      { name: "NOLIMIT", sshKeyId: keyId, address: "198.51.100.51", sshUser: "root" },
+      { name: "NORWOOD", sshKeyId: keyId, address: "198.51.100.51", sshUser: "root" },
       ACCESS_MESSAGES.nameTaken,
     );
   });
@@ -440,7 +440,7 @@ describe("a taken name or address names nothing, whatever holds it", () => {
     );
     await bothRefused(
       `/environments/${alphaDev}/services`,
-      { kind: "redis", name: "ALPHAWEB", serverId: nolimit },
+      { kind: "redis", name: "ALPHAWEB", serverId: norwood },
       ACCESS_MESSAGES.nameTaken,
     );
     // zuluweb's hostname, in the zone Mia was given.

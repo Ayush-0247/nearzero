@@ -29,10 +29,10 @@ The owner tested 1.0.0-dev on real servers and asked for the changes below. Each
 
 The Domains page's automatic hostname panel and the server dialog's app address card say less, and say it more plainly.
 
-- **One line per server:** its name, the hostname its apps get (`*.nolimit.example.com`), and one plain status:
-  - **Ready:** "Apps on Nolimit get addresses like web.nolimit.example.com, with HTTPS."
-  - **Waiting for DNS:** "Add one DNS record so apps on Nolimit get their own address." It shows the record (type A, name, value, each with Copy) and "Check again".
-  - **Points elsewhere:** "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (198.51.100.7). Change the record's value to 198.51.100.7." It also gets Copy and "Check again".
+- **One line per server:** its name, the hostname its apps get (`*.norwood.example.com`), and one plain status:
+  - **Ready:** "Apps on Norwood get addresses like web.norwood.example.com, with HTTPS."
+  - **Waiting for DNS:** "Add one DNS record so apps on Norwood get their own address." It shows the record (type A, name, value, each with Copy) and "Check again".
+  - **Points elsewhere:** "*.norwood.example.com points to 203.0.113.9, not to Norwood (198.51.100.7). Change the record's value to 198.51.100.7." It also gets Copy and "Check again".
   - **Not set up:** "This server needs setup before its apps get addresses."
   - **Couldn't check:** when the DNS lookup itself fails, the line says so, with "Check again". Proxied records and IPv6-only records get their own sentence under Points elsewhere.
 - **The record stays hidden when nothing needs doing.** When a server is Ready, its record sits behind "Show DNS record".
@@ -128,9 +128,9 @@ The owner's access dialog listed "Servers: No servers yet. Servers you add appea
   - A request that names another server is refused: "You don't have access to that server."
   - Shared chats follow the viewer's access, as now.
 - **Acceptance:**
-  - A member given only Nolimit sees only Nolimit everywhere above, and deploys only there.
-  - Their Agent offers only Nolimit and refuses "deploy to Superblocks".
-  - Their API calls to Superblocks get 404.
+  - A member given only Norwood sees only Norwood everywhere above, and deploys only there.
+  - Their Agent offers only Norwood and refuses "deploy to Summerfield".
+  - Their API calls to Summerfield get 404.
   - The owner still sees both.
 
 ## 32.12 The setup dialog's banner tells the truth
@@ -247,6 +247,8 @@ In the owner's request log, a long path (an mp3 file name of about 150 character
 - **Fast and small.** A lookup is fast enough for every request (a binary search over sorted ranges). The table adds no more than a few megabytes to the image.
 
 ## 32.21 Nothing new is deployed on the Nearzero host (added 2026-12-04)
+
+[58](58-one-server.md) makes this the default instead of a rule: an instance administrator can let apps run on the host. Everything below holds until they do.
 
 The owner found "Nearzero (local)" first in the Server picker of the create dialogs, and chosen by default. For them, deploying onto the machine that runs Nearzero itself makes no sense: apps belong on servers.
 
@@ -388,7 +390,7 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
 - **Every builder deploys end to end.** 32.22 says buildpacks builds work on Docker 28 and 29, but only unit tests check that. The deploys suite gains a buildpacks case: the same Node app, built with the buildpacks builder, gets Nearzero's labels, deploys and answers. It runs with every `NZ1_E2E_DOCKER` value, like the Dockerfile, Railpack, Nixpacks, static and image cases.
 - **CI runs it every week.**
   - A new GitHub Actions workflow, "Newest Docker", runs every Monday and on demand.
-  - It runs every Docker-in-Docker suite (runner, deploys, domains, backups, m10, compose, install, uninstall) with `newest` and with `29-classic`.
+  - It runs every Docker-in-Docker suite (runner, deploys, domains, backups, moves, m10, compose, install, uninstall) with `newest` and with `29-classic`.
   - It also sets an Ubuntu server up and restarts it from Nearzero (46.7), once: setup installs Docker's newest release there itself.
   - Each suite and setting is its own job, so one failure doesn't hide the others.
   - Each job's summary names the Docker version and image store it tested.

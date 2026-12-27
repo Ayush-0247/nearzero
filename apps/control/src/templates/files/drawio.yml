@@ -1,0 +1,7 @@
+services:
+  drawio:
+    image: jgraph/drawio:33.0.9
+    restart: unless-stopped
+    expose: ["8080"]
+    environment:
+      DRAWIO_BASE_URL: ${NEARZERO_URL}

@@ -105,11 +105,14 @@ export async function captureScreenshot(
       "s.kind",
       "s.settings",
       "s.deleting_run_id",
+      "s.moving_id",
     ])
     .where("d.id", "=", payload.deploymentId)
     .where("d.service_id", "=", payload.serviceId)
     .executeTakeFirst();
-  if (row?.status !== "active" || row.deleting_run_id !== null) return "not_live";
+  if (row?.status !== "active" || row.deleting_run_id !== null || row.moving_id !== null) {
+    return "not_live";
+  }
   if (row.kind !== "application") return "not_an_app";
   if (!row.container_name) return "no_container";
 

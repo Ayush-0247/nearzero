@@ -29,6 +29,7 @@ import { Cancelled, ServerOps } from "../service-runtime/server-ops.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
+import { NEEDS_ADDRESS, stackAddress } from "./address.ts";
 import { hostDecision, recordApproval } from "./host-policy.ts";
 import { parseComposeFile, servicesOf } from "./model.ts";
 import { missingMessage, planStack, type StackPlan, saveInventory, webService } from "./plan.ts";
@@ -667,11 +668,34 @@ export async function deployCompose(
     variables,
     checkValues,
     routes: hostnameRouteLabels(answer.routes, web?.name ?? null),
+    address: stackAddress(answer.routes, web?.name ?? null),
     onHost,
     ...(rolled ? { images: rolled.images } : {}),
   });
   if (!plan.ok) throw new DeployFailure(`The Compose file can't be used: ${plan.problem}`);
   const final: StackPlan = plan.plan;
+  if (final.needsAddress) {
+    log.line(UNCHANGED);
+    throw new DeployFailure(NEEDS_ADDRESS);
+  }
+  // The address can turn an option on (pid: ${NEARZERO_HOST:+host}), so what the file asks for
+  // is checked again now that the address is known.
+  if (final.portProblems.length > 0) {
+    log.line(UNCHANGED);
+    throw new DeployFailure(final.portProblems.join(" "));
+  }
+  const addressed = await hostDecision(db, {
+    serviceId: service.id,
+    onHost,
+    findings: final.findings,
+    personId: deployment.requested_by,
+  });
+  if (!addressed.allowed) {
+    for (const finding of addressed.unapproved)
+      log.line(`Refused on the Nearzero host: ${finding.message}`);
+    log.line(UNCHANGED);
+    throw new DeployFailure(addressed.message);
+  }
   const secrets = variables.map((variable) => variable.value).filter((value) => value.length >= 4);
   const deploySettings = readAppSettings(service.settings).deploy;
   const builds = rolled ? rolled.build : final.inventory.services.some((item) => item.build);
@@ -837,8 +861,10 @@ export async function deployCompose(
       ),
     );
   });
-  if (decision.approve) {
-    await recordApproval(db, service.id, final.findings, deployment.requested_by).catch(
+  if (decision.approve || addressed.approve) {
+    // Both lists: the next deploy checks the file without its address first, then with it.
+    const findings = [...first.plan.findings, ...final.findings];
+    await recordApproval(db, service.id, findings, deployment.requested_by).catch(
       (error: unknown) => {
         log.line(
           liveButLine(

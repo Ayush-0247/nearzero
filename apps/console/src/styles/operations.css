@@ -2344,6 +2344,19 @@
     outline: none;
   }
 
+  /* Nearzero's own server (spec 58.2) opens nothing: only its button does something. */
+  .nz-server-card--host:hover {
+    background: var(--nz-card);
+  }
+
+  .nz-server-card--host .nz-server-name {
+    cursor: default;
+  }
+
+  .nz-server-card--host .nz-server-name::after {
+    content: none;
+  }
+
   /* Readiness: a small filled label, grey until the server is ready. */
   .nz-server-state {
     display: inline-flex;

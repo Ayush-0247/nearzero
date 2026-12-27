@@ -109,6 +109,7 @@ volumes:
         image: null,
         build: true,
         dependsOn: ["db"],
+        builtHere: false,
         networkMode: null,
       },
       {
@@ -118,6 +119,7 @@ volumes:
         image: "postgres:17",
         build: false,
         dependsOn: [],
+        builtHere: false,
         networkMode: null,
       },
       {
@@ -127,6 +129,7 @@ volumes:
         image: "busybox",
         build: false,
         dependsOn: ["db"],
+        builtHere: false,
         networkMode: "host",
       },
     ]);
@@ -365,6 +368,86 @@ secrets:
       "*:host-path",
       "*:shared-resource",
       "*:host-path",
+    ]);
+  });
+
+  test("names of Nearzero's own containers, however the file takes them", () => {
+    // Docker gives a hostname to every network its container is on, nearzero-edge included.
+    const messages = (text: string) =>
+      findPrivileged(model(text), RAW, none).map((finding) => finding.message);
+    expect(messages("services:\n  web:\n    image: x\n    hostname: Nearzero1-Postgres\n")).toEqual(
+      ["web answers to Nearzero1-Postgres, a name of Nearzero's own containers."],
+    );
+    const joins = (networks: string, top: string) =>
+      kinds(`services:
+  nearzero-control:
+    image: x
+    networks: ${networks}
+  other:
+    image: x
+    networks: [back]
+networks:
+  back: {}
+  ${top}
+`);
+    const edge = "edge: { external: true, name: nearzero-edge }";
+    expect(joins("[edge]", edge)).toEqual(["nearzero-control:own-names"]);
+    expect(joins("{ edge: { aliases: [nearzero1-redis, web] } }", edge)).toEqual([
+      "nearzero-control:own-names",
+      "nearzero-control:own-names",
+    ]);
+    expect(joins("[edge]", "edge: { external: { name: nearzero-edge } }")).toEqual([
+      "nearzero-control:own-names",
+    ]);
+    // On the stack's own network a name is only the stack's.
+    expect(joins("[back]", edge)).toEqual([]);
+    expect(
+      kinds(`services:
+  nearzero-control: { image: x }
+networks:
+  default: { external: true, name: nearzero-edge }
+`),
+    ).toEqual(["nearzero-control:own-names"]);
+    // The stack's own app name may start the same way.
+    const own = { ...RAW, appName: "nearzero-shop-a1b2c3" };
+    expect(
+      kinds("services:\n  web: { image: x, hostname: nearzero-shop-a1b2c3 }\n", none, own),
+    ).toEqual([]);
+  });
+
+  test("networks outside the stack, in every spelling", () => {
+    const joins = (mode: string) =>
+      kinds(`services:\n  a:\n    image: x\n    network_mode: ${mode}\n  b: { image: y }\n`);
+    for (const mode of ["none", "bridge", "service:b", "nearzero-edge", "shop-a1b2c3_default"]) {
+      expect(joins(mode), mode).toEqual([]);
+    }
+    for (const mode of ["nearzero-internal", "other-app_default", '"${NET}"']) {
+      expect(joins(mode), mode).toEqual(["a:shared-resource"]);
+    }
+    // Compose's older spelling of an external network's name.
+    const named = (name: string) =>
+      kinds(`services:
+  a: { image: x, networks: [nearzero-edge] }
+networks:
+  nearzero-edge: { external: { name: ${name} } }
+`);
+    expect(named("nearzero-internal")).toEqual(["*:shared-resource"]);
+    expect(named("nearzero-edge")).toEqual([]);
+  });
+
+  test("the Docker API socket and build caches kept on the server", () => {
+    expect(kinds("services:\n  a: { image: x, use_api_socket: true }\n")).toEqual([
+      "a:docker-socket",
+    ]);
+    const cache = (from: string, to: string) =>
+      kinds(`services:
+  a:
+    build: { context: ., cache_from: ["${from}"], cache_to: ["${to}"] }
+`);
+    expect(cache("type=registry,ref=x/y", "type=local,dest=./cache")).toEqual([]);
+    expect(cache("type=local,src=/var/lib", "type=local,dest=../out")).toEqual([
+      "a:host-path",
+      "a:host-path",
     ]);
   });
 
@@ -644,6 +727,74 @@ configs:
     );
   });
 
+  const BUILDS = `services:
+  base:
+    image: traefik:v3
+    build: { context: ., tags: ["rclone/rclone:1"] }
+  derived: { extends: base }
+  worker:
+    image: traefik:v3
+    labels: { dev.nearzero.component: control }
+  plain: { image: "busybox:1.36" }
+`;
+  const built = (onHost: boolean) => {
+    const planned = planStack({
+      file: BUILDS,
+      source: { type: "raw", composeFile: BUILDS },
+      appName: "shop-a1b2c3",
+      serviceId: "s",
+      deploymentId: "abcdef01-0000",
+      variables: [],
+      routes: [],
+      onHost,
+    });
+    if (!planned.ok) throw new Error(planned.problem);
+    const text = planned.plan.additions.text.replaceAll("!reset", "").replaceAll("!override", "");
+    return { ...planned.plan, merged: parse(text).services };
+  };
+
+  test("on the Nearzero host a build never takes the name of an image that runs there", () => {
+    const { merged, inventory, additions } = built(true);
+    expect(merged.base.image).toBe("nearzero/shop-a1b2c3-base:abcdef01");
+    expect(merged.derived.image).toBe("nearzero/shop-a1b2c3-derived:abcdef01");
+    expect(additions.text.match(/tags: !reset null/g)).toHaveLength(2);
+    // What runs the built image under its old name gets it under the new one.
+    expect(merged.worker.image).toBe("nearzero/shop-a1b2c3-base:abcdef01");
+    expect(merged.plain.image).toBeUndefined();
+    expect(inventory.services.map((item) => [item.name, item.build, item.image])).toEqual([
+      ["base", true, null],
+      ["derived", true, null],
+      ["worker", false, "traefik:v3"],
+      ["plain", false, "busybox:1.36"],
+    ]);
+  });
+
+  test("elsewhere the file's own image names stay", () => {
+    const { merged, inventory } = built(false);
+    expect(merged.base.image).toBeUndefined();
+    expect(merged.base.build.tags).toBeUndefined();
+    expect(inventory.services[1]).toMatchObject({
+      name: "derived",
+      build: true,
+      image: "traefik:v3",
+    });
+  });
+
+  test("an image built in the same file isn't looked for in a registry", () => {
+    for (const onHost of [true, false]) {
+      const { merged } = built(onHost);
+      expect(merged.worker.pull_policy).toBe("never");
+      expect(merged.plain.pull_policy).toBeUndefined();
+      expect(merged.base.pull_policy).toBeUndefined();
+    }
+  });
+
+  test("a file can't mark its container as one of Nearzero's own", () => {
+    const { merged } = built(true);
+    expect(merged.worker.labels["dev.nearzero.component"]).toBe("");
+    expect(merged.plain.labels["dev.nearzero.component"]).toBeUndefined();
+  });
+
   test("the env file reads back exactly what was saved", () => {
     const file = renderEnvFile([
       { name: "PLAIN", value: "hello" },
@@ -666,6 +817,16 @@ configs:
     ]);
     expect(reservedPortProblems(file, true)).toContain(
       "a: Port 3000 is used by Nearzero on this server. Pick another.",
+    );
+    // A range is refused for any port in it, however long it is.
+    const range = model(
+      'services:\n  a:\n    image: x\n    ports: ["2000-9000:2000-9000", "81-442:81-442"]\n',
+    );
+    expect(reservedPortProblems(range, false)).toEqual([]);
+    expect(reservedPortProblems(range, true)).toEqual(
+      [3000, 3443, 4321].map(
+        (port) => `a: Port ${port} is used by Nearzero on this server. Pick another.`,
+      ),
     );
   });
 

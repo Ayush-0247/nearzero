@@ -470,8 +470,10 @@ describe("Versions kept for rollback (spec 33.2, 33.2a)", () => {
 
     const field = fold.getByRole("spinbutton", { name: KEEP_VERSIONS_LABEL });
     expect(await field.inputValue()).toBe("5");
-    const error = fold.locator(".nz-keep-versions [data-field-error]");
-    const save = fold.locator(".nz-keep-versions").getByRole("button", { name: "Save" });
+    const error = fold.locator(".nz-keep-versions:not(.nz-before-command) [data-field-error]");
+    const save = fold
+      .locator(".nz-keep-versions:not(.nz-before-command)")
+      .getByRole("button", { name: "Save" });
     for (const value of ["0", "21", "2.5"]) {
       await field.fill(value);
       await save.click();

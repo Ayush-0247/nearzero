@@ -7,6 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { HOST_NOT_A_DEPLOY_TARGET } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { HostnameProviders } from "../src/deploys/hostnames.ts";
@@ -377,8 +378,7 @@ describe("withdrawing a workspace's host allowance (B1-07, spec 24 G3, 22.2)", (
     expect(staging.body.notCopied).toEqual([
       {
         name: "web",
-        reason:
-          "web runs on the Nearzero host, so it wasn't copied. Nearzero's own machine isn't a place to deploy. Choose one of your servers.",
+        reason: `web runs on the Nearzero host, so it wasn't copied. ${HOST_NOT_A_DEPLOY_TARGET}`,
       },
     ]);
     // An instance administrator can still deploy it.

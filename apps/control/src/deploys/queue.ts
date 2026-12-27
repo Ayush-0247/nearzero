@@ -8,9 +8,11 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
+import { noteFirstDeployment } from "../first-deployment/state.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { type Logger, silentLogger } from "../log.ts";
 import { emitDeployEvent } from "../notifications/emit.ts";
+import { keepPush, ProjectMoving } from "../project-moves/held.ts";
 import { queueScreenshot } from "../screenshots/capture.ts";
 import { refuseWhileDeleting } from "../server-setup/removing.ts";
 import { runnerUpdateRunning } from "../server-setup/runner-update.ts";
@@ -200,6 +202,7 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
         "s.app_name",
         "s.server_id",
         "s.deleting_run_id",
+        "s.moving_id",
         "s.push_paused_by",
         "s.preview_of",
         "s.preview_number",
@@ -214,6 +217,22 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
       throw new AppError("not_found", "This service doesn't exist in this workspace any more.");
     }
     if (service.deleting_run_id) throw new AppError("conflict", DELETING_REFUSAL);
+    if (service.moving_id) {
+      const { trigger } = request;
+      if (trigger === "push" || trigger === "tag" || trigger === "webhook") {
+        await keepPush(
+          trx,
+          { id: service.id, moving_id: service.moving_id },
+          {
+            trigger,
+            title: request.title ?? null,
+            commit: request.commit ?? null,
+            tag: request.tag ?? null,
+          },
+        );
+      }
+      return null;
+    }
     // A preview deploys its pull request's commits only (33.1): a manual deploy, a reload or a
     // move would build or start something the pull request doesn't say, or replace its waiting
     // deploy and lose the commit.
@@ -310,6 +329,7 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
     const deployment = inserted as unknown as DeploymentRow;
     return { deployment, replaced: false, waiting: running !== undefined, enqueue: !running };
   });
+  if (!result) throw new ProjectMoving();
   if (result.enqueue) await enqueueRun(db, result.deployment.id);
   deployBus.emit(result.deployment.id, {
     type: "status",
@@ -599,6 +619,7 @@ export async function finishDeployment(
         .execute();
       if (outcome.status === "active" && row.service_id) {
         await pausePushesOnActive(trx, row.service_id, row);
+        await noteFirstDeployment(trx, row.id);
         wentLive = true;
       }
     }

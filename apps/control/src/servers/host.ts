@@ -3,13 +3,16 @@ import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId } from "../projects/objects.ts";
 import { hostRunnerView, type RunnerView } from "../runners/records.ts";
+import { hostTakesServices } from "../services/placement.ts";
 import type { ControlServices } from "../services.ts";
+import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
 import { HOST_NAME } from "./targets.ts";
 
 /**
- * The Nearzero host as a deploy target (spec 02, spec 24 G3): always there for instance
- * administrators, and for the workspaces they allow, where members reach it when it is among the
- * servers they were given (32.11). Everyone else is never offered it.
+ * The Nearzero host as a deploy target (spec 24 G3, spec 58): for instance administrators and
+ * the workspaces they allow, where members reach it when it is among the servers they were given
+ * (32.11). Everyone else is never offered it. New services go there only while an instance
+ * administrator lets them; the ones already there keep deploying either way.
  */
 
 export interface HostView {
@@ -17,6 +20,8 @@ export interface HostView {
   name: string;
   /** Whether people in the active workspace may deploy to it. */
   available: boolean;
+  /** Whether new services can go there right now (spec 58). */
+  takesServices: boolean;
   runner: Pick<RunnerView, "state" | "version" | "message" | "updateNeeded"> & Partial<RunnerView>;
   /** Whether the person may read its containers, logs, metrics and router files. */
   canManage: boolean;
@@ -42,6 +47,7 @@ export async function hostView(
     id: "host",
     name: HOST_NAME,
     available,
+    takesServices: await hostTakesServices(services.db),
     canManage,
     runner: canManage
       ? runner
@@ -108,6 +114,33 @@ export async function listHostAllowances(
       allowed: isFirst || row.allowed_at !== null,
       allowedAt: row.allowed_at?.toISOString() ?? null,
     };
+  });
+}
+
+/**
+ * Lets new services go on the Nearzero host, or stops that (spec 58.1). Turning it on also
+ * allows the workspace the administrator is in, since a push there deploys for the workspace and
+ * not for them.
+ */
+export async function setHostDeploys(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  on: boolean,
+): Promise<void> {
+  await actor.access.require("host.manage");
+  if (on && !(await workspaceMayUseHost(services.db, actor.workspace.id))) {
+    await setHostAllowance(services, actor, actor.workspace.id, true);
+  }
+  const changed = await services.db
+    .updateTable("install_state")
+    .set({ host_deploys: on })
+    .where("host_deploys", "!=", on)
+    .returning("singleton")
+    .executeTakeFirst();
+  if (!changed) return;
+  await recordAudit(services.db, services.log, auditActor(actor), {
+    action: on ? "host.deploys-on" : "host.deploys-off",
+    workspaceId: actor.workspace.id,
   });
 }
 

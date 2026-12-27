@@ -70,6 +70,10 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 52 | [52-audit-log-copies.md](52-audit-log-copies.md) | After 1.4.10 (2026-12-26): copies of the audit log in storage the workspace controls: an S3 compatible bucket (one of its backup destinations) or a signed HTTPS webhook, sent about every five minutes from the oldest event kept, with a test, a state the person can see, and retries |
 | 53 | [53-backups-you-can-trust.md](53-backups-you-can-trust.md) | After 1.4.11 (2026-12-27): a warning when a backup is late, a weekly restore test that never touches the live database, and a database restore into a new copy beside the live one |
 | 54 | [54-command-before-going-live.md](54-command-before-going-live.md) | After 1.4.11 (2026-12-27): one command per application, like a database migration, run once per deploy in the new version's image before it goes live; a failure keeps the running version |
+| 55 | [55-move-a-project-to-another-workspace.md](55-move-a-project-to-another-workspace.md) | After 1.4.11 (2026-12-27): moving a whole project to another workspace, by bringing its server along or by copying its data to a server there |
+| 56 | [56-templates.md](56-templates.md) | After 1.4.11 (2026-12-27): ready apps that deploy in one step as ordinary Compose services, and the public address as a variable in every stack |
+| 57 | [57-first-deployment.md](57-first-deployment.md) | After 1.4.11 (2026-12-27): the card that leads to a first deployment, and one thank you after it |
+| 58 | [58-one-server.md](58-one-server.md) | After 1.4.11 (2026-12-27): apps on Nearzero's own server, for a smaller install with one server, off until an administrator turns it on |
 
 ## Changes from today's product at a glance
 

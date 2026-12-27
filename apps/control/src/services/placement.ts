@@ -14,22 +14,33 @@ import { readAppSettings } from "../service-runtime/app-settings.ts";
 import { appNameSuffix } from "./generate.ts";
 
 /**
- * Where a service runs and what it takes there: one of the workspace's servers, a unique
- * internal app name, and for databases a public port that no other service on the same server
- * uses (spec 06 6.1, spec 08 8.1). Services from before 32.21 may still run on the Nearzero host.
+ * Where a service runs and what it takes there: one of the workspace's servers or the Nearzero
+ * host (spec 58), a unique internal app name, and for databases a public port that no other
+ * service on the same server uses (spec 06 6.1, spec 08 8.1).
  */
 
-/** The stored server id: null is the Nearzero host, where only services from before 32.21 run. */
+/** The stored server id: null is the Nearzero host. */
 export type Placement = string | null;
 
 export function serverIdOut(serverId: Placement): string {
   return serverId ?? HOST_SERVER_ID;
 }
 
+/** Whether an instance administrator lets new services go on the Nearzero host (spec 58). */
+export async function hostTakesServices(db: Db): Promise<boolean> {
+  const row = await db.selectFrom("install_state").select("host_deploys").executeTakeFirst();
+  return row?.host_deploys ?? false;
+}
+
+/** Whether this person can put a new service on the Nearzero host right now. */
+export async function mayDeployToHost(db: Db, actor: WorkspaceActor): Promise<boolean> {
+  return actor.access.can("host.use") && (await hostTakesServices(db));
+}
+
 /**
- * The refusal of the Nearzero host as the server of a new service, or of one moved there, for
- * everyone, instance administrators too (spec 32.21): the host runs Nearzero only. A refused
- * choice, like any other: 400 `invalid_request` with the field named.
+ * The refusal of the Nearzero host as the server of a new service while that is off, for
+ * everyone, instance administrators too. A refused choice, like any other: 400
+ * `invalid_request` with the field named.
  */
 export function hostRefusal(field = "serverId"): AppError {
   return new AppError("invalid_request", HOST_NOT_A_DEPLOY_TARGET, {
@@ -39,11 +50,20 @@ export function hostRefusal(field = "serverId"): AppError {
 
 /**
  * Checks the person may put a new service on this server and returns where it goes: one of the
- * workspace's servers in the person's reach, never the Nearzero host (spec 32.21). Servers are
- * resolved through the permission module, so one the person can't use is "not found".
+ * workspace's servers in the person's reach, or the Nearzero host where it takes services
+ * (spec 58). Servers are resolved through the permission module, so one the person can't use is
+ * "not found".
  */
-export async function choosePlacement(actor: WorkspaceActor, serverId: string): Promise<string> {
-  if (serverId === HOST_SERVER_ID) throw hostRefusal();
+export async function choosePlacement(
+  db: Db,
+  actor: WorkspaceActor,
+  serverId: string,
+): Promise<Placement> {
+  if (serverId === HOST_SERVER_ID) {
+    if (!(await hostTakesServices(db))) throw hostRefusal();
+    await actor.access.require("host.use");
+    return null;
+  }
   // Server ids are uuids like every other id; anything else can't be one of them.
   if (!isOurId(serverId)) throw notFound("server");
   await actor.access.require("server.see", { kind: "server", id: serverId });

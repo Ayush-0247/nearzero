@@ -16,7 +16,9 @@
     "test:restart": "bun test ./server-setup/setup.e2e.ts -t 'adding it as root fails|Use ubuntu and run setup again|an app deploys there and answers through|46.7: Restart' --timeout=3600000",
     "test:backups": "bun test ./backups/backups.e2e.ts --timeout=3600000",
     "test:m10": "bun test ./m10/m10.e2e.ts --timeout=3600000",
+    "test:moves": "bun test ./moves/moves.e2e.ts --timeout=3600000",
     "test:compose": "bun test ./compose/compose.e2e.ts --timeout=3600000",
+    "test:templates": "bun test ./templates/templates.e2e.ts --timeout=3600000",
     "test:db-restart": "bun test ./control/db-restart.e2e.ts --timeout=900000"
   },
   "dependencies": {

@@ -17,6 +17,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { pruneScopes } from "../projects/scope.ts";
 import { lockServers } from "../server-setup/removing.ts";
+import { mayDeployToHost } from "../services/placement.ts";
 import {
   copyOwnVariableNames,
   insertCopy,
@@ -366,9 +367,9 @@ export async function createEnvironment(
         continue;
       }
       usedNames.add(nameKey);
-      // Nothing new goes on the Nearzero host (spec 32.21), so a copy never lands there, for
-      // anyone: the services already there keep running, but don't spread to new environments.
-      if (template.server_id === null) {
+      // A copy lands on the same server, so on the Nearzero host only while it takes new
+      // services (spec 58); the ones already there keep running either way.
+      if (template.server_id === null && !(await mayDeployToHost(trx, actor))) {
         notCopied.push({
           name: template.name,
           reason: `${template.name} runs on the Nearzero host, so it wasn't copied. ${HOST_NOT_A_DEPLOY_TARGET}`,
@@ -385,7 +386,8 @@ export async function createEnvironment(
         continue;
       }
       // Nothing new lands on a server being deleted (spec 32.29b).
-      const deletingServer = deleting.get(template.server_id);
+      const deletingServer =
+        template.server_id === null ? undefined : deleting.get(template.server_id);
       if (deletingServer !== undefined) {
         notCopied.push({
           name: template.name,

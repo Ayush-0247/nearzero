@@ -143,6 +143,7 @@ export function runDeployJob(services: ControlServices) {
       try {
         if (deployment.cancel_requested_at) throw new Cancelled();
         const ops = new ServerOps(services, deployment.server_id ?? HOST_TARGET, controller.signal);
+        await ops.runnerReady(started.resumed);
         outcome = await runPipeline({ services, deployment, log: deployLog, ops });
       } catch (error) {
         if (

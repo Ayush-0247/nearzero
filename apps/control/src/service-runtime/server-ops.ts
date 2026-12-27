@@ -97,6 +97,23 @@ export class ServerOps {
     return this.#signal.aborted;
   }
 
+  /** Whether this job follows work started before a control-plane restart. */
+  get resuming(): boolean {
+    return this.#resume;
+  }
+
+  /**
+   * Before a job's first command: after Nearzero restarted, waits up to a minute for the
+   * server's runner to reconnect. A command refuses at once while it is away, so without this a
+   * job that starts again before the runner is back would end work that goes on there. A runner
+   * that stays away is left to the first command, which says so. `resumed`: the job was already
+   * under way when Nearzero stopped.
+   */
+  async runnerReady(resumed = this.#resume): Promise<void> {
+    await this.#services.runners.runnerReady(this.target, { resumed, signal: this.#signal });
+    this.checkCancelled();
+  }
+
   /**
    * The same server's operations, which a cancel doesn't stop: for putting things back after one
    * (the new container removed, the old version started again).
@@ -140,8 +157,14 @@ export class ServerOps {
     const hub = this.#services.runners;
     let opened: Awaited<ReturnType<typeof hub.openStream>> | null;
     if (options.key && this.#resume) {
-      opened = await hub.resumeStream(this.target, kind, options.key, { timeoutMs });
-      if (!opened) throw new NotResumable();
+      opened = await hub.resumeStream(this.target, kind, options.key, {
+        timeoutMs,
+        signal: this.#signal,
+      });
+      if (!opened) {
+        this.checkCancelled();
+        throw new NotResumable();
+      }
     } else {
       opened = await hub.openStream(this.target, kind, params, {
         timeoutMs,

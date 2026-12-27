@@ -243,6 +243,8 @@ export interface HubHooks {
 
 /** How long a command waits for the runner's acknowledgement. */
 const ACK_TIMEOUT_MS = 15_000;
+/** How long a job waits for its server's runner to reconnect after Nearzero restarted. */
+export const RECONNECT_WAIT_MS = 60_000;
 /** Streams nobody watches are stopped after this. */
 const IDLE_STREAM_MS = 30_000;
 /** Ended streams stay this long for viewers who reconnect. */
@@ -270,6 +272,8 @@ export class RunnerHub {
    * connected when Nearzero last stopped, and reconnects by itself.
    */
   readonly startedAt = Date.now();
+  /** Until when jobs wait for runners that haven't reconnected yet ({@link expectRunners}). */
+  #expectedUntil = 0;
   /** Results already received, so a runner resending one after a reconnect is told so. */
   readonly #completed = new Set<string>();
   readonly #seenWrites = new Map<string, number>();
@@ -296,6 +300,36 @@ export class RunnerHub {
   #served(target: string): Connection | null {
     const connection = this.#connections.get(target);
     return connection?.welcomed && !connection.moving ? connection : null;
+  }
+
+  /**
+   * Nearzero just started: runners reconnect by themselves within seconds, but only once it
+   * listens, and its jobs start before that. For this long a job's first command waits for its
+   * runner too ({@link runnerReady}).
+   */
+  expectRunners(ms = RECONNECT_WAIT_MS): void {
+    this.#expectedUntil = Date.now() + ms;
+  }
+
+  /**
+   * Before a job's first command: waits up to `waitMs` for the target's runner when the job
+   * follows work from before a restart (`resumed`), or while runners are still expected after
+   * one. Otherwise, and once it is connected, it returns at once. True when it is connected; a
+   * runner that didn't come back is left to the command, which says so.
+   */
+  async runnerReady(
+    target: string,
+    options: { resumed?: boolean; waitMs?: number; signal?: AbortSignal } = {},
+  ): Promise<boolean> {
+    const until = options.resumed
+      ? Date.now() + (options.waitMs ?? RECONNECT_WAIT_MS)
+      : this.#expectedUntil;
+    while (!this.isOnline(target)) {
+      if (this.#stopping) throw new HubStopping();
+      if (options.signal?.aborted || Date.now() >= until) return false;
+      await Bun.sleep(250);
+    }
+    return true;
   }
 
   /** Every target whose runner is connected right now (a server id, or "host"). */
@@ -1054,6 +1088,8 @@ export class RunnerHub {
   ): Promise<unknown> {
     // Work sent while the runner is replaced waits for the new one (spec 32.25).
     if (!options.throughHold) await this.#waitWhileHeld(target, kind, options.signal);
+    // Once the hub stopped nothing more reaches a runner, a clean-up of a job it cut off neither.
+    if (this.#stopping) throw new HubStopping();
     const connection = this.#served(target);
     if (!connection) throw await this.#offline(target);
     const timeoutMs = options.timeoutMs ?? 60_000;
@@ -1144,19 +1180,18 @@ export class RunnerHub {
    * Follows keyed work started before a control-plane restart, once the target's runner is
    * back (it waits up to `waitMs` for it): the same stream and result as when it was started.
    * Null when the runner doesn't have it (never started, or the runner restarted too); it is
-   * never started here.
+   * never started here. Throws {@link HubStopping} when Nearzero stops again meanwhile.
    */
   async resumeStream<K extends CommandKind>(
     target: string,
     kind: K,
     key: string,
-    options: { timeoutMs?: number; waitMs?: number } = {},
+    options: { timeoutMs?: number; waitMs?: number; signal?: AbortSignal } = {},
   ): Promise<{ stream: HubStream; done: Promise<unknown> } | null> {
     if (!STREAMING_COMMANDS.has(kind)) throw new Error(`${kind} doesn't stream.`);
     const ids = workIds(key);
-    const until = Date.now() + (options.waitMs ?? 60_000);
-    while (!this.isOnline(target) && Date.now() < until && !this.#stopping) await Bun.sleep(250);
-    if (!this.isOnline(target) || !this.#orphans.has(ids.commandId)) return null;
+    const online = await this.runnerReady(target, { ...options, resumed: true });
+    if (!online || !this.#orphans.has(ids.commandId)) return null;
     return this.#startStream(target, kind, {} as CommandParams<K>, options.timeoutMs, key, true);
   }
 

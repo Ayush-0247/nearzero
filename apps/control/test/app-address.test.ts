@@ -8,12 +8,12 @@ import type { DnsCheck } from "../src/domains/dns-check.ts";
  * the record only where something needs doing.
  */
 
-const NOLIMIT = { id: "srv_1", name: "Nolimit", host: false, ipv4: "198.51.100.7" };
-const RECORD = { name: "*.nolimit.example.com", value: "198.51.100.7" };
+const NORWOOD = { id: "srv_1", name: "Norwood", host: false, ipv4: "198.51.100.7" };
+const RECORD = { name: "*.norwood.example.com", value: "198.51.100.7" };
 
 function check(status: DnsCheck["status"], extra: Partial<DnsCheck> = {}): DnsCheck {
   return {
-    name: "*.nolimit.example.com",
+    name: "*.norwood.example.com",
     status,
     addresses: [],
     ipv6: [],
@@ -27,7 +27,7 @@ function check(status: DnsCheck["status"], extra: Partial<DnsCheck> = {}): DnsCh
 
 function view(status: DnsCheck["status"] | null, readiness = "ready", extra = {}) {
   return appAddress({
-    target: NOLIMIT,
+    target: NORWOOD,
     readiness: readiness as "ready",
     record: RECORD,
     zone: "example.com",
@@ -39,16 +39,16 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
   test("Ready: the hostname, one sentence, and the record folded behind Show DNS record", () => {
     expect(view("points_here", "ready", { addresses: ["198.51.100.7"] })).toEqual({
       targetId: "srv_1",
-      server: "Nolimit",
-      hostname: "*.nolimit.example.com",
+      server: "Norwood",
+      hostname: "*.norwood.example.com",
       status: "ready",
       statusLabel: "Ready",
-      sentence: "Apps on Nolimit get addresses like web.nolimit.example.com, with HTTPS.",
+      sentence: "Apps on Norwood get addresses like web.norwood.example.com, with HTTPS.",
       record: {
         type: "A",
-        name: "*.nolimit",
+        name: "*.norwood",
         value: "198.51.100.7",
-        fullName: "*.nolimit.example.com",
+        fullName: "*.norwood.example.com",
         zone: "example.com",
       },
       recordFolded: true,
@@ -64,11 +64,11 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
     expect(address).toMatchObject({
       status: "waiting_dns",
       statusLabel: "Waiting for DNS",
-      sentence: "Add one DNS record so apps on Nolimit get their own address.",
+      sentence: "Add one DNS record so apps on Norwood get their own address.",
       recordFolded: false,
       canCheck: true,
     });
-    expect(address.record).toMatchObject({ type: "A", name: "*.nolimit", value: "198.51.100.7" });
+    expect(address.record).toMatchObject({ type: "A", name: "*.norwood", value: "198.51.100.7" });
   });
 
   test("Points elsewhere: where it points now, and the value to change it to", () => {
@@ -76,7 +76,7 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
       status: "points_elsewhere",
       statusLabel: "Points elsewhere",
       sentence:
-        "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (198.51.100.7). Change the record's value to 198.51.100.7.",
+        "*.norwood.example.com points to 203.0.113.9, not to Norwood (198.51.100.7). Change the record's value to 198.51.100.7.",
       recordFolded: false,
       canCheck: true,
       pointsTo: ["203.0.113.9"],
@@ -87,12 +87,12 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
     expect(
       view("proxied", "ready", { addresses: ["104.16.1.1"], proxiedBy: "Cloudflare" }).sentence,
     ).toBe(
-      "*.nolimit.example.com points to 104.16.1.1 (Cloudflare's proxy), not to Nolimit (198.51.100.7). Set the record to DNS only, with the value 198.51.100.7.",
+      "*.norwood.example.com points to 104.16.1.1 (Cloudflare's proxy), not to Norwood (198.51.100.7). Set the record to DNS only, with the value 198.51.100.7.",
     );
     expect(view("ipv6_only", "ready", { ipv6: ["2001:db8::1"] })).toMatchObject({
       status: "points_elsewhere",
       sentence:
-        "*.nolimit.example.com has only an IPv6 record, none pointing to Nolimit (198.51.100.7). Add an A record with the value 198.51.100.7.",
+        "*.norwood.example.com has only an IPv6 record, none pointing to Norwood (198.51.100.7). Add an A record with the value 198.51.100.7.",
     });
   });
 
@@ -119,7 +119,7 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
       recordFolded: false,
     });
     expect(view(null).sentence).toBe(
-      "Couldn't look up *.nolimit.example.com just now. Try again in a moment.",
+      "Couldn't look up *.norwood.example.com just now. Try again in a moment.",
     );
   });
 

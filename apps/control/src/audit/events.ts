@@ -351,6 +351,19 @@ export const AUDIT_LINES: Record<string, Line> = {
   "project.updated": ["Project changed", verb("Changed the project")],
   "project.delete-started": ["Project deletion started", named("Started deleting the project")],
   "project.deleted": ["Project deleted", named("Deleted the project", "project")],
+  "project.move-started": [
+    "Project move started",
+    (d) => `Started moving the project ${str(d.name) ?? ""} to ${str(d.to) ?? "another workspace"}`,
+  ],
+  "project.move-cancelled": ["Project move cancelled", named("Cancelled moving the project")],
+  "project.moved-out": [
+    "Project moved to another workspace",
+    (d) => `Moved the project ${str(d.name) ?? ""} to ${str(d.to) ?? "another workspace"}`,
+  ],
+  "project.moved-in": [
+    "Project moved here",
+    (d) => `Moved the project ${str(d.name) ?? ""} here from ${str(d.from) ?? "another workspace"}`,
+  ],
   "environment.created": ["Environment added", named("Added the environment")],
   "environment.updated": ["Environment changed", named("Changed the environment")],
   "environment.deleted": ["Environment deleted", named("Deleted the environment")],
@@ -467,6 +480,11 @@ export const AUDIT_LINES: Record<string, Line> = {
     "Runner update finished",
     (d, t) =>
       `${d.result === "updated" ? "Updated the runner on" : "The runner update failed on"} ${t ?? str(d.server) ?? "a server"}`,
+  ],
+  "host.deploys-on": ["Apps on Nearzero host on", () => "Let apps run on the Nearzero host"],
+  "host.deploys-off": [
+    "Apps on Nearzero host off",
+    () => "Stopped new apps going on the Nearzero host",
   ],
   "host.workspace-allowed": [
     "Nearzero host shared",

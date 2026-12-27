@@ -24,6 +24,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { joinRoutedInnerService } from "../compose-runtime/runtime.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { ProjectMoving } from "../project-moves/held.ts";
 import { serviceTarget } from "../projects/objects.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
@@ -113,6 +114,8 @@ export interface ServiceInfo {
   settings: Record<string, unknown>;
   project_name: string;
   environment_name: string;
+  /** The move to another workspace that holds it (spec 55.5). */
+  moving_id?: string | null;
 }
 
 export async function loadServices(
@@ -137,6 +140,7 @@ export async function loadServices(
       "s.server_id",
       "s.status",
       "s.settings",
+      "s.moving_id",
       "p.name as project_name",
       "e.name as environment_name",
     ])
@@ -365,6 +369,41 @@ function serviceAccessTarget(service: ServiceInfo): AccessTarget {
 }
 
 /**
+ * Locks the services a change of a hostname is about, within the transaction that saves it, and
+ * refuses when a move to another workspace took one since it was loaded (spec 55.5): the move
+ * decides where its hostnames go. The move itself loads them while it holds them.
+ */
+async function stillThere(trx: Db, services: readonly ServiceInfo[]): Promise<void> {
+  if (services.length === 0) return;
+  const rows = await trx
+    .selectFrom("service")
+    .select(["id", "workspace_id", "server_id", "moving_id"])
+    .where(
+      "id",
+      "in",
+      services.map((service) => service.id),
+    )
+    .orderBy("id")
+    .forShare()
+    .execute();
+  const now = new Map(rows.map((row) => [row.id, row]));
+  for (const service of services) {
+    const row = now.get(service.id);
+    if (!row) {
+      throw new AppError(
+        "not_found",
+        "This service doesn't exist in this workspace, or you don't have access to it.",
+      );
+    }
+    const taken = row.moving_id !== null && row.moving_id !== (service.moving_id ?? null);
+    if (taken || row.workspace_id !== service.workspace_id) throw new ProjectMoving();
+    if (row.server_id !== service.server_id) {
+      throw new AppError("conflict", `${service.name} changed its server meanwhile. Try again.`);
+    }
+  }
+}
+
+/**
  * Whether the person may manage an unconnected hostname: on the host, only who may use the
  * host, owners and admins included (spec 24 G3, B1-43); on a server, owners and admins, or who
  * can reach it. The server's workspace is checked where it is looked up (B1-44).
@@ -391,8 +430,11 @@ async function requireServiceRights(actor: WorkspaceActor, service: ServiceInfo)
       "This service doesn't exist in this workspace, or you don't have access to it.",
     );
   }
-  const decision = actor.access.decide("service.hostnames", target);
-  if (!decision.allowed) throw new AppError("forbidden", decision.message);
+  // A service that is being moved to another workspace says so, and only reads get through.
+  actor.access.check("service.hostnames", {
+    ...target,
+    ...(service.moving_id ? { moving: true } : {}),
+  });
 }
 
 async function requireRowRights(
@@ -678,6 +720,7 @@ async function saveHostname(services: ControlServices, plan: NewHostname): Promi
   try {
     const row = await services.db.transaction().execute(async (trx) => {
       await sql`select pg_advisory_xact_lock(hashtext(${`hostname:${plan.host}`}))`.execute(trx);
+      if (plan.service) await stillThere(trx, [plan.service]);
       await ensureFree(trx, plan.host, plan.workspaceId);
       if (plan.recordIp && plan.zoneId && plan.zoneName) {
         const existing = await addressRecordAt(
@@ -1018,6 +1061,7 @@ export async function buildViews(
     describeTargets(
       services,
       rows.map((row) => row.target),
+      { forPage: true },
     ),
     loadSnapshots(
       services,
@@ -1232,6 +1276,7 @@ export async function servicesWithoutDomain(services: ControlServices, actor: Wo
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.kind", "in", ["application", "compose"])
     .where("s.deleting_run_id", "is", null)
+    .where("s.moving_id", "is", null)
     .where((eb) =>
       eb.not(
         eb.exists(
@@ -1373,12 +1418,13 @@ export async function previewHostname(
 
 // ---- Changes
 
-export async function createHostname(
+/** A hostname someone typed, once it is a valid one that nothing else uses (spec 10.5 step 1, 2). */
+async function freeHostname(
   services: ControlServices,
   actor: WorkspaceActor,
-  input: CreateHostnameInput,
-): Promise<{ hostname: HostnameView; message: string }> {
-  const checked = checkHostnameInput(input.hostname);
+  typed: string,
+): Promise<string> {
+  const checked = checkHostnameInput(typed);
   if (!checked.ok)
     throw new AppError("invalid_request", checked.message, {
       fields: { hostname: checked.message },
@@ -1387,6 +1433,60 @@ export async function createHostname(
   const reserved = await reservedReason(services, host);
   if (reserved) throw new AppError("conflict", reserved, { fields: { hostname: reserved } });
   await ensureFree(services.db, host, actor.workspace.id);
+  return host;
+}
+
+/** Where its DNS is kept, refused unless the name points at the server or Nearzero can make it. */
+async function placeHostname(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  host: string,
+  target: string,
+  dns: "managed" | "external" | undefined,
+) {
+  const info = await describeTarget(services, target);
+  const { source, zone } = await classify(services, actor, host, dns);
+  if (source === "zone") {
+    // Whoever may add the hostname may have Nearzero create its record in the zone.
+    if (!info?.ipv4) {
+      throw new AppError("conflict", cantCreateRecord(info));
+    }
+  } else {
+    // The name must already point at the server (spec 10.5 step 3, 10.6).
+    const check = await dnsChecks(services).check(
+      host,
+      info?.ipv4 ?? null,
+      true,
+      info?.unknownAddress ?? null,
+    );
+    if (check.status !== "points_here") {
+      throw new AppError("conflict", check.message, { fields: { hostname: check.message } });
+    }
+  }
+  return { info, source, zone };
+}
+
+/**
+ * The checks of createHostname for a service that is about to be created (spec 56.5), so a
+ * refused domain leaves no service behind. Answers the hostname as it will be saved.
+ */
+export async function checkNewHostname(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  typed: string,
+  target: string,
+): Promise<string> {
+  const host = await freeHostname(services, actor, typed);
+  await placeHostname(services, actor, host, target, undefined);
+  return host;
+}
+
+export async function createHostname(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  input: CreateHostnameInput,
+): Promise<{ hostname: HostnameView; message: string }> {
+  const host = await freeHostname(services, actor, input.hostname);
 
   let connect: Awaited<ReturnType<typeof serviceForConnect>> | null = null;
   let target: string;
@@ -1418,25 +1518,7 @@ export async function createHostname(
       throw new AppError("conflict", message, { fields: { serverId: message } });
     }
   }
-  const info = await describeTarget(services, target);
-  const { source, zone } = await classify(services, actor, host, input.dns);
-  if (source === "zone") {
-    // Whoever may add the hostname may have Nearzero create its record in the zone.
-    if (!info?.ipv4) {
-      throw new AppError("conflict", cantCreateRecord(info));
-    }
-  } else {
-    // The name must already point at the server (spec 10.5 step 3, 10.6).
-    const check = await dnsChecks(services).check(
-      host,
-      info?.ipv4 ?? null,
-      true,
-      info?.unknownAddress ?? null,
-    );
-    if (check.status !== "points_here") {
-      throw new AppError("conflict", check.message, { fields: { hostname: check.message } });
-    }
-  }
+  const { info, source, zone } = await placeHostname(services, actor, host, target, input.dns);
   const row = await saveHostname(services, {
     workspaceId: actor.workspace.id,
     host,
@@ -1491,24 +1573,24 @@ export async function connectHostname(
   );
   const oldKey = row.route_key;
   const moving = oldKey !== null && (row.target !== target || oldKey !== nextKey);
-  if (moving) await dropRoute(services, row.target, oldKey);
-  if (next.composeService) {
-    // Only routed inner services are on the private network (30b R2-11).
-    await joinRoutedInnerService(services, target, next.service, next.composeService);
-  }
-  try {
-    await upsertRoute(services, target, spec);
-  } catch (error) {
-    // Put the old route back so nothing changed (spec 24 P7).
-    if (moving && current) {
-      await upsertRoute(services, row.target, await routeSpecFor(services.db, row, current)).catch(
-        () => {},
-      );
-    }
-    throw error;
-  }
   const info = await describeTarget(services, target);
   await services.db.transaction().execute(async (trx) => {
+    await stillThere(trx, current ? [current, next.service] : [next.service]);
+    if (moving) await dropRoute(services, row.target, oldKey);
+    if (next.composeService) {
+      // Only routed inner services are on the private network (30b R2-11).
+      await joinRoutedInnerService(services, target, next.service, next.composeService);
+    }
+    try {
+      await upsertRoute(services, target, spec);
+    } catch (error) {
+      // Put the old route back so nothing changed (spec 24 P7).
+      if (moving && current) {
+        const old = await routeSpecFor(services.db, row, current);
+        await upsertRoute(services, row.target, old).catch(() => {});
+      }
+      throw error;
+    }
     await trx
       .updateTable("hostname")
       .set({
@@ -1552,19 +1634,22 @@ export async function disconnectHostname(
       hostname: await getHostname(services, actor, id),
       message: `${row.host} isn't connected to a service.`,
     };
-  if (row.route_key) await dropRoute(services, row.target, row.route_key);
-  await services.db
-    .updateTable("hostname")
-    .set({
-      service_id: null,
-      compose_service: null,
-      port: null,
-      path: "/",
-      route_key: null,
-      updated_at: new Date(),
-    })
-    .where("id", "=", row.id)
-    .execute();
+  await services.db.transaction().execute(async (trx) => {
+    await stillThere(trx, [current]);
+    if (row.route_key) await dropRoute(services, row.target, row.route_key);
+    await trx
+      .updateTable("hostname")
+      .set({
+        service_id: null,
+        compose_service: null,
+        port: null,
+        path: "/",
+        route_key: null,
+        updated_at: new Date(),
+      })
+      .where("id", "=", row.id)
+      .execute();
+  });
   await audit(services, actor, "hostname.disconnected", row, { serviceId: current.id });
   return {
     hostname: await getHostname(services, actor, id),
@@ -1575,15 +1660,21 @@ export async function disconnectHostname(
 /** Removes a hostname with its route, certificate and managed DNS record (spec 10.4). */
 export async function removeHostname(services: ControlServices, actor: WorkspaceActor, id: string) {
   const row = await rowOrThrow(services, actor.workspace.id, id);
-  await requireRowRights(services, actor, row);
-  await removeRow(services, row);
+  const service = await requireRowRights(services, actor, row);
+  await removeRow(services, row, service);
   await audit(services, actor, "hostname.removed", row);
   return { removed: true, message: `Removed ${row.host}.` };
 }
 
-export async function removeRow(services: ControlServices, row: HostnameRow): Promise<void> {
-  if (row.route_key) await dropRoute(services, row.target, row.route_key);
+export async function removeRow(
+  services: ControlServices,
+  row: HostnameRow,
+  /** Its service as the person's rights were checked on it. */
+  service: ServiceInfo | null = null,
+): Promise<void> {
   await services.db.transaction().execute(async (trx) => {
+    if (service) await stillThere(trx, [service]);
+    if (row.route_key) await dropRoute(services, row.target, row.route_key);
     await trx.deleteFrom("hostname").where("id", "=", row.id).execute();
     if (row.automatic && row.service_id) {
       await trx
@@ -1614,7 +1705,7 @@ export const NOTHING_TO_GENERATE =
  */
 export async function automaticBase(
   services: ControlServices,
-  service: ServiceInfo,
+  service: Pick<ServiceInfo, "workspace_id" | "environment_id">,
   target: TargetInfo,
   explicit: boolean,
 ): Promise<AutomaticBase> {
@@ -1629,6 +1720,26 @@ export async function automaticBase(
   const parent = automaticParent(services, target);
   if (!parent) return { kind: "none", message: NOTHING_TO_GENERATE };
   return { kind: "platform", parent };
+}
+
+/**
+ * Whether the first deploy of a new service on this server gives it an automatic hostname, asked
+ * before the service exists (spec 56.5).
+ */
+export async function givesAutomaticHostname(
+  services: ControlServices,
+  place: { workspaceId: string; environmentId: string; serverId: string },
+): Promise<boolean> {
+  const target = await describeTarget(services, place.serverId);
+  if (!target) return false;
+  const base = await automaticBase(
+    services,
+    { workspace_id: place.workspaceId, environment_id: place.environmentId },
+    target,
+    false,
+  );
+  // A name in the person's own zone needs a record, so it needs the server's address.
+  return base.kind === "zone" ? target.ipv4 !== null : base.kind === "platform";
 }
 
 /** Whether a hostname is what the base would give this service (so it needs no replacing). */
@@ -2189,6 +2300,7 @@ export async function withoutHostnameOn(
     .where("s.kind", "in", ["application", "compose"])
     .where("s.status", "=", "running")
     .where("s.deleting_run_id", "is", null)
+    .where("s.moving_id", "is", null)
     .where((eb) =>
       eb.not(
         eb.exists(

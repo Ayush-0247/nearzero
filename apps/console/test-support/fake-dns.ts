@@ -5,7 +5,7 @@
  * "Ready" for real, through its own resolver. Names it doesn't know answer NXDOMAIN.
  *
  *   const dns = await FakeDns.start();
- *   dns.set("*.nolimit.apps.e2e.test", "A", ["198.51.100.21"]);
+ *   dns.set("*.norwood.apps.e2e.test", "A", ["198.51.100.21"]);
  *   ... env: { NEARZERO_DNS_RESOLVERS: dns.address } ...
  *   dns.stop();
  */

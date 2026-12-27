@@ -12,6 +12,7 @@ import type {
   Role,
   RolePermission,
   StoppedThing,
+  TemplateView,
 } from "@nearzero/shared";
 import type { AstroCookies } from "astro";
 import type { AgentData } from "./agent.ts";
@@ -122,6 +123,8 @@ export interface WorkspaceAccess {
   /** The person's own effective capabilities (every one for owners and admins). */
   capabilities: Capability[];
   can: WorkspaceRights;
+  /** Their deployment was the workspace's first: the thank you is still to be shown (spec 57.2). */
+  starNote: boolean;
 }
 
 export type NextStep =
@@ -504,7 +507,11 @@ export interface ProjectView {
   environments: EnvironmentBrief[];
   /** "development", else the default, else the first; null: "No environments available". */
   openEnvironmentId: string | null;
-  can: { update: boolean; delete: boolean; createEnvironment: boolean };
+  /** Being moved to another workspace (spec 55): nothing in it changes until that is done. */
+  moving: boolean;
+  /** That move, for the owners and admins who may follow it. */
+  moveId: string | null;
+  can: { update: boolean; delete: boolean; createEnvironment: boolean; move: boolean };
 }
 
 export interface ProjectList {
@@ -598,15 +605,29 @@ export interface ServiceDetail extends ServiceView {
   pushDeploysPaused?: { deploymentId: string; commit: string | null; at: string } | null;
 }
 
-/**
- * A server the person can use, or the Nearzero host when they may use it (for the services
- * already there; no new service goes on the host, spec 32.21).
- */
+/** A server the person can use, or the Nearzero host when they may use it. */
 export interface ServerTarget {
   id: string;
   name: string;
   readiness: "ready" | "setup_needed" | "setup_running" | "setup_failed" | "inactive";
   host: boolean;
+  /** Whether a new service can go there: the host only while an administrator lets it (spec 58). */
+  takesServices: boolean;
+}
+
+/** Where the way to a first deployment stands (spec 57.1), for one person in one workspace. */
+export interface FirstDeploymentGuide {
+  can: { addServer: boolean; createProject: boolean };
+  /** The newest project the person can add services to, and the environment it opens. */
+  place: { projectId: string; projectName: string; environmentId: string } | null;
+  /** The app or Compose service it is about, once there is one. */
+  service: {
+    id: string;
+    name: string;
+    projectId: string;
+    environmentId: string;
+    deploying: boolean;
+  } | null;
 }
 
 /** What a server's record says about where it can be reached, when the viewer can see it. */
@@ -809,6 +830,12 @@ export interface ProjectData {
   serviceVariables(serviceId: string): Promise<ServiceVariablesView>;
   /** Where a new service can go (spec 08 8.1, 06 6.1). */
   targets(): Promise<ServerTarget[]>;
+  /** The ready apps a service can be made from (spec 56). */
+  templates(): Promise<TemplateView[]>;
+  /** The way to the first deployment (spec 57.1), or null when there is nothing to show. */
+  firstDeployment(): Promise<FirstDeploymentGuide | null>;
+  /** Hides it for this person in this workspace, for good. */
+  dismissFirstDeployment(): Promise<void>;
   /** A server's name and address; the host's address is unknown to the console. */
   server(serverId: string): Promise<ServerBrief | null>;
   /** Starts a deploy; see lib/deploys.ts, the one place that knows the deploy API. */

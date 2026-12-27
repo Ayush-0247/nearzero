@@ -8,7 +8,16 @@ import {
   SERVICE_FOLDER_VARIABLE,
 } from "@nearzero/shared";
 import { Document, Scalar, YAMLSeq } from "yaml";
-import { type ComposeInventory, isObject, type Model, servicesOf, volumeEntry } from "./model.ts";
+import {
+  builtHereImages,
+  type ComposeInventory,
+  definitionsOf,
+  isObject,
+  type Model,
+  servicesOf,
+  settingOf,
+  volumeEntry,
+} from "./model.ts";
 import { type FolderContext, placeOf } from "./privileged.ts";
 
 /**
@@ -18,8 +27,9 @@ import { type FolderContext, placeOf } from "./privileged.ts";
  * container belongs to, and the router's hostnames for it), drop container_name (so copies in
  * other environments and other stacks can't collide), tag built images per deployment (so a
  * failed deploy can go back to the previous images, and a rollback can run an earlier version's
- * tags and pulled digests in their place, spec 33.2a), and write bind mounts inside the
- * service's folder through ${NEARZERO_SERVICE_FOLDER}, the folder as the Docker Engine sees it.
+ * tags and pulled digests in their place, spec 33.2a; on the Nearzero host whatever name the file
+ * gives them, so no build replaces an image Nearzero or another app runs), and write bind mounts
+ * inside the service's folder through ${NEARZERO_SERVICE_FOLDER}, the folder as the Docker Engine sees it.
  * Secrets never appear in them: values reach Compose only through the env file.
  */
 
@@ -60,6 +70,8 @@ export interface AdditionsInput {
    * version's built tags and pulled digests (spec 33.2a).
    */
   images?: Readonly<Record<string, string>>;
+  /** Every built image gets Nearzero's own name for it, and no other (the Nearzero host). */
+  ownImageNames?: boolean;
 }
 
 export interface Additions {
@@ -72,6 +84,13 @@ function quoted(value: string): Scalar {
   const node = new Scalar(value);
   node.type = Scalar.QUOTE_DOUBLE;
   return node;
+}
+
+/** Compose drops the setting the person's file gives. */
+function resetTag(): Scalar {
+  const reset = new Scalar(null);
+  reset.tag = "!reset";
+  return reset;
 }
 
 function quoteAll(value: unknown): unknown {
@@ -108,26 +127,56 @@ function rewriteVolume(raw: unknown, resolvedEntry: unknown, folder: FolderConte
   return { value: { ...(raw as Record<string, unknown>), source: rewritten }, path };
 }
 
+/**
+ * The image names Nearzero sets, and the services that run an image another one builds in this
+ * file: Compose would look for it in a registry first, and stop when it isn't there.
+ */
+function imageNames(input: AdditionsInput): { names: Map<string, string>; builtHere: Set<string> } {
+  const { model, resolved, folder, deploymentId } = input;
+  const names = new Map<string, string>();
+  const builtHere = new Set<string>();
+  const built = new Map<unknown, string | null>();
+  for (const [name, service] of servicesOf(resolved)) {
+    if (settingOf(resolved, service, "build") === undefined) continue;
+    const given = settingOf(resolved, service, "image");
+    if (given !== undefined && !input.ownImageNames) {
+      built.set(given, null);
+      continue;
+    }
+    const image =
+      input.images?.[name] ?? builtImage(folder.appName, name, deploymentId ?? "00000000");
+    names.set(name, image);
+    if (given !== undefined && !built.has(given)) built.set(given, image);
+  }
+  for (const [name, given] of builtHereImages(resolved)) {
+    const image = built.get(given);
+    builtHere.add(name);
+    if (image) names.set(name, image);
+  }
+  for (const [name] of servicesOf(model)) {
+    const image = input.images?.[name];
+    if (image === undefined) continue;
+    names.set(name, image);
+    builtHere.delete(name);
+  }
+  return { names, builtHere };
+}
+
 export function renderAdditions(input: AdditionsInput): Additions {
   const { model, resolved, folder, serviceId, deploymentId } = input;
   const appName = folder.appName;
+  const images = imageNames(input);
   const bindPaths = new Set<string>();
   const services: Record<string, unknown> = {};
   const resolvedServices = new Map(servicesOf(resolved));
   for (const [name, service] of servicesOf(model)) {
     const entry: Record<string, unknown> = {};
-    if (service.container_name !== undefined) {
-      const reset = new Scalar(null);
-      reset.tag = "!reset";
-      entry.container_name = reset;
-    }
-    const built = service.build !== undefined && service.build !== null;
-    const image = input.images?.[name];
-    if (image !== undefined) {
-      entry.image = quoted(image);
-    } else if (built && service.image === undefined) {
-      entry.image = quoted(builtImage(appName, name, deploymentId ?? "00000000"));
-    }
+    if (service.container_name !== undefined) entry.container_name = resetTag();
+    const definitions = definitionsOf(model, service);
+    const built = definitions.some((item) => item.build !== undefined && item.build !== null);
+    const image = images.names.get(name);
+    if (image !== undefined) entry.image = quoted(image);
+    if (images.builtHere.has(name)) entry.pull_policy = "never";
     const ownLabels: Record<string, string> = {
       [NEARZERO_LABELS.managed]: "true",
       ...editionLabels(),
@@ -140,6 +189,12 @@ export function renderAdditions(input: AdditionsInput): Additions {
       ownLabels[ROUTE_HOSTNAMES_LABEL] = routes.map((route) => route.url).join(",");
       ownLabels[ROUTE_PORT_LABEL] = String(routes[0]?.port ?? "");
     }
+    // A label that would make the runner take this container for one of Nearzero's own.
+    const labels = settingOf(model, service, "labels");
+    const named = Array.isArray(labels)
+      ? labels.map((label) => String(label).split("=")[0])
+      : Object.keys(isObject(labels) ? labels : {});
+    if (named.includes(NEARZERO_LABELS.component)) ownLabels[NEARZERO_LABELS.component] = "";
     if (built) {
       entry.build = {
         labels: quoteAll({
@@ -147,6 +202,10 @@ export function renderAdditions(input: AdditionsInput): Additions {
           ...editionLabels(),
           [NEARZERO_LABELS.service]: serviceId,
         }),
+        ...(input.ownImageNames &&
+        definitions.some((item) => isObject(item.build) && item.build.tags !== undefined)
+          ? { tags: resetTag() }
+          : {}),
       };
     }
     entry.labels = quoteAll(ownLabels);
@@ -269,27 +328,25 @@ export function renderEnvFile(variables: readonly { name: string; value: string 
 
 // ---- Published ports
 
-function publishedPorts(entry: unknown): number[] {
-  if (typeof entry === "number") return [];
+type PortRange = readonly [from: number, to: number];
+
+function publishedPorts(entry: unknown): PortRange | null {
   if (isObject(entry)) {
     const published = entry.published;
-    if (published === undefined || published === null || published === "") return [];
+    if (published === undefined || published === null || published === "") return null;
     return rangeOf(String(published));
   }
-  if (typeof entry !== "string") return [];
+  if (typeof entry !== "string") return null;
   const withoutProtocol = entry.split("/")[0] as string;
   const parts = withoutProtocol.split(":");
-  if (parts.length < 2) return [];
+  if (parts.length < 2) return null;
   return rangeOf(parts[parts.length - 2] as string);
 }
 
-function rangeOf(text: string): number[] {
+function rangeOf(text: string): PortRange | null {
   const [from, to] = text.split("-").map(Number);
-  if (!Number.isInteger(from)) return [];
-  const end = Number.isInteger(to) ? (to as number) : (from as number);
-  const out: number[] = [];
-  for (let port = from as number; port <= end && out.length < 1000; port++) out.push(port);
-  return out;
+  if (from === undefined || !Number.isInteger(from)) return null;
+  return [from, to !== undefined && Number.isInteger(to) ? to : from];
 }
 
 /** Ports the file publishes that Nearzero itself needs on the server (spec 6.8). */
@@ -301,8 +358,11 @@ export function reservedPortProblems(resolved: Model, onHost: boolean): string[]
   const problems = new Set<string>();
   for (const [name, service] of servicesOf(resolved)) {
     for (const entry of Array.isArray(service.ports) ? service.ports : []) {
-      for (const port of publishedPorts(entry)) {
-        if (reserved.has(port)) problems.add(`${name}: ${reservedPortMessage(port)}`);
+      const range = publishedPorts(entry);
+      if (!range) continue;
+      for (const port of reserved) {
+        if (range[0] <= port && port <= range[1])
+          problems.add(`${name}: ${reservedPortMessage(port)}`);
       }
     }
   }

@@ -1,7 +1,10 @@
 ---
 import { DESCRIPTION_MAX, PROJECT_NAME_MAX } from "@nearzero/shared/browser";
+import FirstDeployment from "../../../../components/projects/FirstDeployment.astro";
+import MoveProjectDialog from "../../../../components/projects/MoveProjectDialog.astro";
 import ProjectCard from "../../../../components/projects/ProjectCard.astro";
 import TeardownDialog from "../../../../components/projects/TeardownDialog.astro";
+import HostDeploysDialog from "../../../../components/servers/HostDeploysDialog.astro";
 import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
 import Avatar from "../../../../components/ui/Avatar.astro";
 import Button from "../../../../components/ui/Button.astro";
@@ -15,6 +18,11 @@ import StatusPill from "../../../../components/ui/StatusPill.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import { deploymentPill, deploymentPillLabel } from "../../../../lib/deploys.ts";
+import {
+  FIRST_PROJECT_NAME,
+  guideChoicePath,
+  isGuideChoice,
+} from "../../../../lib/first-deployment.ts";
 import { setFlash } from "../../../../lib/flash.ts";
 import { dashboardContext, formText, readForm } from "../../../../lib/page.ts";
 import {
@@ -26,6 +34,7 @@ import {
 import { type PreviewStatus, recentPreviews } from "../../../../lib/project-previews.ts";
 import {
   matchesSearch,
+  offersHost,
   PROJECT_SORT_COOKIE,
   PROJECT_SORTS,
   parseProjectSort,
@@ -45,6 +54,7 @@ const { data, workspace } = ctx;
 
 let createError: { name?: string; general?: string } | null = null;
 let createValues = { name: "", description: "" };
+let guideError: string | null = null;
 let updateError: { projectId: string; name: string; description: string; message: string } | null =
   null;
 if (Astro.request.method === "POST") {
@@ -79,12 +89,35 @@ if (Astro.request.method === "POST") {
       if (!isApiError(error)) throw error;
       updateError = { projectId, name, description, message: error.message };
     }
+  } else if (intent === "guide-dismiss") {
+    try {
+      await data.dismissFirstDeployment();
+      return Astro.redirect(projectsPath(workspace.slug), 303);
+    } catch (error) {
+      if (!isApiError(error)) throw error;
+      guideError = error.message;
+    }
+  } else if (intent === "guide-start") {
+    // The way to a first deployment makes the project it needs (spec 57.1).
+    const choice = formText(form, "choice", 20);
+    try {
+      const created = await data.createProject({ name: FIRST_PROJECT_NAME, description: "" });
+      const place = { projectId: created.project.id, environmentId: created.environmentId };
+      return Astro.redirect(
+        guideChoicePath(workspace.slug, place, isGuideChoice(choice) ? choice : "git"),
+        303,
+      );
+    } catch (error) {
+      if (!isApiError(error)) throw error;
+      guideError = error.message;
+    }
   }
 }
 
 const query = (Astro.url.searchParams.get("q") ?? "").slice(0, 200);
 const sort = parseProjectSort(Astro.cookies.get(PROJECT_SORT_COOKIE)?.value);
-const list = await data.projects(sort);
+const [list, guide] = await Promise.all([data.projects(sort), data.firstDeployment()]);
+const guideTargets = guide ? await data.targets() : [];
 const all = list.projects;
 const canCreate = list.can.create;
 const now = new Date();
@@ -135,7 +168,10 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
     </PageHead>
     <div class="nz-body nz-projects-body">
       <div class="nz-projects-main">
-        <div class="nz-projects-toolbar">
+        {guide && (
+          <FirstDeployment workspace={workspace.slug} guide={guide} targets={guideTargets} isInstanceAdmin={ctx.viewer.isInstanceAdmin} error={guideError} />
+        )}
+        <div class="nz-projects-toolbar" hidden={all.length === 0 && guide !== null}>
           <label class="nz-projects-search">
             <span class="nz-visually-hidden">Search projects</span>
             <input
@@ -163,7 +199,7 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
         </div>
         <div class="nz-projects-list">
           {
-            all.length === 0 ? (
+            all.length === 0 ? guide === null && (
               <EmptyState
                 title={canCreate ? "No projects found" : "No projects yet"}
                 text={canCreate
@@ -332,6 +368,8 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
       </form>
     </Dialog>
     <TeardownDialog />
+    <MoveProjectDialog />
+    {offersHost(guideTargets, ctx.viewer.isInstanceAdmin) && <HostDeploysDialog />}
   </Fragment>
 </AppShell>
 )}

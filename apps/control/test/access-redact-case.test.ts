@@ -15,9 +15,9 @@ import { redactTextRuns, streamViewFor } from "../src/agent/sessions.ts";
 
 describe("redaction in any letter case", () => {
   test("a hidden server's name goes however it is written; the given one stays", () => {
-    const redact = nameRedactor(["Zulusrv"], UNSEEN_SERVER_WORDS, ["Nolimit"]);
-    expect(redact("zulusrv refused, see Zulusrv and ZULUSRV; Nolimit is fine")).toBe(
-      "another server refused, see another server and another server; Nolimit is fine",
+    const redact = nameRedactor(["Zulusrv"], UNSEEN_SERVER_WORDS, ["Norwood"]);
+    expect(redact("zulusrv refused, see Zulusrv and ZULUSRV; Norwood is fine")).toBe(
+      "another server refused, see another server and another server; Norwood is fine",
     );
     // A label inside an address the reader was given belongs to that address.
     expect(redact("web.zulusrv.example.com")).toBe("web.zulusrv.example.com");
@@ -28,7 +28,7 @@ describe("redaction in any letter case", () => {
   test("each kind has its own stand-in, a name kept for one kind stays for all", () => {
     const redact = namesRedactor(
       [
-        { name: "Superblocks", stand: UNSEEN_WORDS.server },
+        { name: "Summerfield", stand: UNSEEN_WORDS.server },
         { name: "198.51.100.32", stand: UNSEEN_WORDS.address },
         { name: "zuluproj", stand: UNSEEN_WORDS.project },
         { name: "qa-zulu", stand: UNSEEN_WORDS.environment },
@@ -45,7 +45,7 @@ describe("redaction in any letter case", () => {
     );
     expect(
       redact(
-        "SUPERBLOCKS (198.51.100.32) runs ZuluProj / QA-ZULU / Zuluweb at Shop.Example.Org, " +
+        "SUMMERFIELD (198.51.100.32) runs ZuluProj / QA-ZULU / Zuluweb at Shop.Example.Org, " +
           "backed up to zuludest, alerting zuluchan, in ZULU-ZONE.example.net, signed in with zulukey; alphaproj too.",
       ),
     ).toBe(
@@ -64,12 +64,12 @@ function stepEvent(seq: number): StoredEvent {
 }
 
 describe("a name split across saved pieces of text", () => {
-  const redact = nameRedactor(["Superblocks"]);
+  const redact = nameRedactor(["Summerfield"]);
   const events = [
-    textEvent(1, "It runs on Super"),
-    textEvent(2, "BLOCKS now"),
+    textEvent(1, "It runs on Summer"),
+    textEvent(2, "FIELD now"),
     stepEvent(3),
-    textEvent(4, "and superblocks"),
+    textEvent(4, "and summerfield"),
   ];
 
   test("a chat read later gets each run of text redacted whole", () => {
@@ -93,7 +93,7 @@ describe("a name split across saved pieces of text", () => {
       .map((item) => item.data.delta)
       .join("");
     expect(words).toBe("It runs on another server now");
-    expect(JSON.stringify(sent)).not.toMatch(/super|blocks/i);
+    expect(JSON.stringify(sent)).not.toMatch(/summer|field/i);
     expect(sent.at(-1)).toEqual({ type: "text", data: { delta: "" } });
     // A turn that ends on words sends them whole before the stream ends.
     expect(view.flush()).toEqual([{ type: "text", data: { delta: "and another server" } }]);
@@ -109,10 +109,10 @@ describe("a name split across saved pieces of text", () => {
   test("the author's own stream goes out as it was saved", () => {
     const view = streamViewFor((event) => event.data, null);
     expect(events.flatMap((event) => view(event)).map((item) => item.data.delta ?? null)).toEqual([
-      "It runs on Super",
-      "BLOCKS now",
+      "It runs on Summer",
+      "FIELD now",
       null,
-      "and superblocks",
+      "and summerfield",
     ]);
   });
 });

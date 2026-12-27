@@ -1,0 +1,15 @@
+services:
+  vaultwarden:
+    image: vaultwarden/server:1.38.0
+    restart: unless-stopped
+    expose: ["80"]
+    environment:
+      DOMAIN: ${NEARZERO_URL}
+      # Whether anyone who opens the address can make an account.
+      SIGNUPS_ALLOWED: ${SIGNUPS_ALLOWED:-true}
+      # Opens the administrator's page at /admin.
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?}
+    volumes:
+      - vault:/data
+volumes:
+  vault: {}

@@ -43,13 +43,13 @@ import { calendarTime } from "../src/lib/time.ts";
 function server(patch: Partial<ServerRecord> = {}): ServerRecord {
   return {
     id: "srv_1",
-    name: "Nolimit",
+    name: "Norwood",
     description: "Shop and API, Frankfurt.",
     address: "198.51.100.7",
     port: 22,
     sshUser: "ubuntu",
     sshKey: { id: "key_1", name: "deploy" },
-    label: "nolimit",
+    label: "norwood",
     hostKeyFingerprint: "SHA256:mJxR0lW6c3o8q2hA9kV4sT7uY1eB5nD0fG3iK6lP8zQ",
     publicIPv4: null,
     setup: {

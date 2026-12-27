@@ -3,7 +3,7 @@ import { z } from "zod";
 import { check } from "../../http/validate.ts";
 import { HOST_TARGET } from "../../runners/hub.ts";
 import { endStaleRuns } from "../../server-setup/stale.ts";
-import { hostRefusal } from "../../services/placement.ts";
+import { hostRefusal, mayDeployToHost } from "../../services/placement.ts";
 import { pause } from "../abort.ts";
 import type { AccessRef, AgentContext } from "../context.ts";
 import { requireProductionAllowed, ServerChoiceNeeded } from "../context.ts";
@@ -168,17 +168,18 @@ export async function requireServerReady(
 
 /**
  * Where a new service goes: the named server; else, when any server is ready, the person picks
- * one in a form, never placed silently (30d R4-08). Never the Nearzero host (spec 32.21): naming
- * it is refused, and it is not among the choices.
+ * one in a form, never placed silently (30d R4-08). The Nearzero host is refused, and not among
+ * the choices, unless it takes new services (spec 58).
  */
 export async function placeService(
   ctx: AgentContext,
   server: string | undefined,
 ): Promise<{ id: string; name: string }> {
   if (server?.trim()) {
-    if (await namesNearzeroHost(ctx, server)) throw hostRefusal("server");
+    const host = (await mayDeployToHost(ctx.services.db, ctx.actor)) ? null : hostRefusal("server");
+    if (host && (await namesNearzeroHost(ctx, server))) throw host;
     const found = await resolveServer(ctx, server);
-    if (found.isHost) throw hostRefusal("server");
+    if (host && found.isHost) throw host;
     await requireServerReady(ctx, found, "created");
     return { id: found.id, name: found.name };
   }
@@ -198,13 +199,23 @@ export async function placeService(
   );
 }
 
-/** The person's servers that are ready for deployments, by name; never the Nearzero host. */
+/**
+ * The person's servers that are ready for deployments, by name, then the Nearzero host when it
+ * takes new services (spec 58) and its runner is there.
+ */
 export async function readyServers(
   ctx: AgentContext,
-): Promise<{ id: string; name: string; address: string }[]> {
-  const servers = (await visibleServers(ctx)).filter((item) => !item.isHost);
-  if (servers.length === 0) return [];
-  return ctx.services.db
+): Promise<{ id: string; name: string; address: string | null }[]> {
+  const all = await visibleServers(ctx);
+  const servers = all.filter((item) => !item.isHost);
+  const host = all.filter((item) => item.isHost);
+  const open =
+    host.length > 0 &&
+    ctx.services.runners.isOnline(HOST_TARGET) &&
+    (await mayDeployToHost(ctx.services.db, ctx.actor));
+  const last = open ? host.map(({ id, name, address }) => ({ id, name, address })) : [];
+  if (servers.length === 0) return last;
+  const ready = await ctx.services.db
     .selectFrom("server")
     .select(["id", "name", "address"])
     .where("workspace_id", "=", ctx.actor.workspace.id)
@@ -216,6 +227,7 @@ export async function readyServers(
     .where("setup_state", "=", "ready")
     .orderBy("name")
     .execute();
+  return [...ready, ...last];
 }
 
 /** Parses with an area's own request schema, so refusals use the console's words. */

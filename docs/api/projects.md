@@ -10,7 +10,7 @@ The error shape, codes and cookies are those of [identity.md](identity.md). Code
 
 | Code | Status | Meaning here |
 | --- | --- | --- |
-| `invalid_request` | 400 | A field is wrong; `fields` names it. Variables errors use `lines.N` (text mode) or `rows.N` (form mode, 1-based); create-time variable rows use `variables.N` (0-based). A typed confirmation that doesn't match uses `fields.confirm`. The Nearzero host as a new service's server: `Nearzero's own machine isn't a place to deploy. Choose one of your servers.` in `message` and `fields.serverId`, for everyone (spec 32.21). |
+| `invalid_request` | 400 | A field is wrong; `fields` names it. Variables errors use `lines.N` (text mode) or `rows.N` (form mode, 1-based); create-time variable rows use `variables.N` (0-based). A typed confirmation that doesn't match uses `fields.confirm`. The Nearzero host as a new service's server while apps may not run there: `Apps don't run on Nearzero's own server unless an administrator turns that on in Settings, under About Nearzero. Choose one of your servers.` in `message` and `fields.serverId`, for everyone (spec 58). |
 | `unauthenticated` | 401 | No live session |
 | `forbidden` | 403 | The object is visible but the action isn't allowed; the message names the capability (`it needs the "Create services" permission`) or the rule |
 | `not_found` | 404 | Doesn't exist, is in another workspace, or the person can't see it. These look the same on purpose (spec 22.4 rules 1 and 3), for owners too. |
@@ -25,6 +25,7 @@ The error shape, codes and cookies are those of [identity.md](identity.md). Code
 | See a project, environment, service | it in their scope (policy or direct access) |
 | Create projects | "Create projects" |
 | Rename or describe a project | "Create projects" and the project in scope (not a row of 22.3; see Spec questions) |
+| Move a project to another workspace | nobody; owners and admins of both workspaces |
 | Delete a project | "Delete projects" and the project in scope; every service in it in scope ("No access" otherwise) |
 | Create environments; rename or describe one | "Create environments" (project, resp. environment, in scope) |
 | Delete an environment | "Delete environments" |
@@ -33,7 +34,7 @@ The error shape, codes and cookies are those of [identity.md](identity.md). Code
 | See the names of shared variables | the environment in scope |
 | See the values of shared variables, and edit them | the whole environment in scope: all its services, not only some (an environment ticked only as the parent of a granted service doesn't count), since its shared values reach every service in it (decision on B1-33) |
 | Read and edit a service's variables; show a database password | the service in scope |
-| Put a service on the Nearzero host | nobody (spec 32.21); the services already there keep deploying for whoever may use the host (spec 22.2, G3) |
+| Put a service on the Nearzero host | whoever may use the host (spec 22.2, G3), once an instance administrator lets apps run there (`PUT /host/deploys`, spec 58); until then nobody, and the services already there keep deploying |
 | Put a service on a server | the server in scope (servers register with the permission module in M6) |
 
 Something a member creates (a project, a service and its copies) is added to their direct access when their scope wouldn't otherwise reach it, so they can open what they just made.
@@ -51,7 +52,9 @@ interface ProjectView {
   serviceCount: number;             // across all environments, only services the viewer can see
   environments: EnvironmentBrief[]; // the ones the viewer can open, oldest first
   openEnvironmentId: string | null; // "development", else the default, else the first; null: "No environments available"
-  can: { update: boolean; delete: boolean; createEnvironment: boolean };
+  moving: boolean;                  // being moved to another workspace (spec 55): nothing in it can change
+  moveId: string | null;            // that move, for owners and admins
+  can: { update: boolean; delete: boolean; createEnvironment: boolean; move: boolean };
 }
 
 interface EnvironmentView {
@@ -143,12 +146,63 @@ interface DeleteRunView {
 
 A delete runs as the background job `deletion.remove-services`: each service is torn down from its server, then its records (and variables) are deleted; the project goes only when every service went. If any fails, the project is kept with each reason, and a new plan plus delete retries the rest. A run whose job is gone or gave up shows `tracked: false`; starting the delete again closes it.
 
+## Moving a project to another workspace (spec 55)
+
+For owners and admins of this workspace **and** of the other one, whose sign-in rules the session must meet. A project the person can't see, and a workspace they aren't an owner or admin of, answer 404.
+
+| Endpoint | Request | Response |
+| --- | --- | --- |
+| `GET /projects/:projectId/move-targets` | | `{ targets: MoveTargetView[] }`: the workspaces it can go to |
+| `POST /projects/:projectId/move-plan` | `MoveChoices` | `{ plan: MovePlan }`. Changes nothing. It asks the servers for the size of the data, so it can take a few seconds. |
+| `POST /projects/:projectId/move` | `MoveChoices` and `{ fingerprint, confirm }`: the plan's fingerprint and the project's name as typed | 202 `{ move: ProjectMoveView }`. 400 with `fields.confirm` when the name doesn't match; 409 with the plan's blockers, or when something changed since the plan |
+| `GET /projects/:projectId/move` | | `{ move: ProjectMoveView \| null }`: its latest move |
+| `GET /project-moves/:moveId` | | `{ move: ProjectMoveView }`, for whoever started it and the owners and admins of either workspace, with one of the two active |
+| `POST /project-moves/:moveId/cancel` | | `{ move }`. 409 once the project has changed workspace |
+
+```ts
+interface MoveChoices {
+  workspaceId: string;
+  servers?: Record<string, { way: "bring" | "copy"; serverId?: string | null }>;  // by the id of the server it leaves
+  destinationId?: string | null;   // for the backup schedules; null removes them; left out: proposed
+  deleteOld?: boolean;             // remove the old volumes once everything runs there (default false)
+}
+interface MoveTargetView { id: string; name: string; slug: string; refusal: string | null }
+interface MovePlan {
+  project: { id: string; name: string }; to: MoveTargetView;
+  servers: { id: string; name: string; isHost: boolean; services: number; way: "bring" | "copy" | null;
+             bringRefusal: string | null; to: { id: string; name: string } | null }[];
+  targets: { id: string; name: string }[];        // servers of the other workspace a copy can go to
+  destinations: { id: string; name: string }[]; destinationId: string | null; schedules: number;
+  items: { serviceId: string; name: string; kind: ServiceKind; environmentName: string;
+           way: "bring" | "copy" | null; bytes: number | null; down: boolean }[];
+  copyBytes: number | null; downtime: boolean;
+  dns: { host: string; address: string | null }[];             // to point at another address after a copy
+  changes: string[]; notCopied: { service: string; what: string; reason: string }[];
+  blockers: string[]; canMove: boolean; fingerprint: string;
+}
+interface ProjectMoveView {
+  id: string; state: "running" | "done" | "failed" | "cancelled";
+  phase: "waiting" | "checking" | "stopping" | "copying" | "switching" | "deploying" | "cleaning" | "undoing" | "finished";
+  project: { id: string; name: string };
+  from: { name: string; slug: string | null }; to: { name: string; slug: string | null };   // slug: only when they can open it
+  waitingFor: string | null; switched: boolean; canCancel: boolean; cancelling: boolean;
+  items: { serviceId: string; name: string; kind: ServiceKind; environmentName: string; copies: boolean;
+           state: "waiting" | "stopping" | "copying" | "copied" | "deploying" | "done" | "failed";
+           totalBytes: number | null; copiedBytes: number; error: string | null }[];
+  message: string; error: string | null; notes: string[]; createdAt: string; finishedAt: string | null;
+}
+```
+
+A move runs as the background job `project.move`. While it does, every change to the project answers 409 "This project is being moved to another workspace, so nothing in it can change until that is done." That includes its hostnames (connecting, disconnecting, adding and removing one), `PUT /domains/defaults/:environmentId`, `DELETE /tasks/:id` and `POST /task-runs/:runId/stop`. Setting up, restarting or deleting one of its servers answers 409 too. A push or a deploy webhook is accepted and deployed once the move has ended.
+
+`MovePlan.notCopied` names what stays behind: folders of the server, volumes and Docker networks outside a stack, volumes on other storage and unnamed ones. `ProjectMoveView.waitingFor` can be set from the first phase on, when a server isn't connected as the move begins. `error` and `notes` are sentences for the person; a failure that is Nearzero's own says "Nearzero itself ran into a problem. Its log says more."
+
 ## Environments (spec 5.3)
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /projects/:projectId/environments` | | `{ environments: EnvironmentView[], can: { create } }` |
-| `POST /projects/:projectId/environments` | `{ name, description?, variables?: { from: environmentId \| null, values?: boolean } }` | 201 `{ environment, message: "Created <name>", copiedServices, notCopied: { name, reason }[] }`; a service on the Nearzero host is never copied (`<name> runs on the Nearzero host, so it wasn't copied. Nearzero's own machine isn't a place to deploy. Choose one of your servers.`, spec 32.21), nor one on a server being deleted (`<server> is being deleted, so <name> wasn't copied.`, spec 32.29b) |
+| `POST /projects/:projectId/environments` | `{ name, description?, variables?: { from: environmentId \| null, values?: boolean } }` | 201 `{ environment, message: "Created <name>", copiedServices, notCopied: { name, reason }[] }`; a service on the Nearzero host is copied only while apps may run there (otherwise `<name> runs on the Nearzero host, so it wasn't copied. Apps don't run on Nearzero's own server unless an administrator turns that on in Settings, under About Nearzero. Choose one of your servers.`, spec 58), nor one on a server being deleted (`<server> is being deleted, so <name> wasn't copied.`, spec 32.29b) |
 | `GET /environments/:environmentId` | | `{ environment: EnvironmentView & { project: { id, name } } }` |
 | `PATCH /environments/:environmentId` | `{ name?, description? }` | `{ environment }` |
 | `DELETE /environments/:environmentId` | | `{ deleted: true }`; 409 "Delete or move its N services first." or for the default environment |
@@ -220,6 +274,20 @@ type SaveVariables =
 - Editor helpers in shared: `parseEnv`, `formFromText`, `textFromRows`, `mergePaste` ("Added N variables and updated M from the paste.", "Left out lines …: not one-line NAME=value.", "Comments in the paste were left out."), `looksLikeEnvFile`, `publicSecretWarnings`, `blankValues`.
 
 **At deploy** (for later milestones): `variablesForDeploy(db, secrets, serviceId, "runtime" | "build")` in `apps/control/src/variables/deploy.ts` calls the pure `resolveVariables` from shared: shared variables, then the service's own (its own win); `${{environment.NAME}}` is a shared variable and `${{NAME}}` the service's own; `${{project.NAME}}`, from 0.1.x, is the shared `NAME` (unless the service has a variable literally called `project.NAME`); an unknown reference in a service's own value fails with its name, a loop fails; inside a shared value a reference that can't be worked out stays exactly as written, as 0.1.x passed shared values on; a value may grow to 256 KB once its references are filled in and a service's variables to 1 MB in all, beyond which the deploy (and Compose Preview) fails naming the variable; builds get only names of letters, digits and `_`; Compose services never take `DOCKER_*`, `COMPOSE_*`, `PATH` or `HOME` from shared variables.
+
+## The first deployment (spec 57)
+
+What leads a new workspace to its first running app, and the thank you afterwards. An app or a Compose service counts; a database or a preview doesn't. Code: `apps/control/src/first-deployment/`, migration 1016; the console's `lib/first-deployment.ts`, `components/projects/FirstDeployment.astro` and `StarNote.astro`.
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /first-deployment` | `{ guide: { can: { addServer, createProject }, place: { projectId, projectName, environmentId } \| null, service: { id, name, projectId, environmentId, deploying } \| null } \| null }`. `place` is the newest project the person can add services to; `service` the newest app or Compose service they see. `guide` is null once a deployment succeeded in the workspace, after the person dismissed it, and for someone who could do nothing with it. |
+| `POST /first-deployment/dismiss` | `{ ok: true }`; the guide stays away for this person in this workspace |
+| `POST /first-deployment/star-note/end` | `{ ok: true }`; the thank you stays away for this person on the whole install |
+
+Whether the thank you is shown comes with `GET /workspace` as `starNote` ([identity.md](identity.md)): true for the person who asked for the workspace's first successful deployment, for 30 days, until they end it. Its button is a link to the public repository; nothing is sent anywhere.
+
+The first success is written to the workspace (`first_deployed_at`, `first_deployed_by`) when a deployment ends well. A workspace that already ran something, from before this version or from another install, has a date and nobody to thank.
 
 ## For later milestones
 

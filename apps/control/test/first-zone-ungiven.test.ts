@@ -35,7 +35,7 @@ async function automatic(serviceId: string, name: string): Promise<void> {
       source: "platform",
       automatic: true,
       service_id: serviceId,
-      target: w.nolimit,
+      target: w.norwood,
       dns: null as never,
     })
     .execute();

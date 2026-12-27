@@ -15,7 +15,7 @@ Capabilities and access policies ([04](04-identity-and-access.md) 4.7) only wide
 
 - Add, rename (and, if ever offered, delete) workspaces.
 - Add people with a password.
-- Run tasks on, open a terminal on, and read containers, stats, logs and router files of the Nearzero host, and manage the services already on it; or allow a workspace to manage its services already on the host. Nothing new is deployed on the host (32.21). The host's own containers, logs, metrics and router files stay with instance administrators.
+- Run tasks on, open a terminal on, and read containers, stats, logs and router files of the Nearzero host, and manage the services already on it; or allow a workspace to manage its services already on the host. Nothing new is deployed on the host (32.21) until an instance administrator lets apps run on it (58). The host's own containers, logs, metrics and router files stay with instance administrators.
 - See Analytics for every workspace, and turn request logging on or off, clean it up or delete it all. A member holding the "See Analytics" capability sees only requests to services they were given (32.13).
 - Configure the console's public domain and correct the server IP.
 - Receive "Nearzero restart" notifications (their workspace only).

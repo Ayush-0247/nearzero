@@ -22,7 +22,7 @@ import {
   hostCertificateUntil,
   pushCertificateContact,
 } from "./certificates.ts";
-import { dnsChecks } from "./dns-check.ts";
+import { dnsChecks, soon, unanswered } from "./dns-check.ts";
 import { consoleRecord, dropConsoleRecord, publishZones, zoneChecklist } from "./zones.ts";
 
 /**
@@ -74,9 +74,12 @@ export async function aboutAddress(
   let certificateExpires: string | null = null;
   let checkedAt: string | null = null;
   if (hostname) {
-    const check = await dnsChecks(services)
-      .check(hostname, ip, options.fresh === true)
-      .catch(() => null);
+    const checks = dnsChecks(services);
+    const known = checks.last(hostname, ip);
+    const looked = checks.check(hostname, ip, options.fresh === true).catch(() => null);
+    const check = options.fresh
+      ? await looked
+      : await soon(looked, () => known ?? unanswered(hostname, ip));
     dnsMessage = check?.message ?? null;
     checkedAt = check ? new Date(check.checkedAt).toISOString() : null;
     if (check?.status !== "points_here") state = "dns";

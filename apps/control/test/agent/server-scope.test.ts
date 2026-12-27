@@ -25,15 +25,15 @@ import {
 } from "./support.ts";
 
 /**
- * Spec 32.11: the Agent stays inside a member's servers. A member given only Nolimit gets only
- * Nolimit from its server list, its server picker and its guided flows; naming Superblocks (or
+ * Spec 32.11: the Agent stays inside a member's servers. A member given only Norwood gets only
+ * Norwood from its server list, its server picker and its guided flows; naming Summerfield (or
  * any server that isn't theirs) is refused with "You don't have access to that server.", which
- * never says whether it exists; and a chat shared with them shows Superblocks' rows blanked.
+ * never says whether it exists; and a chat shared with them shows Summerfield' rows blanked.
  */
 
 setDefaultTimeout(400_000);
 
-const HIDDEN = "Superblocks";
+const HIDDEN = "Summerfield";
 
 let a: AgentHarness;
 
@@ -81,18 +81,18 @@ async function readyServer(browser: Browser, name: string, address: string): Pro
   return row.id;
 }
 
-/** An owner with Nolimit and Superblocks, and a member given only Nolimit and every project. */
+/** An owner with Norwood and Summerfield, and a member given only Norwood and every project. */
 async function world() {
   const owner = await setUpNamedOwner(a.h);
   await saveModelKey(owner);
-  const nolimit = await readyServer(owner, "Nolimit", "198.51.100.31");
-  const superblocks = await readyServer(owner, HIDDEN, "198.51.100.32");
+  const norwood = await readyServer(owner, "Norwood", "198.51.100.31");
+  const summerfield = await readyServer(owner, HIDDEN, "198.51.100.32");
   const project = await makeProject(owner, "shop");
   const member = await addMember(a.h, owner, "mia@example.com", {
     capabilities: ["services.create"],
-    scope: { allProjects: true, serverIds: [nolimit] },
+    scope: { allProjects: true, serverIds: [norwood] },
   });
-  return { owner, member, nolimit, superblocks, project };
+  return { owner, member, norwood, summerfield, project };
 }
 
 async function waitFor<T>(what: string, probe: () => Promise<T | null | undefined>, ms = 90_000) {
@@ -141,13 +141,13 @@ function toolResults(): string {
 describe("the Agent's server list, picker and guided flows (32.11)", () => {
   test("list_servers and read_server offer only the member's servers", async () => {
     const { member, owner } = await world();
-    a.model.queue.push(call("list_servers"), say("You have Nolimit."));
+    a.model.queue.push(call("list_servers"), say("You have Norwood."));
     const sent = await send(member, "which servers can I use?");
     await waitClosed(a.db, sent.turn.id);
     const [listed] = await steps(sent.turn.id);
     expect(listed).toMatchObject({ state: "succeeded", target: "1 server" });
     const result = toolResults();
-    expect(result).toContain("Nolimit");
+    expect(result).toContain("Norwood");
     expect(result).not.toContain(HIDDEN);
     expect(result).not.toContain("Nearzero host");
 
@@ -160,8 +160,8 @@ describe("the Agent's server list, picker and guided flows (32.11)", () => {
     expect(toolResults()).toContain(HIDDEN);
   });
 
-  test("the server picker of a guided create offers only Nolimit, and the service lands there", async () => {
-    const { member, nolimit } = await world();
+  test("the server picker of a guided create offers only Norwood, and the service lands there", async () => {
+    const { member, norwood } = await world();
     a.model.queue.push(
       call("create_app_from_image", { project: "shop", name: "web", image: "nginx:1" }),
       say("Created web."),
@@ -169,11 +169,11 @@ describe("the Agent's server list, picker and guided flows (32.11)", () => {
     const sent = await send(member, "run nginx as web in shop");
     const form = await nextForm(sent.turn.id);
     expect(form.form).toMatchObject({ kind: "picker", purpose: "server" });
-    expect(form.form.options.map((option: { value: string }) => option.value)).toEqual([nolimit]);
+    expect(form.form.options.map((option: { value: string }) => option.value)).toEqual([norwood]);
     expect(JSON.stringify(form.form)).not.toContain(HIDDEN);
     const answered = await member.post(`/agent/turns/${sent.turn.id}/forms/${form.formId}`, {
       outcome: "chosen",
-      option: nolimit,
+      option: norwood,
     });
     expect(answered.status).toBe(202);
     await waitClosed(a.db, sent.turn.id);
@@ -182,13 +182,13 @@ describe("the Agent's server list, picker and guided flows (32.11)", () => {
       .select(["name", "server_id"])
       .where("name", "=", "web")
       .execute();
-    expect(created).toEqual([{ name: "web", server_id: nolimit }]);
+    expect(created).toEqual([{ name: "web", server_id: norwood }]);
   });
 });
 
 describe("naming another server is refused (32.11)", () => {
-  test('"deploy to Superblocks": every server action refuses with the same words, and nothing is made', async () => {
-    const { member, superblocks } = await world();
+  test('"deploy to Summerfield": every server action refuses with the same words, and nothing is made', async () => {
+    const { member, summerfield } = await world();
     a.model.queue.push(
       call("create_app_from_image", {
         project: "shop",
@@ -197,14 +197,14 @@ describe("naming another server is refused (32.11)", () => {
         server: HIDDEN,
       }),
       call("read_server", { server: HIDDEN }),
-      call("read_server", { server: superblocks }),
+      call("read_server", { server: summerfield }),
       call("read_server", { server: "198.51.100.32" }),
       // A server that doesn't exist at all gets the very same answer.
       call("read_server", { server: "Atlantis" }),
       call("create_task", { name: "clean", server: HIDDEN, schedule: "0 3 * * *" }),
       say("You don't have access to that server."),
     );
-    const sent = await send(member, "deploy nginx to Superblocks");
+    const sent = await send(member, "deploy nginx to Summerfield");
     await waitClosed(a.db, sent.turn.id);
     const rows = await steps(sent.turn.id);
     expect(rows).toHaveLength(6);
@@ -216,17 +216,17 @@ describe("naming another server is refused (32.11)", () => {
     expect(await a.db.selectFrom("task").select("id").execute()).toEqual([]);
     // What the model was told lists only the member's servers.
     const result = toolResults();
-    expect(result).toContain("Nolimit");
-    expect(result).not.toContain(superblocks);
+    expect(result).toContain("Norwood");
+    expect(result).not.toContain(summerfield);
     expect(result).not.toContain("198.51.100.32");
   });
 
-  test("a service of theirs on Superblocks is theirs, but its server is never named", async () => {
-    const { owner, member, superblocks, project } = await world();
+  test("a service of theirs on Summerfield is theirs, but its server is never named", async () => {
+    const { owner, member, summerfield, project } = await world();
     await makeService(owner, project.environments.development as string, {
       kind: "redis",
       name: "cache",
-      serverId: superblocks,
+      serverId: summerfield,
     });
     a.model.queue.push(call("read_project", { project: "shop" }), say("shop has cache."));
     const sent = await send(member, "what's in shop?");
@@ -241,13 +241,13 @@ describe("naming another server is refused (32.11)", () => {
 });
 
 describe("the Agent's log reading never names an unseen server (32.11)", () => {
-  test("read_deployment_log of their service on Superblocks: not in what the model reads or the rows; the owner reads it", async () => {
-    const { owner, member, superblocks, project } = await world();
+  test("read_deployment_log of their service on Summerfield: not in what the model reads or the rows; the owner reads it", async () => {
+    const { owner, member, summerfield, project } = await world();
     const environmentId = project.environments.development as string;
     const made = await makeService(owner, environmentId, {
       kind: "redis",
       name: "cache",
-      serverId: superblocks,
+      serverId: summerfield,
     });
     const error = `Deployment failed: The runner on "${HIDDEN}" isn't connected, so Nearzero can't reach that server right now.`;
     const deployment = await a.db
@@ -262,7 +262,7 @@ describe("the Agent's log reading never names an unseen server (32.11)", () => {
         app_name: "cache-x",
         project_name: "shop",
         environment_name: "development",
-        server_id: superblocks,
+        server_id: summerfield,
         server_name: HIDDEN,
         trigger: "manual",
         status: "failed",
@@ -314,10 +314,10 @@ describe("the Agent's log reading never names an unseen server (32.11)", () => {
 });
 
 describe("shared chats follow the viewer's access (32.11, spec 19.5)", () => {
-  test("the owner's rows about Superblocks are blanked for the member; Nolimit's show", async () => {
+  test("the owner's rows about Summerfield are blanked for the member; Norwood's show", async () => {
     const { owner, member } = await world();
     a.model.queue.push(
-      call("read_server", { server: "Nolimit" }),
+      call("read_server", { server: "Norwood" }),
       call("read_server", { server: HIDDEN }),
       call("list_servers"),
       say("Done."),
@@ -335,7 +335,7 @@ describe("shared chats follow the viewer's access (32.11, spec 19.5)", () => {
     const rows = seen.body.turns[0].events.filter(
       (event: { type: string }) => event.type === "step.finished",
     );
-    expect(rows[0].data).toMatchObject({ label: "Read server", target: "Nolimit" });
+    expect(rows[0].data).toMatchObject({ label: "Read server", target: "Norwood" });
     expect(rows[1].data).toMatchObject({ label: "Read server", target: "", result: null });
     expect(rows[2].data).toMatchObject({ label: "Listed servers", target: "", result: null });
     const events = JSON.stringify(seen.body.turns.map((turn: { events: unknown }) => turn.events));

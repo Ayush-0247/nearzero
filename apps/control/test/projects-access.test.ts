@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { ACCESS_MESSAGES } from "@nearzero/shared";
+import { ACCESS_MESSAGES, HOST_NOT_A_DEPLOY_TARGET } from "@nearzero/shared";
 import { type Browser, personIdOf, setUpNamedOwner } from "./support/harness.ts";
 import {
   addMember,
@@ -118,9 +118,7 @@ describe("owners and admins reach everything in their workspace", () => {
     });
     // Nobody can, since spec 32.21.
     expect(host.status).toBe(400);
-    expect(host.body.error.message).toBe(
-      "Nearzero's own machine isn't a place to deploy. Choose one of your servers.",
-    );
+    expect(host.body.error.message).toBe(HOST_NOT_A_DEPLOY_TARGET);
   });
 
   test("an admin sees, creates, changes and deletes", async () => {
@@ -196,6 +194,7 @@ describe('a member scoped to a project ("own services")', () => {
       update: false,
       delete: false,
       createEnvironment: false,
+      move: false,
     });
     expect(list.projects[0].serviceCount).toBe(4);
 

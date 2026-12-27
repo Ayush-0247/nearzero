@@ -40,6 +40,7 @@ import { firewallHandlers } from "./firewall/handlers.ts";
 import type { Log } from "./log.ts";
 import { systemInfo } from "./metrics.ts";
 import { migrationHandlers } from "./migration/handlers.ts";
+import { moveHandlers } from "./moves/handlers.ts";
 import { routerFirewallFor } from "./router/firewall-runtime.ts";
 import type { Router } from "./router/router.ts";
 import { screenshotHandlers } from "./screenshots/handlers.ts";
@@ -841,6 +842,8 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
   ...composeHandlers,
   // Moving a 0.1.x install to 1.0 (spec 29.5).
   ...migrationHandlers,
+  // Copying a service's data to another server (spec 55.3).
+  ...moveHandlers,
   // Published ports in a remote server's host firewall (30b R2-13).
   ...firewallHandlers,
   // The Firewall's rules in the router (spec 37.3).

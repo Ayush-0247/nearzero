@@ -2,6 +2,7 @@ import {
   AppError,
   GIT_PROVIDER_LABELS,
   PUSH_DEPLOYS_PAUSED,
+  PUSH_WHILE_MOVING,
   WEBHOOK_AUTODEPLOY_OFF,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -9,6 +10,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { pushDeploysPaused, requestDeploy } from "../deploys/queue.ts";
 import { isPullRequestCall, parsePullRequest } from "../previews/events.ts";
 import { handlePullRequest, type PullRequestEvent } from "../previews/lifecycle.ts";
+import { ProjectMoving } from "../project-moves/held.ts";
 import { isOurId } from "../projects/objects.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
@@ -293,6 +295,10 @@ async function deployMatchingServices(
       // A refusal (the service is being deleted, say) is that service's answer; anything else
       // fails the whole delivery, so it can be delivered again.
       if (!(error instanceof AppError)) throw error;
+      if (error instanceof ProjectMoving) {
+        results.push({ serviceId: service.id, deployed: false, message: PUSH_WHILE_MOVING });
+        continue;
+      }
       results.push({ serviceId: service.id, deployed: false, message: error.message });
     }
   }

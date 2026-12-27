@@ -1,0 +1,140 @@
+/* The template picker (spec 56.5), the way to a first deployment and its thank you (spec 57). */
+@layer components {
+  .nz-templates-toolbar {
+    margin-bottom: 8px;
+  }
+
+  /* As tall as the list wants, up to what leaves the search in sight; it scrolls on its own. */
+  .nz-templates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    max-height: min(26rem, calc(100dvh - 11rem));
+    margin: 0 -8px;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .nz-template {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+    border-radius: 6px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .nz-template:hover {
+      background: var(--nz-hover);
+    }
+  }
+
+  .nz-template:focus-visible {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nz-template-tile {
+    flex: none;
+  }
+
+  .nz-template-letter {
+    color: var(--nz-text);
+    font-weight: 600;
+  }
+
+  .nz-template-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nz-template-name {
+    font-weight: 500;
+  }
+
+  .nz-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 8px;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-templates {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* ---------- The way to a first deployment (spec 57.1) ---------- */
+  .nz-guide-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 8px 8px 12px;
+  }
+
+  .nz-guide-steps.nz-onboard-stages {
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  .nz-guide-steps .nz-onboard-stage-mark {
+    align-self: center;
+    margin-top: 0;
+  }
+
+  .nz-guide-steps li[data-stage="later"] .nz-onboard-stage-label {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-guide-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .nz-guide .nz-inline-error {
+    margin: 0 12px 12px;
+  }
+
+  /* On a phone the buttons go under the step's name. */
+  @media (max-width: 639.98px) {
+    .nz-guide-steps.nz-setup-list li {
+      grid-template-columns: 16px minmax(0, 1fr);
+    }
+
+    .nz-guide-steps li > :is(.nz-btn, .nz-guide-choices) {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+
+  /* ---------- The thank you (spec 57.2): in the page's flow, under what it holds ---------- */
+  .nz-star-note {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 0 12px 12px;
+    padding: 8px 8px 8px 12px;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nz-star-note p {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+}

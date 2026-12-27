@@ -218,14 +218,16 @@ const variableRowField = z.object({
   value: z.string().max(VARIABLES_MAX_BYTES),
 });
 
+/** "host" for the Nearzero host, otherwise a server's id. */
+export const serverIdField = z
+  .string({ error: "Pick a server." })
+  .trim()
+  .min(1, "Pick a server.")
+  .max(64, "Pick a server.");
+
 const commonServiceFields = {
   name: serviceNameField,
-  /** "host" for the Nearzero host, otherwise a server's id. */
-  serverId: z
-    .string({ error: "Pick a server." })
-    .trim()
-    .min(1, "Pick a server.")
-    .max(64, "Pick a server."),
+  serverId: serverIdField,
   /** Without it, one is made from the project's name and the service's. */
   appName: appNameField.optional(),
   description: descriptionField.default(""),

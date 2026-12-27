@@ -5,7 +5,7 @@
  * A name is replaced where it stands as a whole word, in any letter case, so a server called
  * "web" leaves "webpack" alone; its stand-in reads as part of a sentence ("Deploying web … on
  * another server, started by …"). A name that is one label of a longer dotted name, such as the
- * server's label in an app's address (web.nolimit.example.com), belongs to that address, which
+ * server's label in an app's address (web.norwood.example.com), belongs to that address, which
  * the reader was given, and stays.
  */
 
@@ -45,7 +45,7 @@ function fold(name: string): string {
 
 /**
  * A file's extension, which ends a name rather than making it part of an address: a file called
- * "superblocks.log" or "superblocks.tar.gz" names the server Superblocks (32.23a).
+ * "summerfield.log" or "summerfield.tar.gz" names the server Summerfield (32.23a).
  */
 const EXTENSION =
   "(?:txt|log|md|csv|tsv|json|ya?ml|toml|ini|conf|env|xml|html?|sql|sh|diff|patch|pem|" +

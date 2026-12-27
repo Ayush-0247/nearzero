@@ -34,7 +34,7 @@ import {
   INSTANCE_RESEND,
   setUpNamedOwner,
 } from "./support/harness.ts";
-import { makeProject, makeService } from "./support/projects.ts";
+import { addServer, makeProject, makeService } from "./support/projects.ts";
 
 /**
  * Compose rollbacks end to end against the fake runner and its pretend Docker Compose (spec
@@ -137,12 +137,13 @@ async function runJobs(): Promise<void> {
   while (await worker.runOnce()) {}
 }
 
-async function stack(deploySettings: Record<string, unknown> = {}) {
+async function stack(deploySettings: Record<string, unknown> = {}, serverId?: string) {
   const { environments } = await makeProject(owner, "Shop");
   const created = await makeService(owner, environments.development as string, {
     kind: "compose",
     name: "shop",
     settings: { format: "compose", composeFile: FILE_A },
+    ...(serverId ? { serverId } : {}),
   });
   const id = created.service.id as string;
   const saved = await owner.patch(`/services/${id}/deploy-settings`, {
@@ -221,8 +222,8 @@ async function filesOf(id: string) {
 }
 
 /** What the last compose.deploy ran: the person's file, Nearzero's additions, pull and build. */
-function lastRun() {
-  const sent = compose.deploys.at(-1) as {
+function lastRun(from: FakeCompose = compose) {
+  const sent = from.deploys.at(-1) as {
     files: { name: string; content: string }[];
     pull: boolean;
     build: boolean;
@@ -396,29 +397,73 @@ describe("Redeploy this version of a Compose service (spec 33.2, 33.2a)", () => 
     expect(text).not.toContain("Using ./deploy/compose.yml from the repository.");
   });
 
-  test("a built service that names its own image keeps no version of it: the stack is built again", async () => {
+  /** `app` builds an image under its own name, and `queue` runs that same image. */
+  const OWN_NAME = `${FILE_A}  app:
+    build: ./app
+    image: acme/app:latest
+  queue:
+    image: acme/app:latest
+    command: ["work"]
+`;
+
+  test("on a server, a built service that names its own image keeps no version of it: the stack is built again", async () => {
+    const server = await addServer(h, owner);
+    const there = await FakeRunner.connect(h.test.db, h.services.runners, server);
+    const stop = there.keepAlive();
+    const runs = installFakeCompose(there);
+    try {
+      const service = await stack({}, server);
+      await saveFile(service.id, OWN_NAME);
+      const a = await deploy(service.id);
+      expect(a.status).toBe("active");
+      // Built here, so there is no digest to pull it by, whatever the server says.
+      expect(Object.keys((await filesOf(a.id))?.images ?? {})).toEqual(["db"]);
+      await saveFile(service.id, FILE_B);
+      const b = await deploy(service.id);
+      expect(b.status).toBe("active");
+      // A's web image is still there; the app's own name was built over since.
+      expect(there.images.has(tag(service.appName, "web", a.id))).toBe(true);
+      const done = await rollback(a.id);
+      expect(done.status).toBe("active");
+      const run = lastRun(runs);
+      expect(run.build).toBe(true);
+      expect(run.file).toBe(OWN_NAME);
+      expect(run.additions).not.toContain("acme/app@sha256");
+      const version = done.title.replace("Rolled back to ", "");
+      const text = await logOf(done.id);
+      expect(text).toContain(
+        `app names its own image, which each build replaces, so ${version} is built again.`,
+      );
+      expect(text).not.toContain("nothing is rebuilt");
+      expect(text).not.toContain("queue isn't pinned");
+      expect((await row(done.id)).builds).toBe(true);
+      expect((await row(done.id)).image).toBe(tag(service.appName, "web", done.id));
+    } finally {
+      stop();
+    }
+  });
+
+  test("on the Nearzero host its image has a name for each version, so nothing is built again", async () => {
     const service = await stack();
-    const own = `${FILE_A}  worker:\n    build: ./worker\n    image: acme/worker:latest\n`;
-    await saveFile(service.id, own);
+    await saveFile(service.id, OWN_NAME);
     const a = await deploy(service.id);
     expect(a.status).toBe("active");
+    const image = tag(service.appName, "app", a.id);
+    expect(runner.images.has(image)).toBe(true);
+    expect(Object.keys((await filesOf(a.id))?.images ?? {})).toEqual(["db"]);
     await saveFile(service.id, FILE_B);
-    const b = await deploy(service.id);
-    expect(b.status).toBe("active");
-    // A's web image is still there; the worker's own name was built over since.
-    expect(runner.images.has(tag(service.appName, "web", a.id))).toBe(true);
+    expect((await deploy(service.id)).status).toBe("active");
+    // Still kept, as every image of a version that can be brought back is.
+    expect(runner.images.has(image)).toBe(true);
     const done = await rollback(a.id);
     expect(done.status).toBe("active");
-    expect(lastRun().build).toBe(true);
-    expect(lastRun().file).toBe(own);
-    const version = done.title.replace("Rolled back to ", "");
-    const text = await logOf(done.id);
-    expect(text).toContain(
-      `worker names its own image, which each build replaces, so ${version} is built again.`,
-    );
-    expect(text).not.toContain("nothing is rebuilt");
-    expect((await row(done.id)).builds).toBe(true);
-    expect((await row(done.id)).image).toBe(tag(service.appName, "web", done.id));
+    expect(lastRun().build).toBe(false);
+    expect((await row(done.id)).builds).toBe(false);
+    const ran = (name: string) =>
+      containersOf(service.id).find((item) => item.service === name)?.image;
+    expect(ran("app")).toBe(image);
+    expect(ran("queue")).toBe(image);
+    expect(await logOf(done.id)).not.toContain("queue isn't pinned");
   });
 
   test("pulled services run the exact images the version pulled, though their tags moved on", async () => {

@@ -11,10 +11,10 @@ import { BACKUP_MESSAGES } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { registerDestinationObjects } from "../src/backups/destinations.ts";
-import { lateSince, tellLateBackups } from "../src/backups/late.ts";
+import { lateBackups, lateSince, tellLateBackups } from "../src/backups/late.ts";
 import { TEST_STOPPED, testAfterBackup } from "../src/backups/restore-tests.ts";
 import { pruneRuns, type RunRow } from "../src/backups/runs.ts";
-import { recoverRuns } from "../src/backups/scheduler.ts";
+import { followTimeZones, recoverRuns } from "../src/backups/scheduler.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { forgetSchedulesStarted, markSchedulesStarted } from "../src/jobs/started.ts";
@@ -295,6 +295,76 @@ describe("late backups (spec 53.1)", () => {
     await working;
   });
 
+  test("nor in the moment before a run that waited for another one starts", async () => {
+    const { db, id } = await backedUp({ testWeekly: false });
+    await runNow(id);
+    await runJobs();
+    await agedBy(id, 3);
+    const ended = (at: Date) =>
+      h.test.db
+        .updateTable("backup_run")
+        // Another schedule's run of this database, over an hour long, just ended.
+        .set({ finished_at: at, schedule_id: null })
+        .where("status", "=", "succeeded")
+        .execute();
+    await ended(new Date());
+    await runNow(id);
+    expect((await rowOf(db.id)).lateSince).toBeNull();
+    expect(await tellLateBackups(h.test.db, silentLogger)).toBe(0);
+    await ended(new Date(Date.now() - 5 * 60_000));
+    expect((await rowOf(db.id)).lateSince).not.toBeNull();
+  });
+
+  test("a server's new time zone moves the next run, and nothing is late for it", async () => {
+    const { id } = await backedUp({ testWeekly: false });
+    const inZone = async (zone: string) => {
+      await h.test.db
+        .updateTable("runner")
+        .set({ system: JSON.stringify({ timeZone: zone }) })
+        .execute();
+    };
+    const next = async () =>
+      (
+        await h.test.db
+          .selectFrom("backup_schedule")
+          .select(["next_run_at", "expected_from"])
+          .where("id", "=", id)
+          .executeTakeFirstOrThrow()
+      ).next_run_at?.toISOString();
+    try {
+      // Its last run finished at 03:05 UTC, and its next one is booked for 03:00 UTC.
+      const finished = new Date("2026-12-20T03:05:00Z");
+      const now = new Date("2026-12-20T22:35:00Z");
+      await inZone("UTC");
+      await h.test.db
+        .updateTable("backup_schedule")
+        .set({ expected_from: finished, next_run_at: new Date("2026-12-21T03:00:00Z") })
+        .where("id", "=", id)
+        .execute();
+      expect(await followTimeZones(h.test.db, now)).toBe(0);
+      expect(await lateBackups(h.test.db, { now })).toEqual([]);
+      // In Kolkata 03:00 was 21:30 UTC, over an hour ago, but no run was due then.
+      await inZone("Asia/Kolkata");
+      expect(await lateBackups(h.test.db, { now })).toEqual([]);
+      expect(await followTimeZones(h.test.db, now)).toBe(1);
+      expect(await next()).toBe("2026-12-21T21:30:00.000Z");
+      expect(await followTimeZones(h.test.db, now)).toBe(0);
+      expect(await lateBackups(h.test.db, { now })).toEqual([]);
+      // From then on it is late as any other.
+      const later = new Date("2026-12-21T22:31:00Z");
+      await h.test.db
+        .updateTable("backup_schedule")
+        .set({ next_run_at: new Date("2026-12-22T21:30:00Z") })
+        .where("id", "=", id)
+        .execute();
+      expect((await lateBackups(h.test.db, { now: later })).map((late) => late.dueAt)).toEqual([
+        new Date("2026-12-21T21:30:00Z"),
+      ]);
+    } finally {
+      await inZone("Asia/Kolkata");
+    }
+  });
+
   test("a schedule beside a busy one keeps its last finished run however old it is", async () => {
     const { db, id, destination } = await backedUp({ testWeekly: false });
     await runNow(id);
@@ -315,6 +385,71 @@ describe("late backups (spec 53.1)", () => {
       from backup_run, generate_series(1, 130) as n where id = ${first}`.execute(h.test.db);
     expect(await pruneRuns(h.test.db)).toBe(30);
     expect((await owner.get(`/backup-runs/${first}`)).status).toBe(200);
+  });
+});
+
+describe("work that goes on while Nearzero restarts", () => {
+  /** As a stop leaves it: the run's work goes on on its server, its job is to be tried again. */
+  async function cutOff(runId: string, answer: unknown): Promise<void> {
+    const job = await h.test.db
+      .selectFrom("job")
+      .select("id")
+      .where(sql<string>`payload->>'runId'`, "=", runId)
+      .executeTakeFirstOrThrow();
+    await h.test.db.updateTable("job").set({ attempts: 1 }).where("id", "=", job.id).execute();
+    await h.test.db
+      .updateTable("backup_run")
+      .set({ status: "running", started_at: new Date(), job_id: job.id })
+      .where("id", "=", runId)
+      .execute();
+    runner.going.set(runId, answer);
+  }
+
+  /** The job starts before the runner is back, as after every restart. */
+  async function followed(runId: string): Promise<RunRow> {
+    runner.disconnect();
+    const working = runJobs();
+    await Bun.sleep(400);
+    const read = () =>
+      h.test.db
+        .selectFrom("backup_run")
+        .selectAll()
+        .where("id", "=", runId)
+        .executeTakeFirstOrThrow();
+    expect((await read()).status).toBe("running");
+    await runner.reconnect();
+    await working;
+    return read();
+  }
+
+  test("a restore test is followed once the server's runner is back", async () => {
+    const { id } = await backedUp({ testWeekly: false });
+    await runNow(id);
+    await runJobs();
+    const reply = await owner.post(`/backup-schedules/${id}/test`, {});
+    const runId = reply.body.run.id as string;
+    await cutOff(runId, { result: "passed", bytes: 10, unpackedBytes: 1024 * 1024, items: 3 });
+    const done = await followed(runId);
+    expect(done.error).toBeNull();
+    expect(done).toMatchObject({ status: "succeeded", note: "3 tables, 1.0 MB" });
+    expect(runner.commandsOf("restore.test-database").map((item) => item.params)).toEqual([{}]);
+  });
+
+  test("so is a backup whose database is stopped for the copy, and its file is the schedule's", async () => {
+    const { id, container } = await backedUp({ testWeekly: false });
+    const runId = await runNow(id);
+    const stopped = runner.containers.get(container);
+    if (stopped) stopped.state = "exited";
+    await cutOff(runId, { key: "shop/daily/written.sql.gz", bytes: 42 });
+    const done = await followed(runId);
+    expect(done.error).toBeNull();
+    expect(done).toMatchObject({ status: "succeeded", file_key: "shop/daily/written.sql.gz" });
+    const files = await h.test.db
+      .selectFrom("backup_file")
+      .select("key")
+      .where("schedule_id", "=", id)
+      .execute();
+    expect(files).toEqual([{ key: "shop/daily/written.sql.gz" }]);
   });
 });
 
@@ -562,6 +697,34 @@ describe("restore tests (spec 53.2)", () => {
     // And someone who doesn't see it at all.
     const stranger = await addMember(h, owner, "sam@example.com", {});
     expect((await stranger.post(`/backup-schedules/${id}/test`, {})).status).toBe(404);
+  });
+
+  test("its database is made as the service's own is, with none of its other variables", async () => {
+    const { db, id } = await backedUp({ testWeekly: false });
+    const saved = await owner.put(`/services/${db.id}/variables`, {
+      text: [
+        "POSTGRES_INITDB_ARGS=--encoding=SQL_ASCII --locale=C",
+        "LANG=de_DE.utf8",
+        "POSTGRES_PASSWORD=not-this-one",
+        "WALG_S3_PREFIX=s3://archive/live",
+        "PATRONI_ETCD_HOSTS=etcd:2379",
+      ].join("\n"),
+    });
+    expect(saved.status).toBeLessThan(300);
+    await runNow(id);
+    await runJobs();
+    const reply = await owner.post(`/backup-schedules/${id}/test`, {});
+    runner.testAnswer = { result: "passed", bytes: 1, unpackedBytes: 1, items: 1 };
+    await runJobs();
+    const env = runner.commandsOf("restore.test-database")[0]?.params.env as Record<string, string>;
+    expect(env).toMatchObject({
+      POSTGRES_INITDB_ARGS: "--encoding=SQL_ASCII --locale=C",
+      LANG: "de_DE.utf8",
+      POSTGRES_USER: "postgres",
+    });
+    expect(env.POSTGRES_PASSWORD).toMatch(/^[A-Za-z0-9]{16,}$/);
+    expect(JSON.stringify(env)).not.toMatch(/WALG|PATRONI|not-this-one/);
+    expect(await logOf(reply.body.run.id)).not.toContain("SQL_ASCII");
   });
 
   test("a volume's archive is read to its end, without a second container", async () => {

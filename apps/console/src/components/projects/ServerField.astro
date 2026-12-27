@@ -1,0 +1,46 @@
+---
+import { HOST_SERVER_ID } from "@nearzero/shared/browser";
+import {
+  NO_SERVER_ADMIN_MESSAGE,
+  NO_SERVER_MESSAGE,
+  type ServerChoice,
+  serverOptions,
+} from "../../lib/projects.ts";
+import Button from "../ui/Button.astro";
+import Field from "../ui/Field.astro";
+
+/**
+ * The server a new service goes on: the picker, or that there is nowhere to deploy yet. Whoever
+ * can let apps run on Nearzero's own server gets "Use this server" there, which puts the picker
+ * in its place without a reload (spec 58.1; client/host-deploys.ts).
+ */
+interface Props {
+  id: string;
+  label?: string;
+  servers: ServerChoice[];
+  offersHost: boolean;
+}
+
+const { id, label = "Server", servers, offersHost } = Astro.props;
+const host = { id: HOST_SERVER_ID, label: "Nearzero host" };
+const picker = { id, name: "serverId", label, as: "select" } as const;
+---
+
+{
+  servers.length > 0 ? (
+    <Field {...picker} options={serverOptions(servers)} />
+  ) : (
+    <div data-field data-no-server>
+      <span class="nz-label">{label}</span>
+      <p class="nz-inline-note">{offersHost ? NO_SERVER_ADMIN_MESSAGE : NO_SERVER_MESSAGE}</p>
+      {offersHost && (
+        <>
+          <Button variant="outline" class="nz-use-host" data-dialog-open="nz-host-deploys">Use this server</Button>
+          <template data-host-picker>
+            <Field {...picker} options={serverOptions([host])} />
+          </template>
+        </>
+      )}
+    </div>
+  )
+}

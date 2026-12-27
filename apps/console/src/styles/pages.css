@@ -564,6 +564,8 @@
 
   .nz-service-logo {
     display: block;
+    /* A tall logo gets the same square as the others, so every tile beside it is as high. */
+    aspect-ratio: 1;
     object-fit: contain;
   }
 

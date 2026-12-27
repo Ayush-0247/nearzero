@@ -46,7 +46,7 @@ curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash
 
 The installer asks for your admin email and a password, then a domain for HTTPS when the server has a public IPv4 address. It installs Docker if it's missing, starts Nearzero and prints the address of your dashboard. On Alpine, install `bash`, `curl` and `sudo` first.
 
-Then connect GitHub, GitLab, Bitbucket or Gitea, and add the servers your apps will run on. Nearzero needs an IP address and SSH access, as root or any user with passwordless sudo. The server you installed Nearzero on runs Nearzero itself, so your apps go on the servers you add.
+Then connect GitHub, GitLab, Bitbucket or Gitea, and add the servers your apps will run on. Nearzero needs an IP address and SSH access, as root or any user with passwordless sudo. The server you installed Nearzero on runs Nearzero itself. With only that one, choose "Use this server" and your apps run there too.
 
 To upgrade, run the same command again. Your settings and data stay, and each server's runner updates itself.
 
@@ -73,16 +73,19 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 - Deploys on every push from GitHub, GitLab, Bitbucket and Gitea, or from a container image or an uploaded archive
 - Builds Node.js, Bun, Python, Go, PHP, Ruby, Java, Rust, .NET, Elixir, Deno and static sites without a Dockerfile, or uses yours
 - One click rollbacks, and a failed build never replaces the version that's running
+- A command before each new version goes live, like a database migration, that stops the deploy when it fails
 - Postgres, MySQL, MariaDB, MongoDB, Redis and libSQL next to your apps
 - Scheduled database and volume backups to any S3 compatible storage, tested by a real restore every week, with restores from the dashboard over the live database or into a new one
+- 20 ready templates, WordPress, Ghost, Nextcloud and n8n among them, with their passwords made for you
 - Docker Compose stacks, with domains and logs for each service
 - Your own domains, with Let's Encrypt certificates that renew themselves
-- Any number of servers over SSH, with CPU and memory charts and alerts
+- One server for everything, or any number of them over SSH, with CPU and memory charts and alerts
 - A preview address for each open pull request, once you turn previews on
 - Build logs, live app logs, a terminal in the browser and request analytics
 - Scheduled tasks, with a log of every run
 - Alerts to Slack, Discord, Telegram, Microsoft Teams, email, your own webhook and six more
 - A public status page for the services you pick
+- Projects that move to another workspace with their data, like a finished app that goes to its client
 - Roles and access policies, single sign on (OpenID Connect and SAML), SCIM and two factor sign in
 - An audit log you can search and export, with copies sent to your own S3 bucket or SIEM
 - An Agent that sets up servers, deploys repositories and fixes failed builds, inside the policies you set
@@ -101,7 +104,7 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 | **Rules for what that agent may do** | ✅ | ⚠️ Approval for some changes | ⚠️ Token scopes or roles | ❌ |
 | **Free and open source** | ✅ | ❌ | ✅ | ✅ |
 | **Easy to leave: plain Docker underneath** | ✅ | ⚠️ Platform specific setup | ✅ | ✅ |
-| **One click app catalog** | ❌ | ⚠️ Templates or add-ons | ✅ | ❌ |
+| **App templates** | ✅ 20 | ⚠️ Templates or add-ons | ✅ | ❌ |
 | **Global CDN** | ❌ | ✅ | ❌ | ❌ |
 
 The [full comparisons](https://nearzero.dev/compare) cover each one, including where it is ahead.

@@ -525,6 +525,8 @@ export interface HostView {
   id: "host";
   name: string;
   available: boolean;
+  /** Whether new services can go there (spec 58). */
+  takesServices: boolean;
   canManage: boolean;
   runner: RunnerView;
 }

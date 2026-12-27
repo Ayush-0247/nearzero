@@ -1,6 +1,10 @@
 ---
+import { MOVING_REFUSAL } from "@nearzero/shared";
 import EnvironmentDialogs from "../components/projects/EnvironmentDialogs.astro";
+import MoveProjectDialog from "../components/projects/MoveProjectDialog.astro";
+import StarNote from "../components/projects/StarNote.astro";
 import type { Crumbs } from "../components/shell/Header.astro";
+import Button from "../components/ui/Button.astro";
 import LinkTabs from "../components/ui/LinkTabs.astro";
 import type { ProjectPage } from "../lib/project-page.ts";
 import {
@@ -20,7 +24,8 @@ import AppShell from "./AppShell.astro";
  * with the environment menu and its dialogs. A service's pages leave out that row of tabs: the
  * service's own tabs and its back arrow are enough there (spec 21.15). The new-application page
  * shows the rail only (`menu={false}`): closed, with no button to open it (spec 32.37), and no
- * project tabs on narrow screens either.
+ * project tabs on narrow screens either. While the project moves to another workspace (spec 55)
+ * every page says so at the top.
  */
 interface Props {
   page: ProjectPage;
@@ -117,8 +122,29 @@ const items = sections.map((item) => ({
       </div>
     )
   }
+  {
+    project.moving && (
+      <div class="nz-moving" role="status">
+        <p class="nz-inline-note">{MOVING_REFUSAL}</p>
+        {project.moveId && (
+          <Button
+            variant="outline"
+            data-move-open
+            data-project-id={project.id}
+            data-project-name={project.name}
+            data-move-id={project.moveId}
+          >
+            Show the move
+          </Button>
+        )}
+      </div>
+    )
+  }
   <slot />
+  {/* Once, after the workspace's first deployment (spec 57.2); not beside a form being filled in. */}
+  {section !== "new-application" && ctx.access.starNote && <StarNote />}
   <Fragment slot="dialogs">
+    {project.moveId && <MoveProjectDialog />}
     <EnvironmentDialogs
       project={project}
       environment={environment}

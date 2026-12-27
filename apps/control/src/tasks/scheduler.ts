@@ -60,7 +60,7 @@ export async function startDueTasks(
     const handled = await db.transaction().execute(async (trx) => {
       const due = await trx
         .selectFrom("task")
-        .select(["id", "cron", "time_zone", "next_run_at"])
+        .select(["id", "cron", "time_zone", "next_run_at", "service_id"])
         .where("enabled", "=", true)
         .where("next_run_at", "<=", now)
         .orderBy("next_run_at")
@@ -81,15 +81,26 @@ export async function startDueTasks(
         // A due time that passed while Nearzero was stopped is skipped, not run at start
         // (spec 30, R3-30): the task runs at its next scheduled time.
         if (missedWhileStopped(dueAt, startedAt)) continue;
+        // Its service is held while its project moves to another workspace (spec 55.5).
+        const held =
+          task.service_id !== null &&
+          (await trx
+            .selectFrom("service")
+            .select("id")
+            .where("id", "=", task.service_id)
+            .where("moving_id", "is not", null)
+            .executeTakeFirst()) !== undefined;
         // One open run per task: a due time while one is going, or still waiting for a task
         // lane, is a recorded skip that says which (C1-09).
-        const busy = await trx
-          .selectFrom("task_run")
-          .select(["id", "status"])
-          .where("task_id", "=", task.id)
-          .where("status", "in", OPEN_TASK_RUN_STATUSES)
-          .executeTakeFirst();
-        if (busy) {
+        const busy = held
+          ? null
+          : await trx
+              .selectFrom("task_run")
+              .select(["id", "status"])
+              .where("task_id", "=", task.id)
+              .where("status", "in", OPEN_TASK_RUN_STATUSES)
+              .executeTakeFirst();
+        if (held || busy) {
           const skipped = await trx
             .insertInto("task_run")
             .values({
@@ -99,7 +110,11 @@ export async function startDueTasks(
               due_at: dueAt,
               started_at: dueAt,
               finished_at: now,
-              error: busy.status === "queued" ? TASK_MESSAGES.skippedQueued : TASK_MESSAGES.skipped,
+              error: !busy
+                ? TASK_MESSAGES.skippedMoving
+                : busy.status === "queued"
+                  ? TASK_MESSAGES.skippedQueued
+                  : TASK_MESSAGES.skipped,
             })
             .onConflict((conflict) =>
               conflict.columns(["task_id", "due_at"]).where("due_at", "is not", null).doNothing(),

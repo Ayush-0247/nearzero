@@ -134,6 +134,22 @@ export function nextRunFor(cron: string, zone: string, after = Date.now()): Date
   return next === null ? null : new Date(next);
 }
 
+/**
+ * The next time of a schedule whose saved one, still to come, isn't when its cron says any more,
+ * because its server's time zone changed since it was saved; null when it is right.
+ */
+export function movedNextRun(
+  schedule: { cron: string; next_run_at: Date | string | null },
+  zone: string,
+  now: Date,
+): Date | null {
+  if (!schedule.next_run_at) return null;
+  const saved = new Date(schedule.next_run_at).getTime();
+  if (saved <= now.getTime()) return null;
+  const next = nextRunFor(schedule.cron, zone, now.getTime());
+  return next !== null && next.getTime() !== saved ? next : null;
+}
+
 export interface ScheduleView {
   id: string;
   kind: BackupScheduleKind;

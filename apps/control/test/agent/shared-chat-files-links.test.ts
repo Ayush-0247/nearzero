@@ -22,9 +22,9 @@ import {
  * words only, redacted like any other; a link to what they were given stays a link.
  *
  * The chat is written by Bo, a member given everything, so the author, an admin and the owner
- * are three people. Mia was given alphaproj and the server Nolimit only: beside each hidden thing
- * (the server Superblocks, the project zuluproj with zuluweb at shop.example.org) stands a given
- * one (Nolimit, alphaproj with alphaweb at alpha.example.org).
+ * are three people. Mia was given alphaproj and the server Norwood only: beside each hidden thing
+ * (the server Summerfield, the project zuluproj with zuluweb at shop.example.org) stands a given
+ * one (Norwood, alphaproj with alphaweb at alpha.example.org).
  */
 
 setDefaultTimeout(400_000);
@@ -39,12 +39,12 @@ let zuluPage: string;
 let chat: { sessionId: string; turnId: string; text: string; image: string; pdf: string };
 
 /** Everything Mia wasn't given, in any case. */
-const HIDDEN = /zulu|superblocks|198\.51\.100\.32|shop\.example\.org/i;
+const HIDDEN = /zulu|summerfield|198\.51\.100\.32|shop\.example\.org/i;
 
 const NOT_THERE = "This file doesn't exist, or you can't open it.";
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
 const NOTES =
-  "Superblocks (198.51.100.32) runs zuluweb: https://shop.example.org/cart\nalphaweb runs on Nolimit.\n";
+  "Summerfield (198.51.100.32) runs zuluweb: https://shop.example.org/cart\nalphaweb runs on Norwood.\n";
 
 async function key(workspaceId: string, name: string): Promise<string> {
   return (
@@ -116,8 +116,8 @@ beforeAll(async () => {
   const workspaceId = await workspaceIdOf(owner);
   const alphaKey = await key(workspaceId, "Alphakey");
   const zuluKey = await key(workspaceId, "Zulukey");
-  const nolimit = await server(workspaceId, "Nolimit", "198.51.100.31", alphaKey);
-  const superblocks = await server(workspaceId, "Superblocks", "198.51.100.32", zuluKey);
+  const norwood = await server(workspaceId, "Norwood", "198.51.100.31", alphaKey);
+  const summerfield = await server(workspaceId, "Summerfield", "198.51.100.32", zuluKey);
   const alpha = await makeProject(owner, "alphaproj");
   const zulu = await makeProject(owner, "zuluproj");
   const alphaEnv = alpha.environments.development as string;
@@ -125,16 +125,16 @@ beforeAll(async () => {
   const alphaweb = await makeService(owner, alphaEnv, {
     kind: "redis",
     name: "alphaweb",
-    serverId: nolimit,
+    serverId: norwood,
   });
   const zuluweb = await makeService(owner, zuluEnv, {
     kind: "redis",
     name: "zuluweb",
-    serverId: superblocks,
+    serverId: summerfield,
   });
   for (const [host, serviceId, target] of [
-    ["alpha.example.org", alphaweb.service.id, nolimit],
-    ["shop.example.org", zuluweb.service.id, superblocks],
+    ["alpha.example.org", alphaweb.service.id, norwood],
+    ["shop.example.org", zuluweb.service.id, summerfield],
   ] as const) {
     await a.db
       .insertInto("hostname")
@@ -154,25 +154,25 @@ beforeAll(async () => {
   bo = await addMember(a.h, owner, "bo@example.com", {
     scope: {
       projectIds: [alpha.projectId, zulu.projectId],
-      serverIds: [nolimit, superblocks],
+      serverIds: [norwood, summerfield],
       sshKeyIds: [alphaKey, zuluKey],
     },
   });
   mia = await addMember(a.h, owner, "mia@example.com", {
-    scope: { projectIds: [alpha.projectId], serverIds: [nolimit], sshKeyIds: [alphaKey] },
+    scope: { projectIds: [alpha.projectId], serverIds: [norwood], sshKeyIds: [alphaKey] },
   });
 
   const text = await upload(
     bo,
-    "superblocks-notes.txt",
+    "summerfield-notes.txt",
     new TextEncoder().encode(NOTES),
     "text/plain",
   );
-  const image = await upload(bo, "superblocks.png", PNG, "image/png");
+  const image = await upload(bo, "summerfield.png", PNG, "image/png");
   const pdf = await upload(
     bo,
     "zuluproj-guide.pdf",
-    makePdf(["Superblocks setup"]),
+    makePdf(["Summerfield setup"]),
     "application/pdf",
   );
   // The link to the hidden hostname comes in two pieces on the live stream.
@@ -228,7 +228,7 @@ describe("files attached to a shared chat follow the viewer (32.23a)", () => {
     const opened = await mia.get(`/agent/files/${chat.text}`);
     expect(opened.status).toBe(200);
     expect(decoded(opened.body)).toBe(
-      "another server (another server's address) runs another service: another service's address/cart\nalphaweb runs on Nolimit.\n",
+      "another server (another server's address) runs another service: another service's address/cart\nalphaweb runs on Norwood.\n",
     );
     expect(opened.headers.get("content-disposition")).toBe(
       'attachment; filename="another server-notes.txt"',
@@ -253,11 +253,11 @@ describe("files attached to a shared chat follow the viewer (32.23a)", () => {
     for (const viewer of [bo, admin, owner]) {
       const files = await filesFor(viewer);
       expect(files.get(chat.text)).toMatchObject({
-        name: "superblocks-notes.txt",
+        name: "summerfield-notes.txt",
         url: `/api/v1/agent/files/${chat.text}`,
       });
       expect(files.get(chat.image)).toMatchObject({
-        name: "superblocks.png",
+        name: "summerfield.png",
         url: `/api/v1/agent/files/${chat.image}`,
       });
       expect(files.get(chat.image)?.notice ?? null).toBeNull();

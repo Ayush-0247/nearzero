@@ -218,6 +218,8 @@ async function main(): Promise<void> {
     deployConcurrency: config.jobs.deployConcurrency,
     pollIntervalMs: config.jobs.pollIntervalMs,
   });
+  // They start before Nearzero listens, and its servers' runners reconnect after that.
+  services.runners.expectRunners();
   worker.start();
   // Every schedule (tasks, backups, the Docker cleanup, the request log's cleanup and the daily
   // and hourly clean-ups) is a job chain the keeper checks now and every few minutes, so none

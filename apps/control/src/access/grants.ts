@@ -5,6 +5,7 @@ import {
   HOST_SERVER_ID,
   isCapability,
   isRolePermission,
+  MOVING_REFUSAL,
   type Role,
   type ScopeKind,
 } from "@nearzero/shared";
@@ -19,6 +20,7 @@ import {
   type Grants,
   isWorkspaceAdmin,
   reachOf,
+  roleRefusal,
 } from "./evaluate.ts";
 import type { Action } from "./matrix.ts";
 import type { AccessTarget, ObjectRegistry } from "./objects.ts";
@@ -233,8 +235,19 @@ export interface ObjectRef {
   id: string;
 }
 
+/** What reads and changes nothing, so a project being moved still answers it (spec 55.5). */
+const READS: ReadonlySet<Action> = new Set([
+  "project.see",
+  "environment.see",
+  "service.see",
+  "service.deployments",
+]);
+
 /** A person's access in their active workspace, for one request. */
 export class WorkspaceAccess {
+  /** Set for a request that only reads: a project being moved is still shown in full. */
+  reading = false;
+
   constructor(
     private readonly db: Db,
     private readonly objects: ObjectRegistry,
@@ -251,7 +264,22 @@ export class WorkspaceAccess {
 
   /** The decision for an action, on an object already resolved inside this workspace. */
   decide(action: Action, target?: AccessTarget): Decision {
-    return decide(this.grants, action, target);
+    const decision = decide(this.grants, action, target);
+    if (decision.allowed && target?.moving && !READS.has(action)) {
+      return { allowed: false, hide: false, held: true, message: MOVING_REFUSAL };
+    }
+    return decision;
+  }
+
+  /** Lets a read through while the project is held, and says "later", not "never", to the rest. */
+  #refuse(decision: Decision, notFoundMessage?: string): void {
+    if (decision.allowed) return;
+    if (decision.held) {
+      if (this.reading) return;
+      throw new AppError("conflict", decision.message);
+    }
+    if (decision.hide) throw new AppError("not_found", notFoundMessage ?? decision.message);
+    throw new AppError("forbidden", decision.message);
   }
 
   can(action: Action, target?: AccessTarget): boolean {
@@ -270,10 +298,8 @@ export class WorkspaceAccess {
       if (!found) throw notFound(ref.kind);
       target = found;
     }
-    const decision = this.decide(action, target);
-    if (decision.allowed) return target;
-    if (decision.hide) throw new AppError("not_found", decision.message);
-    throw new AppError("forbidden", decision.message);
+    this.#refuse(this.decide(action, target));
+    return target;
   }
 
   /**
@@ -295,10 +321,13 @@ export class WorkspaceAccess {
    * can't see it, "forbidden" when they see it but may not do this (spec 22.4 rule 3, 32.13).
    */
   check(action: Action, target: AccessTarget, notFoundMessage?: string): void {
-    const decision = this.decide(action, target);
-    if (decision.allowed) return;
-    if (decision.hide) throw new AppError("not_found", notFoundMessage ?? decision.message);
-    throw new AppError("forbidden", decision.message);
+    this.#refuse(this.decide(action, target), notFoundMessage);
+  }
+
+  /** Refuses what the person's role leaves out, before the object it would be about exists. */
+  checkRole(action: Action): void {
+    const refusal = roleRefusal(this.grants, action);
+    if (refusal) this.#refuse(refusal);
   }
 
   /** A server by id, where null and "host" are the Nearzero host. */

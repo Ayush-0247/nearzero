@@ -1,0 +1,61 @@
+services:
+  umami:
+    image: umamisoftware/umami:3.5.1
+    restart: unless-stopped
+    init: true
+    expose: ["3000"]
+    environment:
+      DATABASE_URL: postgresql://umami:${DB_PASSWORD:?}@db:5432/umami
+      APP_SECRET: ${UMAMI_SECRET:?}
+      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_KEY:?}
+      DISABLE_TELEMETRY: "1"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/heartbeat || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+    depends_on:
+      db:
+        condition: service_healthy
+  # Umami starts with the password "umami". Before anyone can reach it, this gives the
+  # administrator the one under Variables, unless it was changed already.
+  setup:
+    image: postgres:17.12-alpine
+    restart: "no"
+    environment:
+      PGHOST: db
+      PGUSER: umami
+      PGDATABASE: umami
+      PGPASSWORD: ${DB_PASSWORD:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        psql -v ON_ERROR_STOP=1 <<'SQL'
+        \getenv password ADMIN_PASSWORD
+        CREATE EXTENSION IF NOT EXISTS pgcrypto;
+        UPDATE "user" SET password = crypt(:'password', gen_salt('bf', 10))
+        WHERE username = 'admin'
+          AND crypt('umami', overlay(password placing '$$2a$$' from 1 for 4))
+            = overlay(password placing '$$2a$$' from 1 for 4);
+        SQL
+    depends_on:
+      umami:
+        condition: service_healthy
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U umami -d umami"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  database: {}

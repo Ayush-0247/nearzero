@@ -33,6 +33,7 @@ Sidebar → Infrastructure → **Domains** (people with domain or certificate ri
 **Automatic hostnames card** (when there is a platform domain): "Every app gets its own hostname with HTTPS, like a3f9c2b1.<domain>. One DNS record per server covers all of its apps."
 - Row "Nearzero host": `*.<domain> A <ip>` with Copy name and Copy IP; status from looking up a random name under the wildcard.
 - One row per other server the person can reach: the record with Copy buttons; badge Points here / Points elsewhere / Not set up / Couldn't check; subtitle "Apps get a hostname under …" or "N services without a hostname"; button "Check again", or "Give it a hostname" / "Give N a hostname" (a Compose app whose file opens no port isn't counted: Nearzero can't tell which of its services to use, and Add domain asks); when not ready: "Add this record once at your DNS provider, as DNS only (not proxied)…".
+- A page waits at most 2.5 seconds for its lookups (this card, the list of hostnames, the console's own address): without an answer it shows the last one, or "Couldn't check", while the lookup goes on for the next look. Check again waits for a new answer.
 - Results: "N services got their hostnames. It can take a minute for HTTPS to be ready." / "<record> doesn't point at this server yet. DNS changes can take a few minutes."
 - "About HTTPS" (collapsed): one Let's Encrypt certificate per hostname over HTTP validation on port 80, no wildcard certificates, at most 50 new certificates per week per registered domain.
 

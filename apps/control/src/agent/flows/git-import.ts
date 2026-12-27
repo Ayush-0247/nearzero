@@ -25,6 +25,7 @@ import {
 } from "../../git-providers/area.ts";
 import { HOST_TARGET } from "../../runners/hub.ts";
 import { saveBuild, saveSource } from "../../service-runtime/settings.ts";
+import { mayDeployToHost } from "../../services/placement.ts";
 import { createService } from "../../services/records.ts";
 import { asRequest, readyServers, requireServerReady } from "../catalog/common.ts";
 import { agentCreateOptions } from "../context.ts";
@@ -365,8 +366,9 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
   const { ctx } = run;
   if (state.want.server) {
     let server: Awaited<ReturnType<typeof resolveServer>> | null = null;
-    if (await namesNearzeroHost(ctx, state.want.server)) {
-      // Nothing new goes on the Nearzero host (spec 32.21): the person picks one of theirs.
+    const hostOpen = await mayDeployToHost(ctx.services.db, ctx.actor);
+    if (!hostOpen && (await namesNearzeroHost(ctx, state.want.server))) {
+      // It takes nothing new (spec 58): the person picks one of their servers.
       run.say(HOST_NOT_A_DEPLOY_TARGET);
       state.want.server = null;
     } else {
@@ -377,7 +379,7 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
         run.say(`There's no server called "${state.want.server}" that you can use, so pick one.`);
       }
     }
-    if (server?.isHost) {
+    if (server?.isHost && !hostOpen) {
       run.say(HOST_NOT_A_DEPLOY_TARGET);
       server = null;
     }
@@ -390,7 +392,7 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
         run.say(reasonOf(error));
         return { kind: "done", summary: `${server.name} isn't set up; nothing was created.` };
       }
-      state.server = { id: server.id, name: server.name, onHost: false };
+      state.server = { id: server.id, name: server.name, onHost: server.isHost };
       return null;
     }
   }
@@ -403,7 +405,7 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
   }
   if (ready.length === 1) {
     const only = ready[0] as (typeof ready)[number];
-    state.server = { id: only.id, name: only.name, onHost: false };
+    state.server = { id: only.id, name: only.name, onHost: only.id === HOST_TARGET };
     return null;
   }
   const options = ready.map((server) => ({
@@ -973,12 +975,12 @@ export async function resumeImport(
           : { id: value, name: labelOf(value) };
       break;
     case "server":
-      // A picker from before spec 32.21 may still offer the Nearzero host: it takes nothing new.
-      if (value === HOST_TARGET) {
+      // It may have been turned off since the picker was shown (spec 58.3).
+      if (value === HOST_TARGET && !(await mayDeployToHost(run.ctx.services.db, run.ctx.actor))) {
         run.say(HOST_NOT_A_DEPLOY_TARGET);
         break;
       }
-      state.server = { id: value, name: labelOf(value), onHost: false };
+      state.server = { id: value, name: labelOf(value), onHost: value === HOST_TARGET };
       break;
     case "how":
       state.how = state.howOptions.find((option) => optionValue(option) === value) ?? null;

@@ -1,4 +1,4 @@
-import type { PreviewsResponse } from "@nearzero/shared";
+import type { PreviewsResponse, TemplateView } from "@nearzero/shared";
 import { ApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
 import { startDeploy } from "../deploys.ts";
@@ -6,6 +6,7 @@ import type {
   DataContext,
   EnvironmentVariablesView,
   EnvironmentView,
+  FirstDeploymentGuide,
   ProjectData,
   ProjectList,
   ProjectView,
@@ -138,6 +139,22 @@ export function projectsData(ctx: DataContext): ProjectData {
         if (error instanceof ApiError && error.code === "control_unreachable") throw error;
         return [];
       }
+    },
+    // A page never fails for the list of templates or for the guide: it goes without them.
+    async templates() {
+      return api
+        .get<{ templates: TemplateView[] }>("/templates")
+        .then((answer) => answer.templates)
+        .catch(() => []);
+    },
+    async firstDeployment() {
+      return api
+        .get<{ guide: FirstDeploymentGuide | null }>("/first-deployment")
+        .then((answer) => answer.guide)
+        .catch(() => null);
+    },
+    async dismissFirstDeployment() {
+      await api.post("/first-deployment/dismiss", {});
     },
     async server(serverId): Promise<ServerBrief | null> {
       if (serverId === "host") return { id: "host", name: "Nearzero host", address: null };

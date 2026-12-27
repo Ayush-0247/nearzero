@@ -15,27 +15,27 @@ const GIVEN_PROJECT = "7c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e";
 
 const names = namesRedactor(
   [
-    { name: "Superblocks", stand: UNSEEN_WORDS.server },
+    { name: "Summerfield", stand: UNSEEN_WORDS.server },
     { name: "198.51.100.32", stand: UNSEEN_WORDS.address },
     { name: "zuluproj", stand: UNSEEN_WORDS.project },
     { name: "zuluweb", stand: UNSEEN_WORDS.service },
     { name: "shop.example.org", stand: UNSEEN_WORDS.hostname },
   ],
-  ["Nolimit", "alphaproj", "alpha.example.org"],
+  ["Norwood", "alphaproj", "alpha.example.org"],
 );
 const redact = linkRedactor(names, new Set([HIDDEN_PROJECT]));
 
 describe("a file's name follows the viewer (32.23a)", () => {
   test("a hidden name before a file's extension goes; one label of a longer address stays", () => {
-    expect(names("superblocks.png")).toBe("another server.png");
-    expect(names("SUPERBLOCKS.tar.gz")).toBe("another server.tar.gz");
+    expect(names("summerfield.png")).toBe("another server.png");
+    expect(names("SUMMERFIELD.tar.gz")).toBe("another server.tar.gz");
     expect(names("backup.zuluproj.sql")).toBe("backup.another project.sql");
     expect(names("198.51.100.32.log")).toBe("another server's address.log");
     expect(names("shop.example.org.txt")).toBe("another service's address.txt");
-    expect(names("nolimit.png and alphaproj.log")).toBe("nolimit.png and alphaproj.log");
+    expect(names("norwood.png and alphaproj.log")).toBe("norwood.png and alphaproj.log");
     // An address, not a file: the hidden name is one label of it.
-    expect(names("superblocks.apps.example.com")).toBe("superblocks.apps.example.com");
-    expect(names("superblocks.png.example.com")).toBe("superblocks.png.example.com");
+    expect(names("summerfield.apps.example.com")).toBe("summerfield.apps.example.com");
+    expect(names("summerfield.png.example.com")).toBe("summerfield.png.example.com");
   });
 
   test("a provisional title keeps an apostrophe inside a word, so the name in it is found", () => {
@@ -68,7 +68,7 @@ describe("links follow the viewer (32.23a)", () => {
       "See another service's address and <https://alpha.example.org>",
     );
     expect(redact("Mail <mailto:ops@shop.example.org>")).toBe("Mail ops@another service's address");
-    expect(redact("Try http://198.51.100.32:8080/ or https://superblocks.png")).toBe(
+    expect(redact("Try http://198.51.100.32:8080/ or https://summerfield.png")).toBe(
       "Try another server's address:8080/ or another server.png",
     );
   });
@@ -86,8 +86,8 @@ describe("links follow the viewer (32.23a)", () => {
   });
 
   test("words with no link are redacted as before", () => {
-    expect(redact("zuluweb runs on Superblocks; alphaproj on Nolimit.")).toBe(
-      "another service runs on another server; alphaproj on Nolimit.",
+    expect(redact("zuluweb runs on Summerfield; alphaproj on Norwood.")).toBe(
+      "another service runs on another server; alphaproj on Norwood.",
     );
     expect(redact("")).toBe("");
   });

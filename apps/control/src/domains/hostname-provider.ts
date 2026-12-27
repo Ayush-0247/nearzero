@@ -103,7 +103,7 @@ function portOf(
 export const PLANNED_HOSTNAME = "The new hostname";
 
 function routeOf(
-  row: Pick<HostnameRow, "host" | "path" | "port" | "compose_service">,
+  row: Pick<HostnameRow, "host" | "path" | "port" | "compose_service" | "automatic">,
   service: ServiceInfo,
   fallback: number,
 ): HostnameRoute {
@@ -113,6 +113,7 @@ function routeOf(
     port: portOf(row, service, fallback),
     ...(row.port ? { ownPort: true } : {}),
     ...(row.compose_service ? { composeService: row.compose_service } : {}),
+    ...(row.automatic ? { automatic: true } : {}),
     https: true,
   };
 }
@@ -141,7 +142,13 @@ async function plannedRoutes(
   return {
     routes: [
       routeOf(
-        { host: PLANNED_HOSTNAME, path: "/", port: null, compose_service: composeService },
+        {
+          host: PLANNED_HOSTNAME,
+          path: "/",
+          port: null,
+          compose_service: composeService,
+          automatic: true,
+        },
         service,
         port,
       ),

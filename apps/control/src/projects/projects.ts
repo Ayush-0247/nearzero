@@ -8,6 +8,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { z } from "zod";
+import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
@@ -43,7 +44,11 @@ export interface ProjectView {
    * "No environments available".
    */
   openEnvironmentId: string | null;
-  can: { update: boolean; delete: boolean; createEnvironment: boolean };
+  /** On its way to another workspace, so nothing in it can change (spec 55.5). */
+  moving: boolean;
+  /** That move, for those who may follow it. */
+  moveId: string | null;
+  can: { update: boolean; delete: boolean; createEnvironment: boolean; move: boolean };
 }
 
 interface ProjectRow {
@@ -52,6 +57,7 @@ interface ProjectRow {
   description: string;
   created_at: Date;
   updated_at: Date;
+  moving_id: string | null;
 }
 
 interface EnvironmentRowLite {
@@ -76,7 +82,7 @@ function buildView(
   serviceCount: number,
   access: WorkspaceAccess,
 ): ProjectView {
-  const target = projectTarget(project.id);
+  const target = projectTarget(project.id, project.moving_id);
   const briefs = environments
     .filter((environment) => access.can("environment.see", environmentTarget(environment)))
     .map((environment) => ({
@@ -94,10 +100,13 @@ function buildView(
     serviceCount,
     environments: briefs,
     openEnvironmentId: openTarget(briefs),
+    moving: project.moving_id !== null,
+    moveId: isWorkspaceAdmin(access.role) ? project.moving_id : null,
     can: {
       update: access.can("project.update", target),
       delete: access.can("project.delete", target),
       createEnvironment: access.can("environment.create", target),
+      move: access.can("project.move", target),
     },
   };
 }
@@ -111,7 +120,7 @@ async function loadViews(
   if (projectIds && projectIds.length === 0) return [];
   let projects = db
     .selectFrom("project")
-    .select(["id", "name", "description", "created_at", "updated_at"])
+    .select(["id", "name", "description", "created_at", "updated_at", "moving_id"])
     .where("workspace_id", "=", workspaceId);
   let environments = db
     .selectFrom("environment")

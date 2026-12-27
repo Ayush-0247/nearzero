@@ -8,7 +8,7 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 /**
  * Spec 32.11 in the browser: the access dialog, for a member and for a policy, lists every
  * server in the workspace and the Nearzero host (the first workspace may use it), where it used
- * to say "No servers yet". Ticking Nolimit gives the member exactly Nolimit, and "All servers,
+ * to say "No servers yet". Ticking Norwood gives the member exactly Norwood, and "All servers,
  * including new ones" still saves. Checked in Light, Dark and Dusk at 375 and 1440px, with
  * nothing scrolling sideways.
  *
@@ -26,14 +26,14 @@ const WIDTHS = [375, 1440] as const;
 type Theme = (typeof THEMES)[number];
 const OWNER = { email: "owner@example.com", password: "access-password-1" };
 const MEMBER = { email: "mia@example.com", password: "member-password-1" };
-const LISTED = ["Nearzero host", "Nolimit", "Superblocks"];
+const LISTED = ["Nearzero host", "Norwood", "Summerfield"];
 
 let stack: Stack;
 let owner: ApiSession;
 let browser: Browser;
 let workspace = "";
 let personId = "";
-let nolimit = "";
+let norwood = "";
 const problems: string[] = [];
 
 async function newPage(
@@ -129,8 +129,8 @@ beforeAll(async () => {
     privateKey: pair.privateKey,
   });
   for (const [name, address] of [
-    ["Nolimit", "198.51.100.41"],
-    ["Superblocks", "198.51.100.42"],
+    ["Norwood", "198.51.100.41"],
+    ["Summerfield", "198.51.100.42"],
   ] as const) {
     const created = await owner.call<{ server: { id: string } }>("POST", "/servers", {
       name,
@@ -138,7 +138,7 @@ beforeAll(async () => {
       address,
       sshUser: "root",
     });
-    if (name === "Nolimit") nolimit = created.server.id;
+    if (name === "Norwood") norwood = created.server.id;
   }
   const added = await owner.call<{ member: { person: { id: string } } }>(
     "POST",
@@ -155,7 +155,7 @@ afterAll(async () => {
 });
 
 describe("the access dialog lists the servers (spec 32.11)", () => {
-  test("for a member, in each theme at 375 and 1440px: every server and the host; ticking Nolimit gives exactly Nolimit", async () => {
+  test("for a member, in each theme at 375 and 1440px: every server and the host; ticking Norwood gives exactly Norwood", async () => {
     let saved = false;
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
@@ -169,14 +169,14 @@ describe("the access dialog lists the servers (spec 32.11)", () => {
           const editor = "#nz-member-access-editor";
           expect(await serverRows(page, editor)).toEqual(LISTED);
           expect(await page.locator(`${editor} >> text=No servers yet`).count()).toBe(0);
-          const tick = page.locator(`${editor} input[data-server][value="${nolimit}"]`);
+          const tick = page.locator(`${editor} input[data-server][value="${norwood}"]`);
           if (!saved) {
             await tick.scrollIntoViewIfNeeded();
             await tick.check();
             await dialog.evaluate((element) => element.setAttribute("data-before-save", ""));
             await dialog.locator("[data-access-save]").click();
             await dialog.waitFor({ state: "hidden" });
-            expect(await memberScope()).toMatchObject({ allServers: false, serverIds: [nolimit] });
+            expect(await memberScope()).toMatchObject({ allServers: false, serverIds: [norwood] });
             saved = true;
             // Saving reads the page again, which puts a new dialog in the old one's place.
             await page
@@ -187,7 +187,7 @@ describe("the access dialog lists the servers (spec 32.11)", () => {
           }
           // What was saved shows ticked, and only that.
           await page
-            .locator(`${editor} input[data-server][value="${nolimit}"]:checked`)
+            .locator(`${editor} input[data-server][value="${norwood}"]:checked`)
             .waitFor({ state: "attached", timeout: 10_000 });
           expect(await page.locator(`${editor} input[data-server]:checked`).count()).toBe(1);
           await page.locator(`${editor} [data-servers]`).scrollIntoViewIfNeeded();

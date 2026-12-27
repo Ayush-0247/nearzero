@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { HOST_NOT_A_DEPLOY_TARGET } from "@nearzero/shared";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { DeployLog, deployBus } from "../src/deploys/log.ts";
 import { deployingLine } from "../src/deploys/pipeline.ts";
@@ -18,9 +19,9 @@ import {
 import { addMember, giveAccess, makeProject, makeService } from "./support/projects.ts";
 
 /**
- * Spec 32.11: members get the servers they're given. A member given only Nolimit sees and uses
- * only Nolimit on every surface (the Servers page, every server picker, Monitoring, the Domains
- * page's server rows, counts and messages); Superblocks answers 404 on every route, like a
+ * Spec 32.11: members get the servers they're given. A member given only Norwood sees and uses
+ * only Norwood on every surface (the Servers page, every server picker, Monitoring, the Domains
+ * page's server rows, counts and messages); Summerfield answers 404 on every route, like a
  * server that doesn't exist, and is never named. "All servers, including new ones" covers a
  * server added later, the Nearzero host is one of the servers a member can be given, and the
  * owner still sees both. The access dialog lists every server, plus the host when the workspace
@@ -30,7 +31,7 @@ import { addMember, giveAccess, makeProject, makeService } from "./support/proje
 setDefaultTimeout(60_000);
 
 const NOT_FOUND = "This server doesn't exist in this workspace, or you don't have access to it.";
-const HIDDEN = "Superblocks";
+const HIDDEN = "Summerfield";
 
 /** No name resolves: the Automatic hostnames card still lists its rows. */
 const noDns: DnsLookup = {
@@ -56,10 +57,10 @@ let owner: Browser;
 let member: Browser;
 let workspaceId = "";
 let keyId = "";
-let nolimit = "";
-let superblocks = "";
+let norwood = "";
+let summerfield = "";
 let projectId = "";
-let apiOnSuperblocks = "";
+let apiOnSummerfield = "";
 
 async function addServer(browser: Browser, name: string, address: string) {
   return browser.post("/servers", { name, sshKeyId: keyId, address, sshUser: "root" });
@@ -109,14 +110,14 @@ beforeAll(async () => {
     privateKey: generated.body.privateKey,
   });
   keyId = key.body.key.id;
-  nolimit = (await addServer(owner, "Nolimit", "198.51.100.21")).body.server.id;
-  superblocks = (await addServer(owner, HIDDEN, "198.51.100.22")).body.server.id;
+  norwood = (await addServer(owner, "Norwood", "198.51.100.21")).body.server.id;
+  summerfield = (await addServer(owner, HIDDEN, "198.51.100.22")).body.server.id;
   const project = await makeProject(owner, "Shop");
   projectId = project.projectId;
   const env = project.environments.development as string;
-  await makeService(owner, env, { kind: "redis", name: "web", serverId: nolimit });
-  apiOnSuperblocks = (
-    await makeService(owner, env, { kind: "redis", name: "api", serverId: superblocks })
+  await makeService(owner, env, { kind: "redis", name: "web", serverId: norwood });
+  apiOnSummerfield = (
+    await makeService(owner, env, { kind: "redis", name: "api", serverId: summerfield })
   ).service.id;
   member = await addMember(harness, owner, "mia@example.com", {
     capabilities: [
@@ -128,7 +129,7 @@ beforeAll(async () => {
       "router-files.read",
       "backups.manage-destinations",
     ],
-    scope: { allProjects: true, serverIds: [nolimit], sshKeyIds: [keyId] },
+    scope: { allProjects: true, serverIds: [norwood], sshKeyIds: [keyId] },
   });
 }, 120_000);
 
@@ -153,8 +154,8 @@ describe("the access dialog lists the servers (spec 4.7, 32.11)", () => {
     expect(listed.status).toBe(200);
     expect(listed.body.servers).toEqual([
       { id: "host", name: "Nearzero host", detail: "The machine Nearzero runs on", host: true },
-      { id: nolimit, name: "Nolimit", detail: "198.51.100.21", host: false },
-      { id: superblocks, name: HIDDEN, detail: "198.51.100.22", host: false },
+      { id: norwood, name: "Norwood", detail: "198.51.100.21", host: false },
+      { id: summerfield, name: HIDDEN, detail: "198.51.100.22", host: false },
     ]);
   });
 
@@ -180,7 +181,7 @@ describe("the access dialog lists the servers (spec 4.7, 32.11)", () => {
     // Another workspace's server can't be given here.
     const borrowed = await second.post("/workspace/policies", {
       name: "Borrowed",
-      scope: { serverIds: [nolimit] },
+      scope: { serverIds: [norwood] },
     });
     expect(borrowed.status).toBe(409);
   });
@@ -188,87 +189,87 @@ describe("the access dialog lists the servers (spec 4.7, 32.11)", () => {
   test("ticking servers gives exactly those, the host included; a policy holds them too", async () => {
     const personId = await personIdOf(harness, "mia@example.com");
     const access = await owner.get(`/workspace/members/${personId}/access`);
-    expect(access.body.direct.scope).toMatchObject({ allServers: false, serverIds: [nolimit] });
+    expect(access.body.direct.scope).toMatchObject({ allServers: false, serverIds: [norwood] });
     const policy = await owner.post("/workspace/policies", {
       name: "Edge",
-      scope: { serverIds: ["host", superblocks] },
+      scope: { serverIds: ["host", summerfield] },
     });
     expect(policy.status).toBe(201);
-    expect(policy.body.policy.scope.serverIds.sort()).toEqual(["host", superblocks].sort());
+    expect(policy.body.policy.scope.serverIds.sort()).toEqual(["host", summerfield].sort());
     await owner.delete(`/workspace/policies/${policy.body.policy.id}`);
   });
 });
 
-describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () => {
+describe("a member given only Norwood sees and uses only Norwood (32.11)", () => {
   test("the Servers page: the list, its search and its filter", async () => {
-    expect(ids((await asMember("get", "/servers")).body.servers)).toEqual([nolimit]);
-    expect((await asMember("get", "/servers?q=Super")).body.servers).toEqual([]);
+    expect(ids((await asMember("get", "/servers")).body.servers)).toEqual([norwood]);
+    expect((await asMember("get", "/servers?q=Summer")).body.servers).toEqual([]);
     expect((await asMember("get", "/servers?q=198.51.100.22")).body.servers).toEqual([]);
     expect((await asMember("get", "/servers?status=setup_needed")).body.servers).toHaveLength(1);
     // The owner still sees both.
-    expect(ids((await owner.get("/servers")).body.servers)).toEqual(sorted([nolimit, superblocks]));
+    expect(ids((await owner.get("/servers")).body.servers)).toEqual(sorted([norwood, summerfield]));
   });
 
-  test("Superblocks' address and every API route under it answer 404, like an unknown server", async () => {
+  test("Summerfield' address and every API route under it answer 404, like an unknown server", async () => {
     const routes: [Parameters<typeof asMember>[0], string, object?][] = [
-      ["get", `/servers/${superblocks}`],
-      ["patch", `/servers/${superblocks}`, { name: "mine" }],
-      ["delete", `/servers/${superblocks}`],
-      ["post", `/servers/${superblocks}/join-command`],
-      ["post", `/servers/${superblocks}/runner/revoke`],
-      ["get", `/servers/${superblocks}/runner`],
-      ["get", `/servers/${superblocks}/metrics`],
-      ["get", `/servers/${superblocks}/containers`],
-      ["get", `/servers/${superblocks}/terminal`],
-      ["get", `/servers/${superblocks}/router-files`],
-      ["get", `/servers/${superblocks}/setup`],
-      ["post", `/servers/${superblocks}/setup`],
-      ["get", `/servers/${superblocks}/setup/log`],
-      ["get", `/servers/${superblocks}/validation`],
-      ["get", `/servers/${superblocks}/security-audit`],
-      ["get", `/servers/${superblocks}/docker-cleanup`],
-      ["put", `/servers/${superblocks}/docker-cleanup`, { enabled: false }],
-      ["get", `/servers/${superblocks}/removal`],
-      ["get", `/servers/${superblocks}/alerts`],
-      ["put", `/servers/${superblocks}/alerts`, { cpuThreshold: 90, memoryThreshold: null }],
-      ["post", `/servers/${superblocks}/alerts/test`],
-      ["get", `/servers/${superblocks}/dns-card`],
-      ["post", `/domains/targets/${superblocks}/check`],
-      ["post", `/domains/targets/${superblocks}/give-hostnames`],
+      ["get", `/servers/${summerfield}`],
+      ["patch", `/servers/${summerfield}`, { name: "mine" }],
+      ["delete", `/servers/${summerfield}`],
+      ["post", `/servers/${summerfield}/join-command`],
+      ["post", `/servers/${summerfield}/runner/revoke`],
+      ["get", `/servers/${summerfield}/runner`],
+      ["get", `/servers/${summerfield}/metrics`],
+      ["get", `/servers/${summerfield}/containers`],
+      ["get", `/servers/${summerfield}/terminal`],
+      ["get", `/servers/${summerfield}/router-files`],
+      ["get", `/servers/${summerfield}/setup`],
+      ["post", `/servers/${summerfield}/setup`],
+      ["get", `/servers/${summerfield}/setup/log`],
+      ["get", `/servers/${summerfield}/validation`],
+      ["get", `/servers/${summerfield}/security-audit`],
+      ["get", `/servers/${summerfield}/docker-cleanup`],
+      ["put", `/servers/${summerfield}/docker-cleanup`, { enabled: false }],
+      ["get", `/servers/${summerfield}/removal`],
+      ["get", `/servers/${summerfield}/alerts`],
+      ["put", `/servers/${summerfield}/alerts`, { cpuThreshold: 90, memoryThreshold: null }],
+      ["post", `/servers/${summerfield}/alerts/test`],
+      ["get", `/servers/${summerfield}/dns-card`],
+      ["post", `/domains/targets/${summerfield}/check`],
+      ["post", `/domains/targets/${summerfield}/give-hostnames`],
     ];
     for (const [method, path, body] of routes) {
       const reply = await asMember(method, path, body);
       expect({ path, status: reply.status }).toEqual({ path, status: 404 });
     }
-    // The same routes on Nolimit are theirs.
-    expect((await asMember("get", `/servers/${nolimit}`)).status).toBe(200);
-    expect((await asMember("get", `/servers/${nolimit}/alerts`)).status).toBe(200);
+    // The same routes on Norwood are theirs.
+    expect((await asMember("get", `/servers/${norwood}`)).status).toBe(200);
+    expect((await asMember("get", `/servers/${norwood}/alerts`)).status).toBe(200);
     // The answer is the one an id that never existed gets.
     const unknown = await asMember("get", "/servers/00000000-0000-4000-8000-000000000000");
-    const hidden = await asMember("get", `/servers/${superblocks}`);
+    const hidden = await asMember("get", `/servers/${summerfield}`);
     expect(hidden.body.error.message).toBe(unknown.body.error.message);
     expect(hidden.body.error.message).toBe(NOT_FOUND);
   });
 
   test("every server picker: new service, deploy target, tasks and backups", async () => {
     // Deploy targets (new application, database and Compose dialogs, Domains wizards).
-    expect(ids((await asMember("get", "/servers/targets")).body.targets)).toEqual([nolimit]);
+    expect(ids((await asMember("get", "/servers/targets")).body.targets)).toEqual([norwood]);
     expect(ids((await owner.get("/servers/targets")).body.targets)).toEqual(
-      sorted(["host", nolimit, superblocks]),
+      sorted(["host", norwood, summerfield]),
     );
-    // New service: only Nolimit takes it; Superblocks isn't theirs, and the host takes nothing
+    // New service: only Norwood takes it; Summerfield isn't theirs, and the host takes nothing
     // new from anyone (spec 32.21).
     const env = (await owner.get(`/projects/${projectId}/environments`)).body.environments[0].id;
     const there = await asMember("post", `/environments/${env}/services`, {
       kind: "redis",
       name: "cache",
-      serverId: nolimit,
+      serverId: norwood,
     });
     expect(there.status).toBe(201);
     const refused = await asMember("post", `/environments/${env}/services`, {
       kind: "redis",
       name: "cache-2",
-      serverId: superblocks,
+      serverId: summerfield,
     });
     expect(refused.status).toBe(404);
     expect(refused.body.error.message).toBe(NOT_FOUND);
@@ -278,40 +279,38 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       serverId: "host",
     });
     expect(onHost.status).toBe(400);
-    expect(onHost.body.error.message).toBe(
-      "Nearzero's own machine isn't a place to deploy. Choose one of your servers.",
-    );
+    expect(onHost.body.error.message).toBe(HOST_NOT_A_DEPLOY_TARGET);
     // Tasks.
     const places = (await asMember("get", "/tasks/places")).body.places;
-    expect(ids(places.servers)).toEqual([nolimit]);
+    expect(ids(places.servers)).toEqual([norwood]);
     expect(places.host).toBe(false);
     const task = await asMember("post", "/tasks", {
       place: "server",
-      serverId: superblocks,
+      serverId: summerfield,
       name: "clean",
       cron: "0 3 * * *",
       script: "echo hi",
     });
     expect(task.status).toBe(404);
-    // Backups: testing a destination from Superblocks.
+    // Backups: testing a destination from Summerfield.
     const tested = await asMember("post", "/backup-destinations/test", {
       provider: "minio",
       endpoint: "https://minio.example.com",
       bucket: "fresh-bucket",
       accessKeyId: "typed-access",
       secretAccessKey: "typed-secret",
-      serverId: superblocks,
+      serverId: summerfield,
     });
     expect(tested.status).toBe(404);
   });
 
   test("Monitoring and the Domains page's server rows", async () => {
-    expect((await asMember("get", `/servers/${superblocks}/metrics`)).status).toBe(404);
+    expect((await asMember("get", `/servers/${summerfield}/metrics`)).status).toBe(404);
     const rowIds = (card: { rows: { target: { id: string } }[] }) =>
       ids(card.rows.map((row) => row.target));
-    expect(rowIds((await asMember("get", "/domains/automatic")).body.card)).toEqual([nolimit]);
+    expect(rowIds((await asMember("get", "/domains/automatic")).body.card)).toEqual([norwood]);
     expect(rowIds((await owner.get("/domains/automatic")).body.card)).toEqual(
-      sorted(["host", nolimit, superblocks]),
+      sorted(["host", norwood, summerfield]),
     );
   });
 
@@ -319,20 +318,20 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     expect((await asMember("get", "/analytics")).status).toBe(403);
   });
 
-  test("counts, names and messages never include Superblocks", async () => {
+  test("counts, names and messages never include Summerfield", async () => {
     // SSH keys: the key's servers, without the other one's name or a count of it.
     const key = (await asMember("get", "/ssh-keys")).body.keys[0];
-    expect(key.usedBy).toEqual([{ id: nolimit, name: "Nolimit" }]);
+    expect(key.usedBy).toEqual([{ id: norwood, name: "Norwood" }]);
     // Nor a sign that other servers use it (32.23a).
     expect(key).not.toHaveProperty("onHiddenServers");
 
-    // Uploaded certificates on Superblocks: not listed, not counted, not found by id.
+    // Uploaded certificates on Summerfield: not listed, not counted, not found by id.
     const upload = await harness.test.db
       .insertInto("uploaded_certificate")
       .values({
         workspace_id: workspaceId,
         name: "wildcard",
-        target: superblocks,
+        target: summerfield,
         certificate_pem: "-----BEGIN CERTIFICATE-----",
         key_sealed: "nzs1.x",
         names: ["*.example.com"],
@@ -355,13 +354,13 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       1,
     );
 
-    // A deployment of their service on Superblocks: listed, its server unnamed, and not found by
-    // Superblocks' name.
+    // A deployment of their service on Summerfield: listed, its server unnamed, and not found by
+    // Summerfield' name.
     const deployment = await harness.test.db
       .insertInto("deployment")
       .values({
         workspace_id: workspaceId,
-        service_id: apiOnSuperblocks,
+        service_id: apiOnSummerfield,
         project_id: projectId,
         environment_id: (await owner.get(`/projects/${projectId}/environments`)).body
           .environments[0].id,
@@ -370,7 +369,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
         app_name: "api-x",
         project_name: "Shop",
         environment_name: "development",
-        server_id: superblocks,
+        server_id: summerfield,
         server_name: HIDDEN,
         trigger: "manual",
         status: "active",
@@ -381,21 +380,21 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     const theirs = listed.find((item: { id: string }) => item.id === deployment.id);
     // Not even its id (32.23a).
     expect(theirs.server).toEqual({ id: null, name: "Another server" });
-    expect((await asMember("get", "/deployments?search=Superblocks")).body.total).toBe(0);
+    expect((await asMember("get", "/deployments?search=Summerfield")).body.total).toBe(0);
     expect((await asMember("get", "/deployments?search=api")).body.total).toBe(1);
-    expect((await owner.get("/deployments?search=Superblocks")).body.total).toBe(1);
+    expect((await owner.get("/deployments?search=Summerfield")).body.total).toBe(1);
     const recent = (await asMember("get", "/deployments/recent")).body.deployments;
     expect(recent[0].server.name).toBe("Another server");
 
-    // A hostname of their service on Superblocks: listed, its server unnamed.
+    // A hostname of their service on Summerfield: listed, its server unnamed.
     await harness.test.db
       .insertInto("hostname")
       .values({
         workspace_id: workspaceId,
         host: "api.example.org",
         source: "own",
-        service_id: apiOnSuperblocks,
-        target: superblocks,
+        service_id: apiOnSummerfield,
+        target: summerfield,
         dns: null as never,
       })
       .execute();
@@ -404,16 +403,16 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       (item: { hostname: string }) => item.hostname === "api.example.org",
     );
     expect(named.target.name).toBe("Another server");
-    expect((await asMember("get", "/domains/hostnames?q=Superblocks")).body.hostnames).toEqual([]);
+    expect((await asMember("get", "/domains/hostnames?q=Summerfield")).body.hostnames).toEqual([]);
 
-    // A server task on Superblocks: not listed, not found.
+    // A server task on Summerfield: not listed, not found.
     const task = await harness.test.db
       .insertInto("task")
       .values({
         workspace_id: workspaceId,
         name: "nightly",
         place: "server",
-        server_id: superblocks,
+        server_id: summerfield,
         cron: "0 3 * * *",
         script: "echo hi",
         shell: "bash",
@@ -425,7 +424,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     expect((await asMember("get", `/tasks/${task.id}`)).status).toBe(404);
     expect((await owner.get("/tasks")).body.total).toBe(1);
 
-    // Adding a server at Superblocks' address: refused without naming it.
+    // Adding a server at Summerfield' address: refused without naming it.
     const twice = await asMember("post", "/servers", {
       name: "Mine",
       sshKeyId: keyId,
@@ -437,7 +436,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       "That address and port are already used in this workspace.",
     );
 
-    // A new environment copies the project's services, but never onto Superblocks.
+    // A new environment copies the project's services, but never onto Summerfield.
     const staging = await asMember("post", `/projects/${projectId}/environments`, {
       name: "staging",
     });
@@ -452,14 +451,14 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       .select(["name", "server_id"])
       .where("environment_id", "=", staging.body.environment.id)
       .execute();
-    expect(copies.every((row) => row.server_id === nolimit)).toBe(true);
+    expect(copies.every((row) => row.server_id === norwood)).toBe(true);
 
     // The service itself is theirs (its project was given), but its server isn't named.
-    const service = await asMember("get", `/services/${apiOnSuperblocks}`);
+    const service = await asMember("get", `/services/${apiOnSummerfield}`);
     expect(service.status).toBe(200);
   });
 
-  test("a deploy log of their service on Superblocks never names it: stored, live, its error, and runtime errors", async () => {
+  test("a deploy log of their service on Summerfield never names it: stored, live, its error, and runtime errors", async () => {
     const environmentId = (await owner.get(`/projects/${projectId}/environments`)).body
       .environments[0].id;
     const offline = `The runner on "${HIDDEN}" isn't connected, so Nearzero can't reach that server right now.`;
@@ -467,7 +466,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       .insertInto("deployment")
       .values({
         workspace_id: workspaceId,
-        service_id: apiOnSuperblocks,
+        service_id: apiOnSummerfield,
         project_id: projectId,
         environment_id: environmentId,
         service_kind: "redis",
@@ -475,7 +474,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
         app_name: "api-x",
         project_name: "Shop",
         environment_name: "development",
-        server_id: superblocks,
+        server_id: summerfield,
         server_name: HIDDEN,
         trigger: "manual",
         status: "building",
@@ -556,11 +555,11 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     expect((await owner.get(`/deployments/${row.id}`)).body.deployment.error).toBe(error);
     await asMember("get", "/deployments");
 
-    // A runtime log of the service while Superblocks' runner is away: the refusal doesn't name it.
-    const runtime = await asMember("get", `/services/${apiOnSuperblocks}/logs`);
+    // A runtime log of the service while Summerfield' runner is away: the refusal doesn't name it.
+    const runtime = await asMember("get", `/services/${apiOnSummerfield}/logs`);
     expect(runtime.status).toBeGreaterThanOrEqual(400);
     expect(runtime.body.error.message).not.toContain(HIDDEN);
-    const ownRuntime = await owner.get(`/services/${apiOnSuperblocks}/logs`);
+    const ownRuntime = await owner.get(`/services/${apiOnSummerfield}/logs`);
     expect(ownRuntime.body.error.message).toBe(
       runtime.body.error.message.replaceAll("another server", HIDDEN),
     );
@@ -568,7 +567,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     await harness.test.db.deleteFrom("deployment").where("id", "=", row.id).execute();
   });
 
-  test("nothing the member was sent names Superblocks", () => {
+  test("nothing the member was sent names Summerfield", () => {
     expect(seenByMember.length).toBeGreaterThan(40);
     for (const body of seenByMember) expect(body).not.toContain(HIDDEN);
   });
@@ -578,15 +577,15 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     expect((await asMember("get", "/host")).body.error.message).toBe(NOT_FOUND);
     await giveAccess(harness, owner, "mia@example.com", {
       capabilities: ["servers.manage", "services.create"],
-      scope: { allProjects: true, serverIds: [nolimit, "host"], sshKeyIds: [keyId] },
+      scope: { allProjects: true, serverIds: [norwood, "host"], sshKeyIds: [keyId] },
     });
     expect((await member.get("/host")).status).toBe(200);
-    expect(ids((await member.get("/servers/targets")).body.targets)).toEqual(["host", nolimit]);
+    expect(ids((await member.get("/servers/targets")).body.targets)).toEqual(["host", norwood]);
     // Reading the host's containers, logs and metrics stays with instance administrators.
     expect((await member.get("/servers/host/metrics")).status).toBe(403);
     await giveAccess(harness, owner, "mia@example.com", {
       capabilities: ["servers.manage", "services.create"],
-      scope: { allProjects: true, serverIds: [nolimit], sshKeyIds: [keyId] },
+      scope: { allProjects: true, serverIds: [norwood], sshKeyIds: [keyId] },
     });
     expect((await member.get("/host")).status).toBe(404);
   });
@@ -598,18 +597,18 @@ describe('"All servers, including new ones" (32.11)', () => {
       scope: { allServers: true },
     });
     expect(ids((await everything.get("/servers")).body.servers)).toEqual(
-      sorted([nolimit, superblocks]),
+      sorted([norwood, summerfield]),
     );
     const gamma = (await addServer(owner, "Gamma", "198.51.100.23")).body.server.id;
     expect(ids((await everything.get("/servers")).body.servers)).toEqual(
-      sorted([gamma, nolimit, superblocks]),
+      sorted([gamma, norwood, summerfield]),
     );
     expect(ids((await everything.get("/servers/targets")).body.targets)).toEqual(
-      sorted(["host", gamma, nolimit, superblocks]),
+      sorted(["host", gamma, norwood, summerfield]),
     );
     expect((await everything.get(`/servers/${gamma}`)).status).toBe(200);
-    // The member given only Nolimit doesn't get the new one.
-    expect(ids((await member.get("/servers")).body.servers)).toEqual([nolimit]);
+    // The member given only Norwood doesn't get the new one.
+    expect(ids((await member.get("/servers")).body.servers)).toEqual([norwood]);
     expect((await member.get(`/servers/${gamma}`)).status).toBe(404);
   });
 });

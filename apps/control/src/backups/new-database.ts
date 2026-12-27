@@ -1,9 +1,10 @@
 import { ACCESS_MESSAGES, AppError, BACKUP_MESSAGES, copyName } from "@nearzero/shared";
 import { recordAudit } from "../audit/audit.ts";
+import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
-import { choosePlacement, serverIdOut } from "../services/placement.ts";
+import { choosePlacement, mayDeployToHost, serverIdOut } from "../services/placement.ts";
 import {
   insertDatabaseBeside,
   nameTaken,
@@ -36,12 +37,13 @@ const environmentOf = (row: ServiceRow) =>
  * copy what they can't read in the original.
  */
 export async function requireNewDatabaseRights(
+  db: Db,
   actor: WorkspaceActor,
   row: ServiceRow,
 ): Promise<void> {
   await actor.access.require("service.create", { kind: "environment", id: row.environment_id });
   await actor.access.require("service.deploy", { kind: "service", id: row.id });
-  await choosePlacement(actor, serverIdOut(row.server_id));
+  await choosePlacement(db, actor, serverIdOut(row.server_id));
 }
 
 /** The name the panel offers for a new database, or null when this person can't add one here. */
@@ -51,8 +53,14 @@ export async function newDatabaseName(
   row: ServiceRow,
 ): Promise<string | null> {
   const { access } = actor;
-  // No new service goes on the Nearzero host itself (32.21).
-  if (row.server_id === null || !access.seesServer(row.server_id)) return null;
+  // The Nearzero host only while it takes new services (spec 58).
+  if (
+    row.server_id === null
+      ? !(await mayDeployToHost(services.db, actor))
+      : !access.seesServer(row.server_id)
+  ) {
+    return null;
+  }
   if (!access.can("service.create", environmentOf(row))) return null;
   if (!access.can("service.deploy", serviceTarget(row))) return null;
   for (let number = 1; number <= 20; number++) {

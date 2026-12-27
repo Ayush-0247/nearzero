@@ -92,6 +92,8 @@ export async function workspaceActorFor(
     hostAllowed,
   });
   const access = new WorkspaceAccess(services.db, services.objects, grants);
+  // Opening a terminal is a GET too, and changes things.
+  access.reading = c.req.method === "GET" && !c.req.header("upgrade");
   // Error messages are written for anyone: servers this person can't see are taken out (32.11).
   c.set("access", access);
   return {

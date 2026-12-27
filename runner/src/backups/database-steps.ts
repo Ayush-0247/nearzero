@@ -1,5 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are the shell's own ${NAME} syntax.
 import type { DatabaseBackupKind, RunnerDestination } from "@nearzero/shared";
+import { NAMED_ROLES_AWK } from "./dump-roles.ts";
 import { HELPER_FILES_DIR, type HelperStep, SCRATCH_PATH } from "./helpers.ts";
 import { rcloneConfig, remote } from "./rclone.ts";
 
@@ -420,6 +421,14 @@ export function libsqlDumpStep(
 
 // ---- Restores
 
+/** What else a check finds out while it reads the file. */
+export interface CheckOptions {
+  /** The unpacked size, and how many files an archive has (`measured`). */
+  measure?: boolean;
+  /** The roles a Postgres SQL dump names (`namedRoles`). */
+  roles?: boolean;
+}
+
 /**
  * The script that reads the whole file once (it must arrive whole and decompress) and prints its
  * format: a Postgres archive starts with PGDMP, a tar archive has "ustar" at byte 257, anything
@@ -429,7 +438,7 @@ export function checkScript(
   kind: DatabaseBackupKind,
   destination: RunnerDestination,
   key: string,
-  measure = false,
+  { measure = false, roles = false }: CheckOptions = {},
 ): string {
   const classify =
     kind === "mongodb"
@@ -441,18 +450,29 @@ export function checkScript(
           'elif [ "$(dd if="$S/peek" bs=1 skip=257 count=5 2>/dev/null)" = ustar ]; then format=tar',
           "fi",
         ];
+  const unpack = `${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc", "gzip")}`;
   return [
     ...preamble(),
     ...classify,
+    // The names are read from a copy of the stream, to its end whatever awk makes of it.
+    ...(roles
+      ? [
+          `named() { if [ "$format" = sql ]; then awk '${NAMED_ROLES_AWK}'; fi; cat >/dev/null; }`,
+          'mkfifo "$S/copy"',
+        ]
+      : []),
     'if [ "$format" = tar ]; then',
-    `  ${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc", "gzip")} | ${measure ? LIST_AND_MEASURE : stage("tar -t -f - >/dev/null", "archive")}`,
+    `  ${unpack} | ${measure ? LIST_AND_MEASURE : stage("tar -t -f - >/dev/null", "archive")}`,
     "else",
-    `  ${stage(rcloneCat(destination, key), "download")} | ${measure ? `${stage("gzip -dc", "gzip")} | wc -c > "$S/measured"` : stage("gzip -dc >/dev/null", "gzip")}`,
+    ...(roles ? ['  named < "$S/copy" > "$S/names" &'] : []),
+    `  ${unpack}${roles ? ' | tee "$S/copy"' : ""} | wc -c > "$S/measured"`,
+    ...(roles ? ["  wait"] : []),
     '  echo 0 > "$S/archive"',
     "fi",
     needs("download", "Reading the backup from the bucket failed", 12),
     needs("gzip", "The backup file is damaged: it doesn't decompress", 11),
     needs("archive", "The backup file is damaged: its archive can't be read", 11),
+    ...(roles ? ['cat "$S/names" 2>/dev/null'] : []),
     ...(measure ? [SAY_MEASURED] : []),
     'echo "$format"',
     "",
@@ -497,7 +517,7 @@ export function checkStep(
   kind: DatabaseBackupKind | "volume",
   destination: RunnerDestination,
   key: string,
-  measure = false,
+  options: CheckOptions = {},
 ): HelperStep {
   return {
     title: "Checking the backup file is whole",
@@ -512,7 +532,7 @@ export function checkStep(
         content:
           kind === "volume"
             ? checkArchiveScript(destination, key, key.endsWith(".tar"))
-            : checkScript(kind, destination, key, measure),
+            : checkScript(kind, destination, key, options),
       },
     ],
   };
@@ -597,8 +617,25 @@ function clientName(target: DatabaseTarget, format: BackupFormat): string {
 }
 
 export interface LoadOptions {
-  /** The database's own users stay: MongoDB's `admin` database is left out (spec 53.2, 53.4). */
-  keepUsers?: boolean;
+  /** A database made for this load, which keeps its own users and settings (spec 53.2, 53.4). */
+  fresh?: boolean;
+}
+
+/**
+ * MySQL with a binary log takes a stored function only when it says what it reads, unless
+ * log_bin_trust_function_creators is on. A server where it was on has functions its own dump
+ * can't bring to a new one, so it is on there for as long as the load runs, however that ends.
+ */
+function trustFunctions(client: string): string[] {
+  const ask = (sql: string) => `${client} --skip-column-names --execute="${sql}" 2>/dev/null`;
+  return [
+    `trusted=$(${ask("SELECT @@GLOBAL.log_bin_trust_function_creators")})`,
+    `untrust() { ${ask("SET GLOBAL log_bin_trust_function_creators = 0")}; }`,
+    `if [ "$trusted" = 0 ]; then`,
+    `  trap untrust EXIT`,
+    `  ${ask("SET GLOBAL log_bin_trust_function_creators = 1")}`,
+    "fi",
+  ];
 }
 
 /** The script that streams the backup from the bucket into the database. */
@@ -665,17 +702,22 @@ export function loadScript(
     case "mariadb": {
       const program = clientName(target, format);
       const database = target.database ?? target.kind;
+      const trust =
+        options.fresh && target.kind === "mysql"
+          ? trustFunctions(command(clientArgs(target, program)))
+          : [];
       lines.push(
         `NZ_DATABASE=${shellWord(database)}`,
         "bt='`'",
         `${command(clientArgs(target, program))} --execute="CREATE DATABASE IF NOT EXISTS \${bt}\${NZ_DATABASE}\${bt}" || { echo "The database ${database} couldn't be created." >&2; exit 13; }`,
+        ...trust,
         `${download} | ${gunzip} | sed ${MYSQL_SWITCHES.map((rule) => `-e ${shellWord(rule)}`).join(" ")} | ${stage(`${command(clientArgs(target, program))} --database="$NZ_DATABASE"`, "load")}`,
       );
       break;
     }
     case "mongodb":
       lines.push(
-        `${download} | ${stage(command(["mongorestore", `--host=${target.host}`, `--port=${target.port}`, `--username=${target.user ?? "mongo"}`, "--authenticationDatabase=admin", `--config=${HELPER_FILES_DIR}/mongo.yaml`, "--drop", "--archive", "--gzip", ...mongoNamespaces(source, target.database), ...(options.keepUsers ? ["--nsExclude=admin.*"] : [])]), "load")}`,
+        `${download} | ${stage(command(["mongorestore", `--host=${target.host}`, `--port=${target.port}`, `--username=${target.user ?? "mongo"}`, "--authenticationDatabase=admin", `--config=${HELPER_FILES_DIR}/mongo.yaml`, "--drop", "--archive", "--gzip", ...mongoNamespaces(source, target.database), ...(options.fresh ? ["--nsExclude=admin.*"] : [])]), "load")}`,
       );
       break;
     case "libsql":
@@ -723,7 +765,7 @@ export function loadStep(
   };
 }
 
-// ---- Into a new database: Postgres roles, and what a test counts (spec 53)
+// ---- Into a new database: Postgres roles (dump-roles.ts), and what a test counts (spec 53)
 
 function postgresArgs(target: DatabaseTarget, database: string): string[] {
   return [
@@ -764,6 +806,32 @@ export function rolesFrom(stdout: string): string[] {
     .filter((line) => /^(?:[0-9a-f]{2}){1,63}$/.test(line));
 }
 
+/**
+ * The roles a 0.1.x Postgres archive names (`namedRoles`). Only pg_restore reads one; its list of
+ * contents comes first and holds them all, so the rest isn't waited for.
+ */
+export function archiveRolesStep(
+  target: DatabaseTarget,
+  destination: RunnerDestination,
+  key: string,
+): HelperStep {
+  const script = [
+    ...preamble(),
+    `${rcloneCat(destination, key)} 2>/dev/null | gzip -dc 2>/dev/null | ${stage(command(["pg_restore", "--schema-only", "--no-owner", "--file=-"]), "convert")} | awk '${NAMED_ROLES_AWK}'`,
+    needs("convert", "pg_restore couldn't read the archive", 15),
+    "",
+  ].join("\n");
+  return {
+    title: "Reading the role names in the backup",
+    image: target.image,
+    argv: ["sh", `${HELPER_FILES_DIR}/${SCRIPT}`],
+    env: { HOME: "/tmp" },
+    mounts: scratchMount(true),
+    files: [rcloneFile(destination), { name: SCRIPT, content: script }],
+    captureStdout: true,
+  };
+}
+
 /** Makes the roles that aren't there, unable to sign in and without a password. */
 export function rolesSql(roles: readonly string[]): string {
   return `DO $nz$
@@ -775,7 +843,10 @@ BEGIN
       FROM unnest(ARRAY[${roles.map((role) => `'${role}'`).join(", ")}]::text[]) AS item
   LOOP
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = role_name) THEN
-      EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+      BEGIN
+        EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+      EXCEPTION WHEN reserved_name OR duplicate_object THEN NULL;
+      END;
     END IF;
   END LOOP;
 END

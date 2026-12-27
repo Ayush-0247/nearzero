@@ -107,7 +107,7 @@ const newServiceFields = {
     .max(300)
     .optional()
     .describe(
-      "The server's name or address. Never the Nearzero host: new services go on the person's servers. Ask the person when several are ready.",
+      "The server's name or address. The Nearzero host only when list_servers says it takes new services. Ask the person when several are ready.",
     ),
 };
 

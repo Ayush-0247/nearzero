@@ -38,6 +38,8 @@ export interface JobWorkerOptions {
   screenshotConcurrency?: number;
   /** Lanes for restore tests of backups. */
   testConcurrency?: number;
+  /** Lanes for moving projects to another workspace. */
+  moveConcurrency?: number;
   pollIntervalMs?: number;
   /** How often to look for jobs whose worker stopped mid-run. */
   recoverIntervalMs?: number;
@@ -116,6 +118,7 @@ export class JobWorker {
       deploy: options.deployConcurrency ?? 4,
       screenshot: options.screenshotConcurrency ?? 2,
       test: options.testConcurrency ?? 2,
+      move: options.moveConcurrency ?? 2,
     };
     this.idleUntil = perGroup(() => 0);
     this.kicks = perGroup(() => new AbortController());

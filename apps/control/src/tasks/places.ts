@@ -249,6 +249,17 @@ export function canUsePlace(
   );
 }
 
+/**
+ * Refuses a change to a task of a service whose project is being moved to another workspace
+ * (spec 55.5): the task comes along as it is.
+ */
+export async function refuseWhileMoving(
+  actor: WorkspaceActor,
+  serviceId: string | null,
+): Promise<void> {
+  if (serviceId) await actor.access.require("service.tasks", { kind: "service", id: serviceId });
+}
+
 export interface PlaceChoices {
   services: {
     id: string;

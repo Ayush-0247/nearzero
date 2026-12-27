@@ -160,6 +160,19 @@ async function finished(runId: string) {
 }
 
 describe("restoring into a new database (spec 53.4)", () => {
+  test("the same request sent twice at once starts one restore, answered to both", async () => {
+    const source = await backedUp();
+    const both = await Promise.all(
+      [1, 2].map(() => restoreInto(source, "twin copy", owner, "twin-request-1")),
+    );
+    expect(both.map((answer) => answer.status)).toEqual([202, 202]);
+    expect(both[1]?.body.run.id).toBe(both[0]?.body.run.id);
+    expect(both[1]?.body.newService).toEqual(both[0]?.body.newService);
+    // Another request for that name is still told it is taken.
+    expect((await restoreInto(source, "twin copy", owner, "twin-request-2")).status).toBe(409);
+    expect((await finished(both[0]?.body.run.id)).status).toBe("succeeded");
+  });
+
   test("adds one beside the live one, starts it, loads the backup, and leaves the live one alone", async () => {
     const source = await backedUp();
     await owner.put(`/services/${source.id}/variables`, { text: "POSTGRES_INITDB_ARGS=-E UTF8\n" });

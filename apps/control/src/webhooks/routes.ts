@@ -1,4 +1,9 @@
-import { AppError, PUSH_DEPLOYS_PAUSED, WEBHOOK_AUTODEPLOY_OFF } from "@nearzero/shared";
+import {
+  AppError,
+  PUSH_DEPLOYS_PAUSED,
+  PUSH_WHILE_MOVING,
+  WEBHOOK_AUTODEPLOY_OFF,
+} from "@nearzero/shared";
 import { Hono } from "hono";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
@@ -7,6 +12,7 @@ import { providerCallVerdict } from "../git-providers/push.ts";
 import type { AppEnv } from "../http/context.ts";
 import { type AttemptLimit, isLimited, recordAttempt } from "../identity/attempts.ts";
 import { handlePullRequestForApp } from "../previews/lifecycle.ts";
+import { ProjectMoving } from "../project-moves/held.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
 import { classifyCall, decideCall, pingAnswer, type SourceForCall } from "./calls.ts";
@@ -162,6 +168,10 @@ export function webhookRoutes(services: ControlServices): Hono<AppEnv> {
       // A rollback was asked for meanwhile (33.2a).
       if (error instanceof PushDeploysPaused) {
         return c.json({ deployed: false, message: PUSH_DEPLOYS_PAUSED });
+      }
+      // Its project is on its way to another workspace, and this is deployed there.
+      if (error instanceof ProjectMoving) {
+        return c.json({ deployed: false, message: PUSH_WHILE_MOVING });
       }
       throw error;
     }

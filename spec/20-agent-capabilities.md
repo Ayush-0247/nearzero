@@ -46,6 +46,8 @@ Every Git import gets a default hostname if "Assign domains" allows it, reported
 | --- | --- | --- |
 | Create a Compose service from pasted YAML (Compose or stack format) | Create and configure services | Variable values and config file contents in the YAML are refused; they go through the variables form. |
 | Create a Compose service from a file in a connected repository | Import from Git | Through the guided import. |
+| List the templates | None | What each app does and what the first visit asks for (56). |
+| Create a service from a template | Create and configure services | Nearzero makes the passwords and keys; the model never sees them. Deploying it is a step of its own (20.7). |
 
 The model can never read back an existing Compose file (it may hold secrets).
 

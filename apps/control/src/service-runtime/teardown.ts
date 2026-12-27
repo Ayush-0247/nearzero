@@ -78,6 +78,102 @@ export function keptVolumesNote(count: number): string {
 export const SHARED_REMOVED_VOLUME_KEPT =
   "A removed volume is also used by another service, so its data was kept.";
 
+/**
+ * The images and build caches of a service on one server, never its data. Says which cache
+ * stayed because something else uses it.
+ */
+async function removeBuilds(
+  ops: ServerOps,
+  target: Pick<TeardownTarget, "serviceId" | "kind" | "appName">,
+): Promise<string[]> {
+  const notes: string[] = [];
+  const images = (await ops.command("image.list", {
+    labels: [`${NEARZERO_LABELS.service}=${target.serviceId}`],
+    reference: [],
+  })) as { id: string; tags: string[] }[];
+  const named = (await ops.command("image.list", {
+    labels: [],
+    reference: [`nearzero/${target.appName}`],
+  })) as { id: string; tags: string[] }[];
+  for (const image of [...images, ...named]) {
+    await ops.command("image.remove", { image: image.id, force: true }).catch((error) => {
+      if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
+      throw error;
+    });
+  }
+  // Its build caches are never data: they go whether or not its volumes do (B2-22).
+  const caches = (await ops.command("volume.list", {
+    labels: [
+      `${NEARZERO_LABELS.service}=${target.serviceId}`,
+      `${NEARZERO_LABELS.component}=${BUILD_CACHE_COMPONENT}`,
+    ],
+  })) as { Name: string }[];
+  for (const cache of caches) {
+    await ops.command("volume.remove", { name: cache.Name, force: true }).catch((error) => {
+      if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
+      throw error;
+    });
+  }
+  // The buildpacks caches pack named itself, without labels, for its image (spec 32.24):
+  // their names hold the image's repository, nearzero/<app name>, which is this service's
+  // alone (as for its images above). One a container still uses stays, and is said.
+  if (target.kind === "application") {
+    const all = (await ops.command("volume.list", { labels: [] })) as { Name: string }[];
+    for (const { Name: name } of all) {
+      if (!isNearzeroPackCache(name, target.appName)) continue;
+      await ops.command("volume.remove", { name, force: false }).catch((error) => {
+        if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
+        if (error instanceof RunnerCommandError && error.runnerCode === "conflict") {
+          notes.push(
+            `The build cache volume ${name} that pack made for it is used by a container that isn't this service's, so it was kept.`,
+          );
+          return;
+        }
+        throw error;
+      });
+    }
+  }
+  return notes;
+}
+
+/**
+ * Takes a service off the server it left for another workspace (spec 55.5), once it no longer
+ * belongs there: its containers, its images and build caches, its routes and the firewall rules
+ * for its ports. Its volumes and a stack's folder stay; what it was is the caller's to say, since
+ * its record names the new server already. Safe to repeat.
+ */
+export async function takeOffServer(
+  services: ControlServices,
+  target: Pick<TeardownTarget, "serviceId" | "kind" | "appName" | "serverId">,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const server = target.serverId ?? HOST_TARGET;
+  const routes = await services.db
+    .selectFrom("router_route")
+    .select("key")
+    .where("target", "=", server)
+    .where("key", "like", `${routePrefix(target.serviceId)}%`)
+    .execute();
+  for (const route of routes) await removeRoute(services, server, route.key);
+  const ops = new ServerOps(services, server, signal);
+  if (target.kind === "compose") {
+    await ops.stream(
+      "compose.down",
+      { project: target.appName, volumes: false, removeOrphans: true },
+      () => {},
+      10 * 60_000,
+    );
+  }
+  for (const container of await ops.serviceContainers(target.serviceId)) {
+    await ops.stopAndRemove(container.id, 10);
+  }
+  if (target.kind === "application") await removeBeforeDeploy(ops, target.serviceId);
+  const notes = await removeBuilds(ops, target);
+  // A stack's folder holds the data its containers keep beside the Compose file.
+  if (target.kind !== "compose") await ops.command("workdir.remove", { appKey: target.appName });
+  return [...notes, ...(await syncPublishedPorts(ops, null))];
+}
+
 export function runnerTeardown(services: ControlServices): ServiceTeardown {
   const teardown: ServiceTeardown = {
     async remove(target, options): Promise<TeardownResult> {
@@ -152,52 +248,7 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
         }
         // A command before going live that a stopped Nearzero left there (spec 54).
         if (target.kind === "application") await removeBeforeDeploy(ops, target.serviceId);
-        const images = (await ops.command("image.list", {
-          labels: [`${NEARZERO_LABELS.service}=${target.serviceId}`],
-          reference: [],
-        })) as { id: string; tags: string[] }[];
-        const named = (await ops.command("image.list", {
-          labels: [],
-          reference: [`nearzero/${target.appName}`],
-        })) as { id: string; tags: string[] }[];
-        for (const image of [...images, ...named]) {
-          await ops.command("image.remove", { image: image.id, force: true }).catch((error) => {
-            if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
-            throw error;
-          });
-        }
-        // Its build caches are never data: they go whether or not its volumes do (B2-22).
-        const caches = (await ops.command("volume.list", {
-          labels: [
-            `${NEARZERO_LABELS.service}=${target.serviceId}`,
-            `${NEARZERO_LABELS.component}=${BUILD_CACHE_COMPONENT}`,
-          ],
-        })) as { Name: string }[];
-        for (const cache of caches) {
-          await ops.command("volume.remove", { name: cache.Name, force: true }).catch((error) => {
-            if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
-            throw error;
-          });
-        }
-        // The buildpacks caches pack named itself, without labels, for its image (spec 32.24):
-        // their names hold the image's repository, nearzero/<app name>, which is this service's
-        // alone (as for its images above). One a container still uses stays, and is said.
-        if (target.kind === "application") {
-          const all = (await ops.command("volume.list", { labels: [] })) as { Name: string }[];
-          for (const { Name: name } of all) {
-            if (!isNearzeroPackCache(name, target.appName)) continue;
-            await ops.command("volume.remove", { name, force: false }).catch((error) => {
-              if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
-              if (error instanceof RunnerCommandError && error.runnerCode === "conflict") {
-                keptNotes.push(
-                  `The build cache volume ${name} that pack made for it is used by a container that isn't this service's, so it was kept.`,
-                );
-                return;
-              }
-              throw error;
-            });
-          }
-        }
+        keptNotes.push(...(await removeBuilds(ops, target)));
         if (options.removeVolumes || target.kind === "compose") {
           const labelled = (await ops.command("volume.list", {
             labels: [`${NEARZERO_LABELS.service}=${target.serviceId}`],

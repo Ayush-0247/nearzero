@@ -278,13 +278,23 @@ export interface ServerChoice {
 
 /**
  * The server picker of the create dialogs (spec 08 8.1, 06 6.1): the ready servers the person
- * can use, the first chosen by default. Never the Nearzero host, which takes no new services
- * (spec 32.21).
+ * can use, the first chosen by default, then the Nearzero host while it takes new services
+ * (spec 58).
  */
 export function serverChoices(targets: readonly ServerTarget[]): ServerChoice[] {
   return targets
-    .filter((target) => !target.host && target.readiness === "ready")
+    .filter((target) => target.takesServices && target.readiness === "ready")
+    .sort((a, b) => Number(a.host) - Number(b.host))
     .map((target) => ({ id: target.id, label: target.name }));
+}
+
+/**
+ * Whether to offer "Use this server" to someone with nowhere to deploy (spec 58.1): only an
+ * instance administrator can turn it on, and only once the host can take a deploy.
+ */
+export function offersHost(targets: readonly ServerTarget[], isInstanceAdmin: boolean): boolean {
+  const host = targets.find((target) => target.host);
+  return isInstanceAdmin && host?.readiness === "ready" && !host.takesServices;
 }
 
 /** The picker's options, the first ready server selected (spec 32.21). */
@@ -300,3 +310,7 @@ export function serverOptions(
 
 export const NO_SERVER_MESSAGE =
   "There's no server you can deploy to yet. Add a server under Servers, or ask an owner or admin for access to one.";
+
+/** The same for whoever can let apps run on Nearzero's own server (spec 58.1). */
+export const NO_SERVER_ADMIN_MESSAGE =
+  "There's no server to deploy to yet. Add one under Servers, or use the server Nearzero runs on.";

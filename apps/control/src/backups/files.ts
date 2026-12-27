@@ -237,7 +237,8 @@ export async function startRestore(
   const context = await serviceFor(services, actor, serviceId, "service.restore");
   const { row } = context;
   // A retried request gets the restore it already started.
-  if (requestKey) {
+  const repeated = async (): Promise<StartedRestore | null> => {
+    if (!requestKey) return null;
     const earlier = await services.db
       .selectFrom("backup_run")
       .selectAll()
@@ -245,16 +246,17 @@ export async function startRestore(
       .where("operation", "=", "restore")
       .where("request_key", "=", requestKey)
       .executeTakeFirst();
-    if (earlier) {
-      return {
-        run: await new RunReaders(services.db, actor.access).view(earlier),
-        message: BACKUP_MESSAGES.restoreStarted,
-        ...(earlier.into_copy && earlier.service_id
-          ? { newService: { id: earlier.service_id, name: earlier.service_name } }
-          : {}),
-      };
-    }
-  }
+    if (!earlier) return null;
+    return {
+      run: await new RunReaders(services.db, actor.access).view(earlier),
+      message: BACKUP_MESSAGES.restoreStarted,
+      ...(earlier.into_copy && earlier.service_id
+        ? { newService: { id: earlier.service_id, name: earlier.service_name } }
+        : {}),
+    };
+  };
+  const earlier = await repeated();
+  if (earlier) return earlier;
   checkRestoreKey(row, input.key);
   // A volume shared with an app the person wasn't given, or a backup of one, isn't theirs to
   // restore: answered as a volume this service doesn't mount, or a file not in the list (32.23a).
@@ -274,7 +276,7 @@ export async function startRestore(
     if (kind !== "database") {
       throw new AppError("invalid_request", BACKUP_MESSAGES.restoreNewOnlyDatabases);
     }
-    await requireNewDatabaseRights(actor, row);
+    await requireNewDatabaseRights(services.db, actor, row);
   } else if (input.confirm.trim() !== row.name) {
     throw new AppError("invalid_request", confirmServiceNameMessage(row.name), {
       fields: { confirm: confirmServiceNameMessage(row.name) },
@@ -332,8 +334,16 @@ export async function startRestore(
     requestKey,
     exclusive: true,
   };
-  if (input.newName !== undefined)
-    return restoreIntoNew(services, actor, row, input.newName, wanted);
+  if (input.newName !== undefined) {
+    try {
+      return await restoreIntoNew(services, actor, row, input.newName, wanted);
+    } catch (error) {
+      // The same request sent twice at once: the first one took the name.
+      const first = await repeated();
+      if (first) return first;
+      throw error;
+    }
+  }
   const run = await requestRestoreRun(services.db, wanted);
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "backup.restore-requested",

@@ -1,0 +1,132 @@
+---
+import {
+  SERVICE_NAME_MAX,
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_CATEGORY_LABELS,
+  type TemplateView,
+} from "@nearzero/shared/browser";
+import type { ServerChoice } from "../../lib/projects.ts";
+import { templateLogo, templateTip, templateWords } from "../../lib/templates.ts";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import EmptyState from "../ui/EmptyState.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+import Icon from "../ui/Icon.astro";
+import ServerField from "./ServerField.astro";
+
+/**
+ * Add new → Template (spec 56.5): the picker, with a search and the categories, then a small form
+ * that asks for the name and the server, and for a domain only on a server that gives no
+ * automatic hostname (client/templates.ts). The result is an ordinary Compose service.
+ */
+interface Props {
+  templates: TemplateView[];
+  environmentId: string;
+  servers: ServerChoice[];
+  /** No server, but this person can let apps run on Nearzero's own (spec 58.1). */
+  offersHost: boolean;
+  serviceBase: string;
+  /** Whether the person may deploy what they create here. */
+  canDeploy: boolean;
+  /** Opens the picker as the page loads, from the guide (spec 57.1). */
+  open?: boolean;
+}
+
+const {
+  templates,
+  environmentId,
+  servers,
+  offersHost,
+  serviceBase,
+  canDeploy,
+  open = false,
+} = Astro.props;
+const categories = TEMPLATE_CATEGORIES.filter((category) =>
+  templates.some((template) => template.category === category),
+);
+---
+
+<Dialog
+  id="nz-templates"
+  title="Choose a template"
+  info="Each one becomes a Compose service of yours, with its passwords and keys already made. You can edit it afterwards."
+  wide
+  openOnLoad={open}
+>
+  <div data-templates>
+    <div class="nz-projects-toolbar nz-templates-toolbar">
+      <label class="nz-projects-search">
+        <span class="nz-visually-hidden">Search templates</span>
+        <input type="search" class="nz-input nz-input--search" placeholder="Search templates" autocomplete="off" autofocus data-quiet-focus={open ? "" : undefined} data-template-search />
+      </label>
+      <label class="nz-select-wrap nz-projects-sort">
+        <span class="nz-visually-hidden">Category</span>
+        <select class="nz-select nz-select--toolbar" autocomplete="off" data-template-category>
+          <option value="">All</option>
+          {categories.map((category) => <option value={category}>{TEMPLATE_CATEGORY_LABELS[category]}</option>)}
+        </select>
+        <Icon name="chevron-down" />
+      </label>
+    </div>
+    <ul class="nz-templates" data-template-list>
+      {
+        templates.map((template) => {
+          const logo = templateLogo(template.id);
+          return (
+            <li data-template-item data-words={templateWords(template)} data-category={template.category}>
+              <button
+                type="button"
+                class="nz-template"
+                data-template={template.id}
+                data-name={template.name}
+                data-tip={templateTip(template)}
+                data-first-visit={template.firstVisit}
+                data-needs-address={template.needsAddress ? "" : undefined}
+              >
+                <span class="nz-service-tile nz-template-tile" aria-hidden="true">
+                  {logo ? (
+                    <img class="nz-service-logo" src={logo} width="18" height="18" alt="" loading="lazy" decoding="async" />
+                  ) : (
+                    <span class="nz-template-letter">{template.name.slice(0, 1).toUpperCase()}</span>
+                  )}
+                </span>
+                <span class="nz-template-text">
+                  <span class="nz-template-name">{template.name}</span>
+                  <span class="nz-dim">{template.summary}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })
+      }
+    </ul>
+    <div data-template-none hidden={templates.length > 0}>
+      <EmptyState title="No templates found" text="For any other app, use Add new, then Compose, and paste its Compose file." />
+    </div>
+  </div>
+</Dialog>
+
+<Dialog id="nz-template-create" title="Deploy a template" info="What to do on the first visit.">
+  <form data-scripted class="nz-form" data-template-form data-environment-id={environmentId} data-service-base={serviceBase} novalidate>
+    <input type="hidden" name="templateId" value="" />
+    <Field id="nz-template-name" name="name" label="Name" autocomplete="off" maxlength={SERVICE_NAME_MAX} />
+    <ServerField id="nz-template-server" servers={servers} offersHost={offersHost} />
+    <Field
+      id="nz-template-hostname"
+      name="hostname"
+      label="Domain"
+      hint="This server gives no automatic hostname, so the app needs a domain of yours. Point its DNS at the server first."
+      placeholder="app.example.com"
+      autocomplete="off"
+      autocapitalize="none"
+      spellcheck="false"
+      wrapClass="nz-template-domain"
+    />
+    <FormError />
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-template-back>Back</Button>
+      <Button variant="primary" type="submit" disabled={servers.length === 0}>{canDeploy ? "Deploy" : "Create"}</Button>
+    </div>
+  </form>
+</Dialog>

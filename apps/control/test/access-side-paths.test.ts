@@ -23,7 +23,7 @@ import { addMember, makeProject, makeService } from "./support/projects.ts";
  * Spec 32.11, 32.13 and 32.23a on the side paths: nothing Mia wasn't given reaches her in names,
  * counts, errors, logs, notifications or the Agent, on the paths beside the main pages. Every
  * hidden thing sits beside a given one: zuluweb, zulushare and zulustage share the environments
- * and the server (Nolimit) of what Mia was given; Zulusrv is a server she wasn't given, which
+ * and the server (Norwood) of what Mia was given; Zulusrv is a server she wasn't given, which
  * alphafar, a service she was given, runs on. Olivia is the owner and Ada an admin.
  */
 
@@ -57,7 +57,7 @@ let owner: Browser;
 let mia: Browser;
 let ada: Browser;
 let keyId = "";
-let nolimit = "";
+let norwood = "";
 let zulusrv = "";
 let dev = "";
 let staging = "";
@@ -135,25 +135,25 @@ beforeAll(async () => {
   const server = async (name: string, address: string) =>
     (await owner.post("/servers", { name, sshKeyId: keyId, address, sshUser: "root" })).body.server
       .id as string;
-  nolimit = await server("Nolimit", "198.51.100.41");
+  norwood = await server("Norwood", "198.51.100.41");
   zulusrv = await server("Zulusrv", "198.51.100.42");
-  // Nolimit's runner is connected; Zulusrv's isn't.
-  runner = await FakeRunner.connect(h.test.db, h.services.runners, nolimit);
+  // Norwood's runner is connected; Zulusrv's isn't.
+  runner = await FakeRunner.connect(h.test.db, h.services.runners, norwood);
   // One environment only, so no service gets a copy in another.
   const project = await makeProject(owner, "alphaproj");
   dev = project.environments.development as string;
   const other = await makeProject(owner, "stageproj", ["staging"]);
   staging = other.environments.staging as string;
-  // In development, on Nolimit: given and hidden side by side.
-  await service(dev, "alphaweb", "application", nolimit);
-  await service(dev, "zuluweb", "application", nolimit);
-  await service(dev, "alphashare", "application", nolimit);
-  await service(dev, "zulushare", "application", nolimit);
+  // In development, on Norwood: given and hidden side by side.
+  await service(dev, "alphaweb", "application", norwood);
+  await service(dev, "zuluweb", "application", norwood);
+  await service(dev, "alphashare", "application", norwood);
+  await service(dev, "zulushare", "application", norwood);
   // Given, on the server Mia wasn't given.
   await service(dev, "alphafar", "redis", zulusrv);
   // In staging: one given, one hidden (their copies in stageproj's development are nobody's).
-  await service(staging, "alphastage", "redis", nolimit);
-  await service(staging, "zulustage", "redis", nolimit);
+  await service(staging, "alphastage", "redis", norwood);
+  await service(staging, "zulustage", "redis", norwood);
   mia = await addMember(h, owner, "mia@example.com", {
     capabilities: [
       "services.create",
@@ -166,7 +166,7 @@ beforeAll(async () => {
     ],
     scope: {
       serviceIds: [ids.alphaweb, ids.alphashare, ids.alphafar, ids.alphastage] as string[],
-      serverIds: [nolimit],
+      serverIds: [norwood],
       sshKeyIds: [keyId],
     },
   });
@@ -201,7 +201,7 @@ async function widen(more: {
 }
 
 describe("1. a server's removal lists and counts only what the viewer was given", () => {
-  test("Mia follows the owner's removal of Nolimit: her services only, counted alone; the owner and Ada see all", async () => {
+  test("Mia follows the owner's removal of Norwood: her services only, counted alone; the owner and Ada see all", async () => {
     // A server of its own, so the others stay: alphaspare is Mia's, zuluspare isn't.
     const spare = (
       await owner.post("/servers", {
@@ -625,9 +625,9 @@ describe("11. a service on a server Mia wasn't given carries no id of it", () =>
     const listed = (await mia.get(`/environments/${dev}/services`)).body.services;
     const far = listed.find((item: { id: string }) => item.id === ids.alphafar);
     expect(far.serverId).toBeNull();
-    // Her service on Nolimit keeps its server's id.
+    // Her service on Norwood keeps its server's id.
     const web = listed.find((item: { id: string }) => item.id === ids.alphaweb);
-    expect(web.serverId).toBe(nolimit);
+    expect(web.serverId).toBe(norwood);
     const plan = (await mia.get(`/services/${ids.alphafar}/delete-plan`)).body.plan;
     expect(plan.service.name).toBe("alphafar");
     const many = await mia.post(`/environments/${dev}/services/delete-plan`, {
@@ -641,7 +641,7 @@ describe("11. a service on a server Mia wasn't given carries no id of it", () =>
       ]),
     ).toEqual([
       ["alphafar", null],
-      ["alphaweb", nolimit],
+      ["alphaweb", norwood],
     ]);
     for (const body of [one, listed, plan, many.body]) {
       expect(JSON.stringify(body)).not.toContain(zulusrv);

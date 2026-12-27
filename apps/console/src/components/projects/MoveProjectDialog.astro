@@ -1,0 +1,107 @@
+---
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import FormError from "../ui/FormError.astro";
+import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
+import Switch from "../ui/Switch.astro";
+
+/**
+ * Moving a project to another workspace (spec 55.6): the workspace, what happens to each server's
+ * services, what is different afterwards, the typed project name, and then the move service by
+ * service. Opened by any element with (client/project-move.ts):
+ *   data-move-open data-project-id data-project-name
+ *   data-move-id when the project is being moved: it follows that move
+ */
+---
+
+<Dialog id="nz-move-project" title="Move to another workspace" wide>
+  <div data-move>
+    <div class="nz-teardown-loading" data-move-loading>
+      <span class="nz-spinner" aria-hidden="true"></span>
+      <span>Loading…</span>
+    </div>
+
+    <div data-move-none hidden>
+      <p>You need another workspace to move it to, where you're an owner or admin.</p>
+      <div class="nz-dialog-foot">
+        <Button variant="primary" data-dialog-close>Close</Button>
+      </div>
+    </div>
+
+    <form data-scripted class="nz-form" data-move-form novalidate hidden>
+      <div data-field>
+        <label for="nz-move-workspace" class="nz-label">Workspace</label>
+        <span class="nz-select-wrap">
+          <select id="nz-move-workspace" class="nz-select" data-move-workspace></select>
+          <Icon name="chevron-down" />
+        </span>
+      </div>
+      <div class="nz-form nz-move-plan" data-move-plan aria-live="polite" hidden>
+        <div class="nz-stack-sm" data-move-problems></div>
+        <div class="nz-form" data-move-servers></div>
+        <div data-field data-move-backups hidden>
+          <span class="nz-with-tip nz-label-line">
+            <label for="nz-move-destination" class="nz-label">Backups go to</label>
+            <InfoTip label="About backups" text="The schedules move with the project. Backups made so far stay in this workspace." size={12} />
+          </span>
+          <span class="nz-select-wrap">
+            <select id="nz-move-destination" class="nz-select" data-move-destination></select>
+            <Icon name="chevron-down" />
+          </span>
+        </div>
+        <div data-move-delete-row hidden>
+          <Switch
+            id="nz-move-delete-old"
+            label="Delete the old data afterwards"
+            description="Off keeps the old volumes on the old server until you remove them. On removes them once everything runs in the new workspace."
+            data-move-delete=""
+          />
+        </div>
+        <p data-move-summary></p>
+        <ul class="nz-teardown-list" data-move-services aria-label="Services that move"></ul>
+        <details class="nz-move-changes" data-move-changes hidden>
+          <summary><Icon name="chevron-right" size={14} class="nz-fold-chevron" /><span data-move-changes-label></span></summary>
+          <ul data-move-changes-list></ul>
+        </details>
+        <div data-field data-move-confirm-field>
+          <label for="nz-move-confirm" class="nz-label" data-move-confirm-label>Type the project name to confirm</label>
+          <input id="nz-move-confirm" name="confirm" class="nz-input" autocomplete="off" spellcheck="false" />
+          <p class="nz-field-error" data-field-error hidden></p>
+        </div>
+      </div>
+      <FormError />
+      <div class="nz-dialog-foot">
+        <span class="nz-move-busy" data-move-busy hidden><span class="nz-spinner" aria-hidden="true"></span> Checking…</span>
+        <Button variant="outline" data-dialog-close>Cancel</Button>
+        <Button variant="primary" type="submit" data-move-submit disabled>Move project</Button>
+      </div>
+    </form>
+
+    <div data-move-run hidden>
+      <p class="font-medium" data-move-message></p>
+      <p class="nz-dim mt-1" data-move-detail hidden></p>
+      <ul class="nz-teardown-list mt-3" data-move-items aria-live="polite" aria-label="How far each service is"></ul>
+      <div class="nz-stack-sm mt-3" data-move-notes></div>
+      <div class="nz-dialog-foot">
+        <Button variant="outline" data-move-cancel hidden>Cancel the move</Button>
+        <Button variant="outline" data-move-again hidden>Try again</Button>
+        <Button variant="outline" data-dialog-close>Close</Button>
+        <Button variant="primary" data-move-go hidden>Open it there</Button>
+      </div>
+    </div>
+  </div>
+
+  <template data-move-server-row>
+    <div data-field>
+      <span class="nz-with-tip nz-label-line">
+        <label class="nz-label"></label>
+        <span data-move-why><InfoTip label="Why the server stays" text="" size={12} /></span>
+      </span>
+      <span class="nz-select-wrap">
+        <select class="nz-select" data-move-server></select>
+        <Icon name="chevron-down" />
+      </span>
+    </div>
+  </template>
+</Dialog>

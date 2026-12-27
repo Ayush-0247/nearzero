@@ -1,12 +1,13 @@
 ---
 import { DEFAULT_COMPOSE_PATH, DESCRIPTION_MAX, SERVICE_NAME_MAX } from "@nearzero/shared/browser";
 import { consoleData } from "../../lib/data/index.ts";
-import { NO_SERVER_MESSAGE, type ServerChoice, serverOptions } from "../../lib/projects.ts";
+import type { ServerChoice } from "../../lib/projects.ts";
 import { settingsPath } from "../../lib/routes.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import ServerField from "./ServerField.astro";
 
 /**
  * Add New → Compose (spec 07 7.1): Name, Server, Description, the source and the format. "From
@@ -18,10 +19,12 @@ interface Props {
   workspace: string;
   environmentId: string;
   servers: ServerChoice[];
+  /** Whether "Use this server" is offered while there are none (spec 58.1). */
+  offersHost: boolean;
   serviceBase: string;
 }
 
-const { workspace, environmentId, servers, serviceBase } = Astro.props;
+const { workspace, environmentId, servers, offersHost, serviceBase } = Astro.props;
 // "From a repository" (spec 7.1): any ready account the person may use, of the four hosts.
 const usable = await consoleData(Astro)
   .usableGitProviders()
@@ -53,22 +56,7 @@ const placeholder = `services:
         maxlength={SERVICE_NAME_MAX}
         data-required="Enter a name for the service."
       />
-      {
-        servers.length > 0 ? (
-          <Field
-            id="nz-compose-server"
-            name="serverId"
-            label="Server"
-            as="select"
-            options={serverOptions(servers)}
-          />
-        ) : (
-          <div data-field>
-            <span class="nz-label">Server</span>
-            <p class="nz-inline-note">{NO_SERVER_MESSAGE}</p>
-          </div>
-        )
-      }
+      <ServerField id="nz-compose-server" servers={servers} offersHost={offersHost} />
     </div>
     <Field
       id="nz-compose-description"

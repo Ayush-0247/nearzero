@@ -162,6 +162,26 @@ describe("nothing new goes on the Nearzero host through the Agent (spec 32.21)",
   });
 });
 
+describe("the Agent while apps may run on Nearzero's own server (spec 58.2)", () => {
+  test("it puts a service there when it is named, and says it takes new ones", async () => {
+    const browser = await owner();
+    await makeProject(browser, "shop");
+    expect((await browser.put("/host/deploys", { on: true })).status).toBe(200);
+    a.model.queue.push(
+      call("create_database", { project: "shop", name: "cache", kind: "redis", server: "host" }),
+      call("list_servers"),
+      say("Done."),
+    );
+    const finished = await rows(browser, "put a redis cache on this server");
+    expect(finished.map((row) => row.state)).toEqual(["succeeded", "succeeded"]);
+    expect(finished[0]?.target).toBe("cache on Nearzero host");
+    const made = await a.db.selectFrom("service").select(["name", "server_id"]).execute();
+    expect(made).toEqual([{ name: "cache", server_id: null }]);
+    expect(JSON.parse(results()[1] as string).nearzeroHost.takesNewServices).toBe(true);
+    expect(results()[1]).not.toContain(HOST_NOT_A_DEPLOY_TARGET);
+  });
+});
+
 describe("reading one service's settings (30d R4-04)", () => {
   test("source, branch, folder, builder, commands, push deploys and deployments, with no secrets", async () => {
     const browser = await owner();

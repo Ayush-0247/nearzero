@@ -469,6 +469,7 @@ export async function executeRun(
   const ops = new ServerOps(services, targetOf(run.server_id), signal, { resume });
   let outcome: RunOutcome;
   try {
+    await ops.runnerReady();
     outcome =
       run.operation === "restore"
         ? await restore(services, run, runLog, ops)

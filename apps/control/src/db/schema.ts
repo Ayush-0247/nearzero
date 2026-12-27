@@ -1,4 +1,13 @@
-import type { ModelProviderId, OnboardingStep } from "@nearzero/shared";
+import type {
+  ModelProviderId,
+  MoveChoices,
+  MoveItemState,
+  MovePhase,
+  MovePlace,
+  MoveState,
+  MoveWay,
+  OnboardingStep,
+} from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
@@ -25,6 +34,7 @@ export interface Database {
   email_confirmation: EmailConfirmationTable;
   attempt_record: AttemptRecordTable;
   workspace: WorkspaceTable;
+  guide_dismissal: GuideDismissalTable;
   workspace_old_slug: WorkspaceOldSlugTable;
   install_state: InstallStateTable;
   membership: MembershipTable;
@@ -45,6 +55,8 @@ export interface Database {
   variable_set: VariableSetTable;
   delete_run: DeleteRunTable;
   delete_run_item: DeleteRunItemTable;
+  project_move: ProjectMoveTable;
+  project_move_item: ProjectMoveItemTable;
   // Servers, SSH keys, runners and routes (0150–0152).
   ssh_key: SshKeyTable;
   server: ServerTable;
@@ -116,6 +128,8 @@ export interface PersonTable {
   last_workspace_id: string | null;
   onboarding_step: OnboardingStep | null;
   onboarding_completed_at: Date | null;
+  /** When they closed the thank you after a first deployment, or followed it (1016, spec 57.2). */
+  star_note_ended_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   created_at: DbTime;
   updated_at: DbTime;
 }
@@ -283,6 +297,16 @@ export interface WorkspaceTable {
   /** What the workspace asks of everyone in it (spec 49.3, 49.4). */
   require_two_factor: Generated<boolean>;
   require_sso: Generated<boolean>;
+  /** Its first app or Compose service that went live, and who asked for it (1016, spec 57.3). */
+  first_deployed_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  first_deployed_by: ColumnType<string | null, string | null | undefined, string | null>;
+}
+
+/** Who closed the first deployment's guide, per workspace (1016, spec 57.1). */
+export interface GuideDismissalTable {
+  person_id: string;
+  workspace_id: string;
+  created_at: DbTime;
 }
 
 export interface WorkspaceOldSlugTable {
@@ -299,6 +323,8 @@ export interface InstallStateTable {
   audit_retention_days: Generated<number>;
   /** Hours without activity after which a session ends (spec 49.2). */
   session_idle_hours: Generated<number>;
+  /** Whether new services may go on the machine Nearzero runs on (spec 58). */
+  host_deploys: Generated<boolean>;
 }
 
 export interface MembershipTable {
@@ -497,6 +523,8 @@ export interface ProjectTable {
   workspace_id: string;
   name: string;
   description: ColumnType<string, string | undefined, string>;
+  /** The move to another workspace that holds it (1015, spec 55.5). */
+  moving_id: ColumnType<string | null, string | null | undefined, string | null>;
   created_by: string | null;
   created_at: DbTime;
   updated_at: DbTime;
@@ -546,6 +574,8 @@ export interface ServiceTable {
   public_port: number | null;
   public_port_note: string | null;
   deleting_run_id: string | null;
+  /** The move of its project to another workspace that holds it (1015, spec 55.5). */
+  moving_id: ColumnType<string | null, string | null | undefined, string | null>;
   /**
    * The rollback deployment that paused push deploys (0994, spec 33.2a); null when pushes
    * deploy as usual.
@@ -570,6 +600,71 @@ export interface VariableSetTable {
   version: ColumnType<number, number | undefined, number>;
   updated_by: string | null;
   updated_at: DbTime;
+}
+
+export interface ProjectMoveTable {
+  id: GeneratedId;
+  project_id: string;
+  project_name: string;
+  from_workspace_id: string | null;
+  from_workspace_name: string;
+  to_workspace_id: string | null;
+  to_workspace_name: string;
+  requested_by: string | null;
+  state: ColumnType<MoveState, MoveState | undefined, MoveState>;
+  phase: ColumnType<MovePhase, MovePhase | undefined, MovePhase>;
+  choices: ColumnType<MoveChoices, string, string>;
+  switched_at: Date | null;
+  cancel_requested_at: Date | null;
+  waiting_since: Date | null;
+  waiting_for: string | null;
+  error: string | null;
+  notes: ColumnType<string[], string | undefined, string>;
+  /** DNS zones of the old workspace that changed with the switch, until they are published. */
+  zones: ColumnType<string[], string | undefined, string>;
+  job_id: number | null;
+  created_at: DbTime;
+  finished_at: Date | null;
+}
+
+/** What is copied of one service: a volume, or a Compose stack's own folder. */
+export interface MovePiece {
+  place: MovePlace;
+  /** The volume's labels on the old server. */
+  labels: Record<string, string>;
+  bytes: number | null;
+  copied: boolean;
+}
+
+/** What a push, a tag or a deploy webhook asked for while the service was held. */
+export interface HeldPush {
+  trigger: "push" | "tag" | "webhook";
+  title: string | null;
+  commit: string | null;
+  tag: string | null;
+}
+
+export interface ProjectMoveItemTable {
+  move_id: string;
+  position: number;
+  service_id: string;
+  service_name: string;
+  kind: ServiceKindColumn;
+  app_name: string;
+  environment_name: string;
+  from_server_id: string | null;
+  way: MoveWay;
+  to_server_id: string | null;
+  was_running: boolean;
+  commit_hash: string | null;
+  pushed: ColumnType<HeldPush | null, string | null | undefined, string | null>;
+  stopped: ColumnType<string[], string | undefined, string>;
+  pieces: ColumnType<MovePiece[], string | undefined, string>;
+  total_bytes: number | null;
+  copied_bytes: ColumnType<number, number | undefined, number>;
+  state: ColumnType<MoveItemState, MoveItemState | undefined, MoveItemState>;
+  deployment_id: string | null;
+  error: string | null;
 }
 
 export type DeleteRunState = "running" | "succeeded" | "failed";

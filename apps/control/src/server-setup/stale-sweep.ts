@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Db } from "../db/database.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
+import { reviveMoves } from "../project-moves/runs.ts";
 import { endStaleRuns } from "./stale.ts";
 
 /**
@@ -9,6 +10,7 @@ import { endStaleRuns } from "./stale.ts";
  * on the schedule lane ends every run nothing was heard from for 10 minutes since its job started
  * (stale.ts), so nobody has to open the server first. Each check books the next one, and the
  * schedule keeper starts the chain again if it ever ends. The reads that end such runs stay.
+ * The same check looks after moves to another workspace whose job gave up (spec 55.5).
  */
 
 export const STALE_SWEEP_JOB = "servers.setup-stale-sweep";
@@ -25,6 +27,7 @@ export const staleSweepJob = defineJob({
     try {
       const ended = await endStaleRuns(db, { log });
       if (ended > 0) log.info("setup runs that stopped reporting were ended", { ended });
+      await reviveMoves(db, log);
     } finally {
       await scheduleStaleSweep(db, STALE_SWEEP_EVERY_MS);
     }

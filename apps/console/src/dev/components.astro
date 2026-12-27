@@ -75,7 +75,9 @@ const sampleProject: ProjectView = {
   serviceCount: 3,
   environments: [{ id: "env_guide", name: "development", isDefault: true, isProduction: false }],
   openEnvironmentId: "env_guide",
-  can: { update: true, delete: false, createEnvironment: false },
+  moving: false,
+  moveId: null,
+  can: { update: true, delete: false, createEnvironment: false, move: false },
 };
 const lockedProject: ProjectView = {
   ...sampleProject,
@@ -83,7 +85,9 @@ const lockedProject: ProjectView = {
   name: "locked-project",
   environments: [],
   openEnvironmentId: null,
-  can: { update: false, delete: false, createEnvironment: false },
+  moving: false,
+  moveId: null,
+  can: { update: false, delete: false, createEnvironment: false, move: false },
 };
 const guideService = (
   id: string,

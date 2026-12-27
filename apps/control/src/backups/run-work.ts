@@ -70,7 +70,13 @@ export async function destinationOf(
   }
 }
 
+/**
+ * The database's running container. Work followed again after a restart already has it, and the
+ * database may be stopped just then (its data folder is being copied, R3-51), so it isn't asked
+ * for: what follows such work again starts nothing with it.
+ */
 export async function runningContainer(ops: ServerOps, serviceId: string): Promise<string> {
+  if (ops.resuming) return "";
   const containers = await ops.serviceContainers(serviceId);
   const running = containers.find((container) => container.state === "running");
   if (!running) throw new RunFailure(BACKUP_MESSAGES.notRunning);

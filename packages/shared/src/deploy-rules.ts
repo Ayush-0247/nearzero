@@ -306,7 +306,7 @@ export type PortMode = (typeof PORT_MODES)[number];
 
 /** Ports the router and Nearzero itself use on every server, and the host's own. */
 export const SERVER_RESERVED_PORTS = [22, 80, 443] as const;
-export const HOST_RESERVED_PORTS = [53, 3000, 4321] as const;
+export const HOST_RESERVED_PORTS = [53, 3000, 3443, 4321] as const;
 
 export function reservedPortMessage(port: number): string {
   return `Port ${port} is used by Nearzero on this server. Pick another.`;

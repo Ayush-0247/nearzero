@@ -44,7 +44,12 @@ describe("projects (spec 05 5.1)", () => {
       { id: created.body.environmentId, name: "development", isDefault: true, isProduction: false },
     ]);
     expect(project.openEnvironmentId).toBe(created.body.environmentId);
-    expect(project.can).toEqual({ update: true, delete: true, createEnvironment: true });
+    expect(project.can).toEqual({
+      update: true,
+      delete: true,
+      createEnvironment: true,
+      move: true,
+    });
   });
 
   test("an empty name is refused in the dialog's words; names need not be unique", async () => {

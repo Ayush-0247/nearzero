@@ -44,6 +44,7 @@ const MATRIX: Row[] = [
     member: "capability",
     capability: "projects.delete",
   },
+  { action: "project.move", target: "project", member: "admins" },
   // Renaming goes with the right to create (M3b; not a row of the spec's table).
   {
     action: "project.update",
@@ -295,7 +296,9 @@ describe("permission matrix (spec 22.3)", () => {
         if (decision.allowed) return;
         // Something the member can't see answers like something that doesn't exist (rule 3).
         expect(decision.hide).toBe(target !== undefined);
-        if (row.member === "admins") expect(decision.message).toStartWith("Only owners and admins");
+        if (row.member === "admins" && !target) {
+          expect(decision.message).toStartWith("Only owners and admins");
+        }
         if (row.member === "capability" && !target && row.capability) {
           expect(decision.message).toContain(CAPABILITIES[row.capability].label);
         }

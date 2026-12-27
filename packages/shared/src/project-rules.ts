@@ -15,17 +15,18 @@ export const DEFAULT_ENVIRONMENT_NAME = "development";
 export const PRODUCTION_ENVIRONMENT_NAME = "production";
 
 /**
- * The Nearzero host's server id: never a row in the servers list. Services from before 32.21
- * may run there; no new service goes there.
+ * The Nearzero host's server id: never a row in the servers list. New services go there only
+ * once an instance administrator lets them (spec 58).
  */
 export const HOST_SERVER_ID = "host";
 
-/**
- * The answer to putting a new service on the Nearzero host, or moving one there (spec 32.21):
- * the host runs Nearzero only.
- */
+/** The answer to putting a new service on the Nearzero host while that is off (spec 58.3). */
 export const HOST_NOT_A_DEPLOY_TARGET =
-  "Nearzero's own machine isn't a place to deploy. Choose one of your servers.";
+  "Apps don't run on Nearzero's own server unless an administrator turns that on in Settings, under About Nearzero. Choose one of your servers.";
+
+/** What someone is told before they turn it on (spec 58.1). */
+export const HOST_DEPLOYS_WARNING =
+  "Apps will share this server's memory, processor and disk with Nearzero, so a heavy app or build can slow both down. You can add more servers at any time.";
 
 /**
  * The new-application page's Domain with no server chosen (spec 32.21): the hostname depends on

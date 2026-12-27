@@ -20,6 +20,7 @@ import type { Db } from "../db/database.ts";
 import { DeferJob, defineJob, type JobContext } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { type Logger, silentLogger } from "../log.ts";
+import { serversMoving } from "../project-moves/held.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { AccessFailure, loadServerAccess, signIn } from "./connection.ts";
@@ -436,6 +437,9 @@ export async function workOnServer(db: Db, target: string): Promise<string | nul
   const serverId = target === HOST_TARGET ? null : target;
   const on = serverId === null ? ("is" as const) : ("=" as const);
   if (serverId !== null && (await beingDeleted(db, serverId))) return "the server's delete";
+  if (serverId !== null && (await serversMoving(db, [serverId])).size > 0) {
+    return "a project's move to another workspace";
+  }
   const deploy = await db
     .selectFrom("deployment")
     .select("id")

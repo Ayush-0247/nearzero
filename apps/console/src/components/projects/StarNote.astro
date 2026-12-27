@@ -1,0 +1,16 @@
+---
+import { GITHUB_URL } from "../../lib/routes.ts";
+import Button from "../ui/Button.astro";
+
+/**
+ * The thank you after the workspace's first deployment (spec 57.2), for the person who started
+ * it: an ordinary link to the public repository. Following it or closing it ends it for good
+ * (client/first-deployment.ts). It sits in the page's flow and covers nothing.
+ */
+---
+
+<aside class="nz-star-note" aria-label="Thank you" data-star-note>
+  <p>Your first deployment went live. If Nearzero helps you, a star on GitHub helps others find it.</p>
+  <Button variant="outline" href={GITHUB_URL} target="_blank" data-star-end>Star on GitHub</Button>
+  <Button variant="icon" icon="close" label="Close" data-star-end />
+</aside>

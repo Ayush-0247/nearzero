@@ -11,7 +11,8 @@ import {
   UNTRACKED_MESSAGE,
 } from "../lib/teardown.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
-import { openDialog } from "./dialogs.ts";
+import { openDialog, whenNoDialog } from "./dialogs.ts";
+import { syncRows } from "./live-list.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -158,8 +159,9 @@ function renderRun(run: DeleteRun, intro?: string): void {
     detail.hidden = finished || untracked || intro === undefined;
     detail.textContent = KEEPS_GOING;
   }
-  part("items")?.replaceChildren(
-    ...run.items.map((item) => {
+  syncRows(
+    part("items"),
+    run.items.map((item) => {
       const row = document.createElement("li");
       row.className = "nz-teardown-row";
       const name = document.createElement("span");
@@ -266,7 +268,9 @@ async function afterDelete(run: DeleteRun): Promise<void> {
       return;
     }
   }
-  if (location.pathname + location.search === started) await refreshPage();
+  if (location.pathname + location.search === started) {
+    whenNoDialog(() => void refreshPage({ keepTyped: true }));
+  }
 }
 
 async function submit(form: HTMLFormElement): Promise<void> {

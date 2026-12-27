@@ -90,9 +90,9 @@ export type Decision =
   | { allowed: true }
   /**
    * hide: answer as if the object didn't exist (spec 22.4, rule 3). Otherwise refuse with the
-   * message, which says what would be needed.
+   * message, which says what would be needed. held: they may, once the project was moved.
    */
-  | { allowed: false; hide: boolean; message: string };
+  | { allowed: false; hide: boolean; message: string; held?: boolean };
 
 const ALLOWED: Decision = { allowed: true };
 
@@ -232,6 +232,22 @@ const KIND_WORDS: Record<ScopeKind, string> = {
 };
 
 /**
+ * A role of the workspace's own can leave an everyday right out (spec 51.9): its refusal of an
+ * action, whatever the object, or null when the role has nothing against it.
+ */
+export function roleRefusal(grants: Grants, action: Action): Decision | null {
+  const rule = ruleFor(action);
+  const role = grants.customRole;
+  if (isWorkspaceAdmin(grants.role) || !role || !rule.right) return null;
+  if (role.permissions.has(rule.right)) return null;
+  return {
+    allowed: false,
+    hide: false,
+    message: `You can't ${rule.phrase}: your role, ${role.name}, doesn't include it. Ask an owner or admin of this workspace.`,
+  };
+}
+
+/**
  * Decides one action. A target is required for actions whose rule names a scope, and must already
  * be known to belong to the grants' workspace (resolvers only return such objects).
  */
@@ -258,23 +274,15 @@ export function decide(grants: Grants, action: Action, target?: AccessTarget): D
 
   if (admin) return ALLOWED;
 
-  // A role of the workspace's own can leave an everyday right out (spec 51.9). What someone can't
-  // see still answers "not found" first, so a refusal never says that it exists.
-  const role = grants.customRole;
-  const outsideRole: Decision | null =
-    role && rule.right && !role.permissions.has(rule.right)
-      ? {
-          allowed: false,
-          hide: false,
-          message: `You can't ${rule.phrase}: your role, ${role.name}, doesn't include it. Ask an owner or admin of this workspace.`,
-        }
-      : null;
+  // What someone can't see still answers "not found" first, so a refusal never says that it exists.
+  const outsideRole = roleRefusal(grants, action);
 
   const member = rule.member;
   switch (member.kind) {
     case "always":
       return outsideRole ?? ALLOWED;
     case "never":
+      if (target && !canSee(grants, target)) return hidden(target);
       return {
         allowed: false,
         hide: false,

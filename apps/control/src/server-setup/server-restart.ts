@@ -14,6 +14,7 @@ import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
+import { refuseWhileServerMoves } from "../project-moves/held.ts";
 import { HubStopping } from "../runners/hub.ts";
 import { resolveTarget } from "../servers/targets.ts";
 import { type ContainerSummary, ServerOps } from "../service-runtime/server-ops.ts";
@@ -678,6 +679,7 @@ export async function restartServer(
         .where("state", "=", "running")
         .executeTakeFirst();
       if (updating) throw refuse(SERVER_RESTART_TEXT.runnerUpdating(target.name));
+      await refuseWhileServerMoves(trx, { id: target.serverId, name: target.name });
     }
     // Every deploy takes this lock to start (deploys/queue.ts).
     await sql`select pg_advisory_xact_lock(hashtext(${`deploy-server:${target.key}`}))`.execute(

@@ -11,8 +11,9 @@ import {
   VERSION,
   type VolumeUserContainer,
 } from "@nearzero/shared";
+import { workKey } from "../../src/backups/run-work.ts";
 import type { Db } from "../../src/db/database.ts";
-import type { RunnerHub } from "../../src/runners/hub.ts";
+import { type RunnerHub, workIds } from "../../src/runners/hub.ts";
 
 /**
  * A runner for the backup tests: it speaks the real protocol to the hub and answers the backup
@@ -55,6 +56,11 @@ export class BackupRunner {
   /** A runner from before restore tests and restores into a new database (spec 53). */
   old = false;
   timeZone = "UTC";
+  /**
+   * Runs still going on this server from before Nearzero restarted, and what each answers: said
+   * when the runner reconnects, and answered to the job that follows the run again.
+   */
+  readonly going = new Map<string, unknown>();
   /** What a new database's image prints as it exits; null: it starts and stays up. */
   crash: string | null = null;
   #testGate: Promise<void> | null = null;
@@ -121,7 +127,10 @@ export class BackupRunner {
       },
       checks: { docker: true, network: true, router: true, routerDirectory: true },
       streams: [],
-      commands: [],
+      commands: [...this.going.keys()].map((runId) => ({
+        commandId: workIds(workKey(runId)).commandId,
+        finished: false,
+      })),
     });
     const target = this.#serverId ?? "host";
     const deadline = Date.now() + 5_000;
@@ -165,6 +174,7 @@ export class BackupRunner {
     this.testAnswer = null;
     this.old = false;
     this.crash = null;
+    this.going.clear();
     this.release();
     this.releaseTests();
   }
@@ -267,6 +277,15 @@ export class BackupRunner {
       });
     };
     try {
+      if (message.resumeOnly) {
+        // Followed again, never started: what goes on here from before is all there is.
+        const run = [...this.going].find(
+          ([runId]) => workIds(workKey(runId)).commandId === message.commandId,
+        );
+        if (!run) throw Object.assign(new Error("It isn't running here."), { code: "not_found" });
+        finish(true, run[1]);
+        return;
+      }
       finish(true, await this.#handle(message.kind, params, write));
     } catch (error) {
       finish(false, null, {

@@ -371,16 +371,15 @@ export function initApiForms(): void {
     keptTyped = to && keepsTyping(to) ? typedFields() : null;
     keepingTyped = null;
   });
-  // Put back at once, so the next key typed lands in the same field.
+  // Put back at once, so the next key typed lands in the same field. The folds first: nothing
+  // inside a closed one takes the focus, and set before the page is drawn they don't slide open.
   document.addEventListener("astro:after-swap", () => {
+    if (keptFolds) restoreFolds(document, keptFolds);
+    keptFolds = null;
     if (keptTyped) restoreTyped(keptTyped);
     keptTyped = null;
   });
   document.addEventListener("astro:page-load", () => {
-    if (keptFolds) {
-      restoreFolds(document, keptFolds);
-      keptFolds = null;
-    }
     if (keptScroll === null) return;
     const y = keptScroll;
     keptScroll = null;

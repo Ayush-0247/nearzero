@@ -1,0 +1,94 @@
+---
+import type { FirstDeploymentGuide, ServerTarget } from "../../lib/data/index.ts";
+import {
+  GUIDE_CHOICES,
+  type GuideStep,
+  guideChoicePath,
+  guideSteps,
+} from "../../lib/first-deployment.ts";
+import { dashboardPath, servicePath } from "../../lib/routes.ts";
+import Button from "../ui/Button.astro";
+import FormError from "../ui/FormError.astro";
+
+/**
+ * The way to a first deployment (spec 57.1): three steps that tick themselves from what is there,
+ * with the first open one's button. It goes when something is live, or for good when dismissed.
+ */
+interface Props {
+  workspace: string;
+  guide: FirstDeploymentGuide;
+  targets: ServerTarget[];
+  isInstanceAdmin: boolean;
+  error?: string | null;
+}
+
+const { workspace, guide, targets, isInstanceAdmin, error = null } = Astro.props;
+const steps = guideSteps(guide, targets, isInstanceAdmin);
+const { place, service } = guide;
+const servers = dashboardPath(workspace, "servers");
+const serviceHref = service
+  ? servicePath(workspace, service.projectId, service.environmentId, service.id)
+  : "";
+const STAGES: Record<GuideStep["state"], string> = {
+  done: "done",
+  open: "next",
+  running: "now",
+  later: "later",
+};
+const SAID: Record<GuideStep["state"], string> = {
+  done: ", done",
+  open: ", next",
+  running: ", in progress",
+  later: "",
+};
+---
+
+<section class="nz-card nz-guide" aria-labelledby="nz-guide-title">
+  <div class="nz-guide-head">
+    <h2 class="nz-subtitle" id="nz-guide-title">Your first deployment</h2>
+    <form method="post">
+      <input type="hidden" name="intent" value="guide-dismiss" />
+      <Button variant="ghost" type="submit" label="Dismiss the first deployment guide">Dismiss</Button>
+    </form>
+  </div>
+  <ol class="nz-onboard-stages nz-setup-list nz-guide-steps">
+    {
+      steps.map((step) => (
+        <li data-stage={STAGES[step.state]} aria-current={step.action ? "step" : undefined}>
+          <span class="nz-onboard-stage-mark" aria-hidden="true" />
+          <span class="nz-onboard-stage-text">
+            <span class="nz-onboard-stage-label">
+              {step.label}
+              <span class="nz-visually-hidden">{SAID[step.state]}</span>
+            </span>
+            {step.detail && <span class="nz-onboard-stage-detail">{step.detail}</span>}
+          </span>
+          {step.key === "server" && (step.action || step.offersHost) && (
+            <span class="nz-guide-choices">
+              {step.action === "add-server" && <Button variant="primary" href={servers}>Add server</Button>}
+              {step.action === "finish-server" && <Button variant="primary" href={servers}>Continue setup</Button>}
+              {step.offersHost && <Button variant="outline" data-dialog-open="nz-host-deploys">Use this server</Button>}
+            </span>
+          )}
+          {step.action === "follow" && <Button variant="primary" href={serviceHref}>Follow the deployment</Button>}
+          {step.action === "open-service" && <Button variant="primary" href={serviceHref}>Open the service</Button>}
+          {step.action === "choose" && (
+            <form method="post" class="nz-guide-choices">
+              <input type="hidden" name="intent" value="guide-start" />
+              {GUIDE_CHOICES.map((choice) => {
+                const href = place && guideChoicePath(workspace, place, choice.key);
+                const variant = choice.key === "git" ? "primary" : "outline";
+                return href ? (
+                  <Button variant={variant} href={href}>{choice.label}</Button>
+                ) : (
+                  <Button variant={variant} type="submit" name="choice" value={choice.key}>{choice.label}</Button>
+                );
+              })}
+            </form>
+          )}
+        </li>
+      ))
+    }
+  </ol>
+  <FormError message={error} />
+</section>

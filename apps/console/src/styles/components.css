@@ -816,7 +816,13 @@
     margin-bottom: 12px;
   }
 
+  /* A long name without spaces breaks, so what has to be typed can be read whole. */
+  .nz-dialog .nz-label {
+    overflow-wrap: anywhere;
+  }
+
   .nz-dialog-title {
+    overflow-wrap: anywhere;
     font-size: 14px;
     line-height: 20px;
     font-weight: 600;
@@ -1554,6 +1560,13 @@
 
   .nz-empty .nz-btn {
     margin-top: 10px;
+  }
+
+  .nz-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 8px;
   }
 
   /* ---------- A service page's card (spec 50.8): a head, then what it holds ---------- */

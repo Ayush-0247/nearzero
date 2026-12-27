@@ -12,8 +12,8 @@ This changes how 32.3's panel and the server dialog's app address card look; wha
 ## 39.2 A row per server
 
 - **Order:** the rows that need something come first: Points elsewhere, Waiting for DNS, Couldn't check, then Not set up, then Ready. Otherwise the order is as before (the Nearzero host first, for those who may use it).
-- **One line, read left to right,** in columns that line up from row to row: the server's name, its status, the hostname its apps get (`*.nolimit.example.com`) with an ⓘ, and at the end "DNS record" with a chevron when the record is only there for reference.
-  - The ⓘ says what the address gives, like "Apps on this server get addresses like web.nolimit.example.com, with HTTPS. This one DNS record covers all of them." (before the record points here: "Once its DNS record points to the server, …"; before setup: "Once the server is set up and its DNS record points to it, …").
+- **One line, read left to right,** in columns that line up from row to row: the server's name, its status, the hostname its apps get (`*.norwood.example.com`) with an ⓘ, and at the end "DNS record" with a chevron when the record is only there for reference.
+  - The ⓘ says what the address gives, like "Apps on this server get addresses like web.norwood.example.com, with HTTPS. This one DNS record covers all of them." (before the record points here: "Once its DNS record points to the server, …"; before setup: "Once the server is set up and its DNS record points to it, …").
 - **Ready and Not set up stay that one line.** A Ready row's sentence is what its ⓘ says, so it isn't shown again; Not set up shows its sentence ("This server needs setup before its apps get addresses."). "DNS record" opens and folds the record.
 - **Anything else needs doing,** so under the line come the sentence that says what (32.3's, unchanged), then the record, then Check again:
   - The record is a small table as wide as what it holds: Type, Name and Value side by side, the name and the value each with Copy (the type is one letter, and has none).

@@ -8,6 +8,7 @@ import {
   createDestinationRequestSchema,
   createScheduleRequestSchema,
   describeSchedule,
+  endpointProblem,
   fileBelongsToService,
   isBackupFileName,
   isLegacyBackupFileName,
@@ -35,6 +36,23 @@ function cron(expression: string) {
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+
+describe("the endpoint of a destination", () => {
+  test("a provider's sample is named, not called a wrong address", () => {
+    expect(endpointProblem("https://<account-id>.r2.cloudflarestorage.com")).toBe(
+      "Replace the sample part of the endpoint with your own.",
+    );
+  });
+
+  test("anything else that isn't an address asks for a full URL", () => {
+    expect(endpointProblem("s3.example.com")).toStartWith("Enter the endpoint as a full URL");
+    expect(endpointProblem("https://")).toStartWith("Enter the endpoint as a full URL");
+    expect(endpointProblem("ftp://s3.example.com")).toStartWith(
+      "The endpoint starts with https://",
+    );
+    expect(endpointProblem("https://s3.eu-central-1.amazonaws.com")).toBeNull();
+  });
+});
 
 describe("restore tests and new databases (spec 53)", () => {
   test("what a test found, in words", () => {

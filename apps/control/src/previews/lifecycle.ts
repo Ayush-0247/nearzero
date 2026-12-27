@@ -1,5 +1,6 @@
 import {
   AppError,
+  MOVING_REFUSAL,
   PREVIEW_FORK_NOT_BUILT,
   PREVIEW_FORK_UNREACHABLE,
   PREVIEW_NO_ADDRESS,
@@ -129,6 +130,8 @@ async function appsFor(
     .where("s.kind", "=", "application")
     .where("s.preview_of", "is", null)
     .where("s.deleting_run_id", "is", null)
+    // Previews are closed for a move to another workspace; the next push brings them back (55.4).
+    .where("s.moving_id", "is", null)
     .where(sql<boolean>`s.settings -> 'source' ->> 'type' = 'provider'`)
     .where(sql<boolean>`s.settings -> 'source' ->> 'providerId' = ${provider.id}`)
     .execute();
@@ -173,7 +176,7 @@ export async function handlePullRequestForApp(
 ): Promise<PreviewResult> {
   const app = await appOf(services.db, appId);
   const source = app ? providerSourceOf(app.settings) : null;
-  if (!app || !source || app.preview_of || app.deleting_run_id) {
+  if (!app || !source || app.preview_of || app.deleting_run_id || app.moving_id) {
     return { serviceId: appId, number: event.number, state: "ignored", message: "No app." };
   }
   if (!sameRepository(source, event.repository)) {
@@ -263,7 +266,7 @@ async function applyEvent(
     state,
     message,
   });
-  if (!app || app.deleting_run_id) return answer("ignored", "No app.");
+  if (!app || app.deleting_run_id || app.moving_id) return answer("ignored", "No app.");
   const settings = readPreviewSettings(app.settings?.previews);
   const source = providerSourceOf(app.settings);
   const existing = await previewRow(services.db, app.id, event.number);
@@ -744,7 +747,7 @@ async function enqueueRemoval(
  * removed keeps its place until it is gone.
  */
 export async function promoteWaiting(services: ControlServices, app: ServiceRow): Promise<void> {
-  if (app.deleting_run_id) return;
+  if (app.deleting_run_id || app.moving_id) return;
   const settings = readPreviewSettings(app.settings?.previews);
   if (!settings.enabled) return;
   const waiting = (await services.db
@@ -839,6 +842,7 @@ export async function redeployPreview(
 ): Promise<void> {
   await withFreshApp(services, appId, async (app) => {
     if (!app || app.deleting_run_id) throw new AppError("not_found", "This app was deleted.");
+    if (app.moving_id) throw new AppError("conflict", MOVING_REFUSAL);
     const row = await previewRow(services.db, app.id, number);
     if (!row || row.closed_at)
       throw new AppError("not_found", "This pull request has no open preview.");

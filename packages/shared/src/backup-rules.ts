@@ -79,6 +79,8 @@ export function regionProblem(value: string): string | null {
 /** An http(s) URL with a host and nothing after it but an optional path. */
 export function endpointProblem(value: string): string | null {
   if (value === "") return "Enter the endpoint URL, like https://s3.us-east-1.amazonaws.com.";
+  // Before it is read as a URL, which "<account-id>" from the provider's sample never is.
+  if (/[<>]/.test(value)) return "Replace the sample part of the endpoint with your own.";
   let url: URL;
   try {
     url = new URL(value);
@@ -88,8 +90,6 @@ export function endpointProblem(value: string): string | null {
   if (url.protocol !== "https:" && url.protocol !== "http:")
     return "The endpoint starts with https:// (or http:// for a store on your own network).";
   if (url.username || url.password) return "Put the keys in their own fields, not in the endpoint.";
-  if (url.hostname.includes("<") || url.hostname.includes(">") || url.hostname === "")
-    return "Replace the sample part of the endpoint with your own.";
   if (url.search || url.hash) return "Leave the query and # part off the endpoint.";
   return null;
 }

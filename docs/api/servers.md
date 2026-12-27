@@ -4,7 +4,7 @@ Endpoints for servers and SSH keys as records, the Nearzero host as a deploy tar
 
 Conventions (errors, JSON bodies, the session cookie, `Cache-Control: no-store`) are those of [`identity.md`](identity.md). Request schemas are in `packages/shared/src/servers.ts` and `runner-protocol.ts`.
 
-Wherever a path takes `:id`, a server id works, and so does `host` for the Nearzero host. The host belongs to no workspace and takes no new services (spec 32.21): creating one there, or copying one there into a new environment, is refused for everyone. Deploying the services already there needs **Use the Nearzero host** (instance administrators, or a workspace they allowed, where members need the host among the servers they were given: spec 32.11); reading or operating it (containers, logs, terminals, metrics, router files, routes) is for instance administrators only (spec 22.2).
+Wherever a path takes `:id`, a server id works, and so does `host` for the Nearzero host. The host belongs to no workspace, and takes no new services until an instance administrator lets apps run on it (`PUT /host/deploys`, spec 58): until then creating one there, or copying one there into a new environment, is refused for everyone. Creating and deploying services there needs **Use the Nearzero host** (instance administrators, or a workspace they allowed, where members need the host among the servers they were given: spec 32.11); reading or operating it (containers, logs, terminals, metrics, router files, routes) is for instance administrators only (spec 22.2).
 
 ## Shapes
 
@@ -87,7 +87,7 @@ Checks and refusals: "Invalid public key format" (not one `ssh-rsa`/`ssh-ed25519
 | Endpoint | Needs | Request | Response |
 | --- | --- | --- | --- |
 | `GET /servers?q=&status=` | Server access (members: their granted servers) | `q` searches name, address, description and SSH user; `status` is a readiness or `all` | `{ servers: Server[] }` |
-| `GET /servers/targets` | | | `{ targets: { id, name, readiness, host }[] }`: the servers the person can use (members: only the servers they were given), and the host only when the person may use it, for the services already there; the create dialogs offer only the ready servers, never the host (spec 32.21) |
+| `GET /servers/targets` | | | `{ targets: { id, name, readiness, host, takesServices }[] }`: the servers the person can use (members: only the servers they were given), and the host only when the person may use it. `takesServices` is false for the host until apps may run there (spec 58); the create dialogs offer the ready ones that take services, the host last |
 | `GET /servers/control-address` | Add servers | | `{ controlAddress: { url, host, kind, line, warning } }`: "Servers reach Nearzero at <address>" for Add server, with a warning for loopback, private, shared and link-local addresses (spec 32.14; [`server-setup.md`](server-setup.md)) |
 | `POST /servers` | Add and remove servers, plus Use the workspace's SSH keys | `{ name, description?, sshKeyId, address, port?: 22, sshUser }` | 201 `{ server }` |
 | `GET /servers/:id` | Server access | | `{ server }` (for `host`: `{ host }`, below) |
@@ -100,7 +100,7 @@ Validation (spec words): "Enter an IP address or hostname without a protocol, pa
 
 Labels (spec 10.2, 32.28c) are chosen once, at creation: 8 random lowercase letters and digits starting with a letter (`chooseLabel`, from `services.domains.random`), unique across the install, never from the server's name, so neither its automatic hostnames nor its wildcard record name it. Renaming never changes them. Servers added by earlier versions keep the label that was a slug of their name (lowercase letters, digits and dashes, at most 40 characters): changing it would change the wildcard record and every live automatic hostname on that server. A server moved from 0.1.x keeps its own label when it is free and valid, and gets a random one otherwise.
 
-Delete with services: "Server has active services, please delete them first" (409), unless `?deleteServices=true` ([`server-setup.md`](server-setup.md)). Not while setup runs there or its runner is being updated (409, spec 32.29b), and while a delete runs nothing new lands on the server: creating a service on it, deploying to it, setup and a runner update answer "<server> is being deleted." (409).
+Delete with services: "Server has active services, please delete them first" (409), unless `?deleteServices=true` ([`server-setup.md`](server-setup.md)). Not while setup runs there or its runner is being updated (409, spec 32.29b), nor while a project moves from or to it (409 `A project is being moved from or to <name>. Wait until that is done.`, spec 55; setup, a restart and a runner update answer the same), and while a delete runs nothing new lands on the server: creating a service on it, deploying to it, setup and a runner update answer "<server> is being deleted." (409).
 
 A server that joined with the join command becomes ready when its runner connects and reports every mandatory check (Docker, the private network, the router and its folder). A server set up over SSH (spec 9.3) is marked ready by its setup run, after the validation of spec 9.4: see [`server-setup.md`](server-setup.md), which also covers deleting a server with its services.
 
@@ -108,9 +108,10 @@ A server that joined with the join command becomes ready when its runner connect
 
 | Endpoint | Needs | Response |
 | --- | --- | --- |
-| `GET /host` | Use the Nearzero host | `{ host: { id: "host", name: "Nearzero host", available: true, canManage, runner } }`; `runner` has only `state`, `version`, `message`, `updateNeeded` unless `canManage`. Others get 404 ("The Nearzero host isn't available to this workspace."; a member of a workspace that may use it who wasn't given it: "This server doesn't exist in this workspace, or you don't have access to it."). |
+| `GET /host` | Use the Nearzero host | `{ host: { id: "host", name: "Nearzero host", available: true, takesServices, canManage, runner } }`; `runner` has only `state`, `version`, `message`, `updateNeeded` unless `canManage`. Others get 404 ("The Nearzero host isn't available to this workspace."; a member of a workspace that may use it who wasn't given it: "This server doesn't exist in this workspace, or you don't have access to it."). |
+| `PUT /host/deploys` | instance administrator | `{ on: boolean }` → `{ on, message }`: whether new services may go on the Nearzero host (spec 58). Turning it on also allows the workspace the administrator is in. Turning it off changes nothing for what runs there; audited |
 | `GET /host/allowed-workspaces` | instance administrator | `{ workspaces: { workspaceId, name, first, allowed, allowedAt }[] }` |
-| `PUT /host/allowed-workspaces/:workspaceId` | instance administrator | `{ allowed: boolean }` → the same list; audited. Withdrawing an allowance stops the workspace's deploys and Reloads on the host (403 `This workspace isn't allowed on the Nearzero host any more, so nothing of it deploys there. …`; push and webhook deploys fail with it), what runs there keeps running. New environments never copy host services, whoever creates them (they are in `notCopied`, spec 32.21) |
+| `PUT /host/allowed-workspaces/:workspaceId` | instance administrator | `{ allowed: boolean }` → the same list; audited. Withdrawing an allowance stops the workspace's deploys and Reloads on the host (403 `This workspace isn't allowed on the Nearzero host any more, so nothing of it deploys there. …`; push and webhook deploys fail with it), what runs there keeps running. New environments copy host services only while apps may run there (otherwise they are in `notCopied`, spec 58) |
 
 In a workspace that may use the host (the first workspace, or an allowed one), owners and admins may deploy the services already on it, and so may members given it among their servers (ticked, or "All servers, including new ones"; spec 32.11); the host's containers, logs, terminals, metrics and router files stay with instance administrators.
 
@@ -166,7 +167,7 @@ Used by runners, not browsers; see [`docs/runner-protocol.md`](../runner-protoco
 
 ## Audit events
 
-`ssh-key.added`, `ssh-key.updated`, `ssh-key.deleted`, `server.added`, `server.updated`, `server.deleted`, `runner.join-token-issued`, `runner.enrolled`, `runner.revoked`, `host.workspace-allowed`, `host.workspace-disallowed`, `terminal.opened`, `router-file.saved`.
+`ssh-key.added`, `ssh-key.updated`, `ssh-key.deleted`, `server.added`, `server.updated`, `server.deleted`, `runner.join-token-issued`, `runner.enrolled`, `runner.revoked`, `host.workspace-allowed`, `host.workspace-disallowed`, `host.deploys-on`, `host.deploys-off`, `terminal.opened`, `router-file.saved`.
 
 ## Code map
 

@@ -104,9 +104,36 @@ async function earlierRuns(ops: ServerOps, serviceId: string): Promise<Container
   })) as ContainerSummary[];
 }
 
-/** Removes what is left of a service's commands, as its teardown does. */
+/** Stops and removes every container of a service's command, as its teardown does. */
 export async function removeBeforeDeploy(ops: ServerOps, serviceId: string): Promise<void> {
   for (const item of await earlierRuns(ops, serviceId)) await ops.stopAndRemove(item.id, 10);
+}
+
+/**
+ * Before every deploy of an application, whether it runs a command or not: removes what earlier
+ * deploys' commands left on the server. One that still runs, because Nearzero restarted
+ * meanwhile, is never cut off halfway: the deploy waits for it. Cancelling the deploy stops it.
+ */
+export async function clearBeforeDeploy(
+  ops: ServerOps,
+  log: DeployLog,
+  serviceId: string,
+): Promise<void> {
+  try {
+    for (const item of await earlierRuns(ops, serviceId)) {
+      if (item.state !== "running") continue;
+      log.line(
+        `The ${BEFORE_COMMAND_LABEL.toLowerCase()} is still running from before Nearzero restarted. Waiting for it.`,
+      );
+      await ended(ops, item.id, Date.now() + beforeDeploy.limitMs);
+    }
+  } catch (error) {
+    if (error instanceof Cancelled) {
+      await removeBeforeDeploy(ops.uncancellable(), serviceId).catch(() => {});
+    }
+    throw error;
+  }
+  await removeBeforeDeploy(ops, serviceId);
 }
 
 /**
@@ -138,7 +165,8 @@ async function ended(
 
 /**
  * Runs the command and returns once it exited with code 0. Throws {@link BeforeDeployFailure} with
- * the reason otherwise, or Cancelled. Its container is always removed.
+ * the reason otherwise, or Cancelled. Its container is always removed; {@link clearBeforeDeploy}
+ * has removed earlier ones.
  */
 export async function runBeforeDeploy(
   ops: ServerOps,
@@ -146,27 +174,18 @@ export async function runBeforeDeploy(
   run: BeforeDeployRun,
 ): Promise<void> {
   const what = `The ${BEFORE_COMMAND_LABEL.toLowerCase()}`;
-  // Nearzero restarted while the command ran: it is never cut off halfway, and the deploy, which
-  // starts from the beginning, runs it again afterwards.
-  for (const item of await earlierRuns(ops, run.serviceId)) {
-    if (item.state === "running") {
-      log.line("This command is still running from before Nearzero restarted. Waiting for it.");
-      await ended(ops, item.id, Date.now() + beforeDeploy.limitMs);
-    }
-    await ops.stopAndRemove(item.id, 10);
-  }
-
   const secrets = [...run.secrets];
   const cleaner = new OutputCleaner(secrets);
   log.line(`Running the ${BEFORE_COMMAND_LABEL.toLowerCase()}: ${cleaner.once(run.command)}`);
   const begun = Date.now();
   const until = begun + beforeDeploy.limitMs;
-  // Whatever happens, its container goes, also when the deploy is cancelled meanwhile.
+  // Whatever happens, its container goes, also when the deploy is cancelled meanwhile: it is made
+  // whatever a cancel says, so there is never one on the way that the end below doesn't find.
   const always = ops.uncancellable();
-  let id: string | null = null;
+  let id: string;
   try {
     try {
-      const created = (await ops.command("container.create", {
+      const created = (await always.command("container.create", {
         name: `${run.containerName}-before`,
         image: run.image,
         env: run.env,
@@ -183,7 +202,7 @@ export async function runBeforeDeploy(
       if (error instanceof Cancelled) throw error;
       const reason = reasonOf(error);
       throw new BeforeDeployFailure(
-        /\/bin\/sh|\/cnb\/lifecycle\/launcher|executable file not found|no such file/i.test(reason)
+        /\/bin\/sh|\/cnb\/lifecycle\/launcher|executable file not found/i.test(reason)
           ? `${what} couldn't start: this version's image has no shell to run it with.`
           : `${what} couldn't start: ${reason}`,
       );
@@ -225,6 +244,6 @@ export async function runBeforeDeploy(
       `${what} finished in ${seconds < 120 ? `${seconds} ${seconds === 1 ? "second" : "seconds"}` : `${Math.round(seconds / 60)} minutes`}.`,
     );
   } finally {
-    if (id !== null) await always.stopAndRemove(id, 10).catch(() => {});
+    await removeBeforeDeploy(always, run.serviceId).catch(() => {});
   }
 }

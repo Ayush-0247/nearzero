@@ -366,6 +366,34 @@ describe("long work across a control-plane restart (B2-20)", () => {
     ).toBeNull();
   }, 60_000);
 
+  test("a job's first command waits for the runner after a restart, and only then", async () => {
+    const away = crypto.randomUUID();
+    const timed = async (options: Parameters<RunnerHub["runnerReady"]>[1]) => {
+      const from = Date.now();
+      const ready = await hub.runnerReady(away, options);
+      return { ready, waited: Date.now() - from };
+    };
+    // Its runner is there, or nothing says it is on its way back: the command answers at once.
+    expect(await hub.runnerReady(HOST_TARGET, { resumed: true })).toBe(true);
+    const first = await timed({});
+    expect(first.ready).toBe(false);
+    expect(first.waited).toBeLessThan(200);
+    await expect(hub.command(away, "system.info", {})).rejects.toThrow("isn't connected");
+    // The job was under way when Nearzero stopped, or Nearzero just started.
+    const resumed = await timed({ resumed: true, waitMs: 500 });
+    expect(resumed.ready).toBe(false);
+    expect(resumed.waited).toBeGreaterThanOrEqual(450);
+    hub.expectRunners(500);
+    expect((await timed({})).waited).toBeGreaterThanOrEqual(400);
+    expect((await timed({})).waited).toBeLessThan(200);
+    // A cancel ends the wait.
+    const cancel = new AbortController();
+    setTimeout(() => cancel.abort(), 100);
+    const cancelled = await timed({ resumed: true, signal: cancel.signal });
+    expect(cancelled.ready).toBe(false);
+    expect(cancelled.waited).toBeLessThan(2_000);
+  });
+
   test("following work again never starts it", async () => {
     expect(
       await hub.resumeStream(HOST_TARGET, "container.logs", "test:never", { waitMs: 0 }),

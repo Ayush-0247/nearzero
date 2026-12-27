@@ -1,0 +1,74 @@
+services:
+  nextcloud:
+    image: nextcloud:35.0.4-apache
+    restart: unless-stopped
+    expose: ["80"]
+    environment:
+      MYSQL_HOST: db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      REDIS_HOST: redis
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      NEXTCLOUD_TRUSTED_DOMAINS: ${NEARZERO_HOST}
+      TRUSTED_PROXIES: 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+      OVERWRITEHOST: ${NEARZERO_HOST}
+      OVERWRITEPROTOCOL: https
+      OVERWRITECLIURL: ${NEARZERO_URL}
+    volumes:
+      - files:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  # Nextcloud's background jobs, every five minutes.
+  cron:
+    image: nextcloud:35.0.4-apache
+    restart: unless-stopped
+    entrypoint: /cron.sh
+    environment:
+      MYSQL_HOST: db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      REDIS_HOST: redis
+      OVERWRITEHOST: ${NEARZERO_HOST}
+      OVERWRITEPROTOCOL: https
+      OVERWRITECLIURL: ${NEARZERO_URL}
+    volumes:
+      - files:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  db:
+    image: mariadb:11.8.10
+    restart: unless-stopped
+    command: --transaction-isolation=READ-COMMITTED
+    environment:
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD: ${DB_PASSWORD:?}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+  redis:
+    image: redis:8.4.10-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  files: {}
+  database: {}

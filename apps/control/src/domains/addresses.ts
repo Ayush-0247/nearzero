@@ -1,6 +1,7 @@
 import { isIPv4, isPublicIPv4, serverWildcardName } from "@nearzero/shared";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
+import { soon } from "./dns-check.ts";
 import { LookupError } from "./settings.ts";
 
 /**
@@ -188,9 +189,14 @@ export function savedAcmeEmail(services: ControlServices): Promise<string | null
   return setting(services, "console_acme_email");
 }
 
+/**
+ * What each server (or the host) is called and where its hostnames point. `forPage` waits only a
+ * moment for a server address that is a name: a page shows its last answer rather than nothing.
+ */
 export async function describeTargets(
   services: ControlServices,
   ids: readonly string[],
+  options: { forPage?: boolean } = {},
 ): Promise<Map<string, TargetInfo>> {
   const out = new Map<string, TargetInfo>();
   const unique = [...new Set(ids)];
@@ -221,7 +227,11 @@ export async function describeTargets(
     ];
     const resolved = new Map(
       await Promise.all(
-        names.map(async (name) => [name, await resolveServerName(services, name)] as const),
+        names.map(async (name) => {
+          const known = resolvedNames.get(services)?.get(name)?.value ?? null;
+          const found = resolveServerName(services, name);
+          return [name, await (options.forPage ? soon(found, () => known) : found)] as const;
+        }),
       ),
     );
     const found = rows.map((row) => ({ row, ...serverIPv4(row, resolved.get(row.address)) }));

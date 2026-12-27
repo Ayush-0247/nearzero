@@ -100,6 +100,8 @@ export class FakeRunner {
   /** While set, such a command runs until it resolves. */
   #commandGate: Promise<void> | null = null;
   #releaseCommands: (() => void) | null = null;
+  /** While set, making such a command's container takes until it resolves, as Docker's can. */
+  commandCreate: Promise<void> | null = null;
   /**
    * The version its hello reports: Nearzero's own, so nothing updates it. Only the tests about
    * runner updates (spec 32.25) give an older one.
@@ -569,6 +571,9 @@ export class FakeRunner {
       }
       case "container.create": {
         const name = String(params.name);
+        if ((params.labels as Record<string, string> | undefined)?.[BEFORE_DEPLOY_LABEL]) {
+          await this.commandCreate;
+        }
         if ([...this.containers.values()].some((container) => container.name === name)) {
           throw Object.assign(new Error(`The name ${name} is in use.`), { code: "conflict" });
         }

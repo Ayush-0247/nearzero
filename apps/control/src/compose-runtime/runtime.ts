@@ -51,6 +51,7 @@ export function stackRank(
       ...item,
       image: null,
       build: false,
+      builtHere: false,
       networkMode: null,
     })),
   );

@@ -224,3 +224,6 @@ export const generateSshKeyRequestSchema = z.object({
 
 /** An instance administrator lets a workspace deploy to the Nearzero host, or stops it. */
 export const hostAllowanceRequestSchema = z.object({ allowed: z.boolean() });
+
+/** Whether new services may go on the machine Nearzero runs on (spec 58). */
+export const hostDeploysRequestSchema = z.object({ on: z.boolean() });

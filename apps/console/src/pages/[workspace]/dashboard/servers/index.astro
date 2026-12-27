@@ -1,5 +1,7 @@
 ---
 import TerminalDialog from "../../../../components/deploys/TerminalDialog.astro";
+import HostCard from "../../../../components/servers/HostCard.astro";
+import HostDeploysDialog from "../../../../components/servers/HostDeploysDialog.astro";
 import RestartServerDialog from "../../../../components/servers/RestartServerDialog.astro";
 import ServerCard from "../../../../components/servers/ServerCard.astro";
 import ServerDialog from "../../../../components/servers/ServerDialog.astro";
@@ -16,7 +18,8 @@ import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { ServerRecord } from "../../../../lib/data/index.ts";
 import { dashboardContext, isManager } from "../../../../lib/page.ts";
-import { dashboardPath } from "../../../../lib/routes.ts";
+import { offersHost } from "../../../../lib/projects.ts";
+import { dashboardPath, settingsPath } from "../../../../lib/routes.ts";
 import { SERVER_STATUS_FILTERS } from "../../../../lib/servers.ts";
 
 // Servers (spec 9.1, 9.2, 9.6, 9.7, 32.2): server cards with search and a status filter, and the
@@ -53,12 +56,13 @@ const status = SERVER_STATUS_FILTERS.some(
 
 let servers: ServerRecord[] = [];
 let problem: string | null = null;
-const [listed, keysListed, controlAddress] = await Promise.all([
+const [listed, keysListed, controlAddress, targets] = await Promise.all([
   ctx.data.servers({ q: q || undefined, status }).catch((error: unknown) => error),
   // People who add servers pick a saved key in Add server, with or without the keys tab (G3-06).
   canSeeKeys || canManageServers ? ctx.data.sshKeys().catch(() => null) : Promise.resolve(null),
   // Add server says where servers reach Nearzero (spec 32.14).
   canManageServers ? ctx.data.controlAddress().catch(() => null) : Promise.resolve(null),
+  ctx.data.targets().catch(() => []),
 ]);
 if (Array.isArray(listed)) servers = listed;
 else if (isApiError(listed) && listed.code === "forbidden")
@@ -77,6 +81,10 @@ const keptKeys = [
   ).values(),
 ];
 const filtered = q !== "" || status !== "all";
+// Nearzero's own server: a card while apps may run on it, and the offer to turn that on while
+// there is no other (spec 58).
+const host = filtered ? undefined : targets.find((target) => target.host && target.takesServices);
+const hostOffered = servers.length === 0 && offersHost(targets, ctx.viewer.isInstanceAdmin);
 const tabs = [
   { label: "Servers", href: base, current: tab === "servers" },
   ...(canSeeKeys
@@ -130,16 +138,22 @@ const tabs = [
           <div class="nz-body"><EmptyState title={problem} /></div>
         ) : (
           <div class="nz-body">
-            {servers.length === 0 ? (
+            {servers.length === 0 && !host ? (
               filtered ? (
                 <EmptyState title="No servers match your filters" text="Try adjusting your search or status filter." />
               ) : keys.length === 0 && canSeeKeys ? (
                 <EmptyState title="No servers yet" text="Nearzero connects to your servers over SSH. Add an SSH key first, then add a server and Nearzero sets it up.">
-                  {canManageKeys && <Button variant="primary" href={`${base}?tab=ssh-keys`}>Add an SSH key</Button>}
+                  <div class="nz-empty-actions">
+                    {canManageKeys && <Button variant="primary" href={`${base}?tab=ssh-keys`}>Add an SSH key</Button>}
+                    {hostOffered && <Button variant="outline" data-dialog-open="nz-host-deploys">Use this server</Button>}
+                  </div>
                 </EmptyState>
               ) : (
                 <EmptyState title="No servers yet" text="Add a server and Nearzero sets it up, then deploy your apps on it.">
-                  {canManageServers && <Button variant="primary" data-dialog-open="nz-server-add">Add server</Button>}
+                  <div class="nz-empty-actions">
+                    {canManageServers && <Button variant="primary" data-dialog-open="nz-server-add">Add server</Button>}
+                    {hostOffered && <Button variant="outline" data-dialog-open="nz-host-deploys">Use this server</Button>}
+                  </div>
                 </EmptyState>
               )
             ) : (
@@ -147,6 +161,7 @@ const tabs = [
                 {servers.map((server) => (
                   <ServerCard server={server} canManage={canManageServers} canSeeRouterFiles={canSeeRouterFiles} />
                 ))}
+                {host && <HostCard host={host} settings={ctx.viewer.isInstanceAdmin ? settingsPath(slug, "about") : null} />}
               </div>
             )}
           </div>
@@ -159,6 +174,7 @@ const tabs = [
   <Fragment slot="dialogs">
     <ServerDialogs keys={keys} keptKeys={keptKeys} controlAddress={controlAddress} />
     <RestartServerDialog />
+    {hostOffered && <HostDeploysDialog />}
     <UpdateServerDialog />
     <TerminalDialog />
   </Fragment>

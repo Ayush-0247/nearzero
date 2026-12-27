@@ -8,6 +8,8 @@ import DatabaseDialog from "../../../../../../components/projects/DatabaseDialog
 import DeleteServiceDialog from "../../../../../../components/projects/DeleteServiceDialog.astro";
 import ServicesList from "../../../../../../components/projects/ServicesList.astro";
 import TeardownDialog from "../../../../../../components/projects/TeardownDialog.astro";
+import TemplateDialogs from "../../../../../../components/projects/TemplateDialogs.astro";
+import HostDeploysDialog from "../../../../../../components/servers/HostDeploysDialog.astro";
 import Button from "../../../../../../components/ui/Button.astro";
 import EmptyState from "../../../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../../../components/ui/Icon.astro";
@@ -25,6 +27,7 @@ import { loadProjectPage } from "../../../../../../lib/project-page.ts";
 import {
   inServiceOrder,
   isRoutable,
+  offersHost,
   onCanvas,
   serverChoices,
 } from "../../../../../../lib/projects.ts";
@@ -53,9 +56,10 @@ const section = Astro.params.section;
 if (!isProjectSection(section))
   return Astro.redirect(projectPath(slug, project.id, environment.id));
 
-const [{ list: services, canCreate }, targets] = await Promise.all([
+const [{ list: services, canCreate }, targets, templates] = await Promise.all([
   ctx.data.services(environment.id),
   section === "variables" || section === "logs" ? Promise.resolve([]) : ctx.data.targets(),
+  section === "overview" && environment.can.createService ? ctx.data.templates() : [],
 ]);
 const variables: EnvironmentVariablesView | null =
   section === "variables" ? await ctx.data.environmentVariables(environment.id) : null;
@@ -95,6 +99,7 @@ const shots =
       )
     : {};
 const servers = serverChoices(targets);
+const hostOffered = servers.length === 0 && offersHost(targets, ctx.viewer.isInstanceAdmin);
 const serviceBase = `${dashboardPath(slug, `projects/${encodeURIComponent(project.id)}/${encodeURIComponent(environment.id)}/services`)}/`;
 const servicesPath = projectPath(slug, project.id, environment.id, "services");
 const titles = PROJECT_SECTION_LABELS;
@@ -140,6 +145,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
                   </>
                 )}
                 <MenuItem data-dialog-open="nz-compose-create">Compose</MenuItem>
+                <MenuItem data-dialog-open="nz-templates">Template</MenuItem>
               </Menu>
             </>
           )}
@@ -153,9 +159,12 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
               : `The services in ${environment.name} show here once a deploy succeeds. They're all listed below.`}
           >
             {canCreate && services.length === 0 && (
-              <Button variant="primary" href={newApplicationPath(slug, project.id, environment.id)}>
-                Deploy your first app
-              </Button>
+              <div class="nz-empty-actions">
+                <Button variant="primary" href={newApplicationPath(slug, project.id, environment.id)}>
+                  Deploy your first app
+                </Button>
+                <Button variant="outline" data-dialog-open="nz-templates">Choose a template</Button>
+              </div>
             )}
           </EmptyState>
         ) : (
@@ -286,9 +295,20 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
             environmentId={environment.id}
             projectName={project.name}
             servers={servers}
+            offersHost={hostOffered}
             serviceBase={serviceBase}
           />
-          <ComposeDialog workspace={slug} environmentId={environment.id} servers={servers} serviceBase={serviceBase} />
+          <ComposeDialog workspace={slug} environmentId={environment.id} servers={servers} offersHost={hostOffered} serviceBase={serviceBase} />
+          <TemplateDialogs
+            templates={templates}
+            environmentId={environment.id}
+            servers={servers}
+            offersHost={hostOffered}
+            serviceBase={serviceBase}
+            canDeploy={environment.can.deployNewService !== false}
+            open={Astro.url.searchParams.get("add") === "template"}
+          />
+          {hostOffered && <HostDeploysDialog />}
         </>
       )
     }

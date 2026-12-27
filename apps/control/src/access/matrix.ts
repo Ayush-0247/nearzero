@@ -70,6 +70,8 @@ export const ACTIONS = {
     phrase: "delete this project",
     member: capability("projects.delete", "project"),
   },
+  // Moving a project to another workspace (spec 55.1); the same is asked in the other one.
+  "project.move": { phrase: "move this project to another workspace", member: never },
   // Not a row of spec 22.3: renaming and describing go with the right to create them.
   "project.update": {
     phrase: "rename or describe this project",

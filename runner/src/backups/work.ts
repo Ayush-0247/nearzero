@@ -1,7 +1,22 @@
-import { BACKUP_TOOLS_IMAGE, NEARZERO_LABELS, PRIVATE_NETWORK } from "@nearzero/shared";
+import {
+  BACKUP_TOOLS_IMAGE,
+  NEARZERO_LABELS,
+  PRIVATE_NETWORK,
+  type RunnerDestination,
+} from "@nearzero/shared";
 import type { CommandContext } from "../commands.ts";
 import type { ContainerDetails, DockerClient } from "../docker/client.ts";
-import { type DatabaseTarget, rolesFrom, rolesQueryStep, rolesStep } from "./database-steps.ts";
+import {
+  archiveRolesStep,
+  type BackupFormat,
+  type DatabaseTarget,
+  rcloneCopyStep,
+  rolesFrom,
+  rolesQueryStep,
+  rolesStep,
+  withScratch,
+} from "./database-steps.ts";
+import { namedRoles } from "./dump-roles.ts";
 import { type HelperContext, type HelperStep, runHelper } from "./helpers.ts";
 import { runSteps, type StepResult } from "./steps.ts";
 import { freeBytes, freeSpaceStep } from "./volume-steps.ts";
@@ -96,33 +111,71 @@ export async function databaseTarget(
   };
 }
 
+/** A Postgres backup about to be loaded into a new database, and what its check printed. */
+export interface RolesBackup {
+  toolsImage: string;
+  scratch: string;
+  destination: RunnerDestination;
+  key: string;
+  format: BackupFormat;
+  checked: string;
+}
+
 /**
- * Makes the roles of the live Postgres in a new one (spec 53.3), without passwords and unable to
- * sign in: a dump names the roles that own things or were granted something, and doesn't make
- * them. When the live one can't be asked, the load goes on without them.
+ * Makes the roles a Postgres backup names in the new database it is loaded into (spec 53.3),
+ * without passwords and unable to sign in: a dump gives things to the roles that own them and
+ * doesn't make them. The names come from the backup itself, so the load never depends on the live
+ * database; the live one's other roles come along when it can be asked.
  */
 export async function bringRoles(
   helpers: HelperContext,
   target: DatabaseTarget,
-  live: { container: string; user: string; password: string; port: number },
+  backup: RolesBackup,
+  live: { container: string; user: string; password: string; port: number } | null,
 ): Promise<void> {
-  try {
-    const source = await databaseTarget(helpers.docker, {
-      kind: "postgres",
-      container: live.container,
-      port: live.port,
-      user: live.user,
-      password: live.password,
-      rootPassword: null,
-      database: "postgres",
-    });
-    const [listed] = await steps(helpers, [rolesQueryStep(source)]);
-    const roles = rolesFrom(listed?.stdout ?? "");
-    if (roles.length > 0) await steps(helpers, [rolesStep(target, roles)]);
-  } catch (error) {
-    if (helpers.signal.aborted) throw error;
-    helpers.out(
-      "The live database's role names couldn't be read, so the backup is loaded without them.\n",
+  /** One part of it; what can't be done is said, and the load goes on without it. */
+  const attempt = async (work: () => Promise<string[]>, without: string) => {
+    try {
+      return await work();
+    } catch (error) {
+      if (helpers.signal.aborted) throw error;
+      helpers.out(`${without}\n`);
+      return [];
+    }
+  };
+  const named = await attempt(async () => {
+    if (backup.format !== "pgdump") return namedRoles(backup.checked);
+    const [, read] = await steps(
+      helpers,
+      withScratch(
+        [
+          rcloneCopyStep(backup.toolsImage),
+          archiveRolesStep(target, backup.destination, backup.key),
+        ],
+        backup.scratch,
+      ),
     );
-  }
+    return namedRoles(read?.stdout ?? "");
+  }, "The role names in the backup couldn't be read.");
+  const others = live
+    ? await attempt(async () => {
+        const source = await databaseTarget(helpers.docker, {
+          kind: "postgres",
+          container: live.container,
+          port: live.port,
+          user: live.user,
+          password: live.password,
+          rootPassword: null,
+          database: "postgres",
+        });
+        const [listed] = await steps(helpers, [rolesQueryStep(source)]);
+        return rolesFrom(listed?.stdout ?? "");
+      }, "The live database's role names couldn't be read, so only the roles the backup names are made.")
+    : [];
+  const roles = [...new Set([...named, ...others])];
+  if (roles.length === 0) return;
+  await attempt(async () => {
+    await steps(helpers, [rolesStep(target, roles)]);
+    return [];
+  }, "The roles couldn't be made in the new database, so the backup is loaded without them.");
 }

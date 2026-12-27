@@ -129,6 +129,9 @@ describe("projects, environments, services and variables, end to end", () => {
 
   test("the owner creates a project and lands in its development environment", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/projects`);
+    // The way to a first deployment is there instead, until it is dismissed (spec 57.1;
+    // first-deployment.e2e.ts follows it).
+    await page.getByRole("button", { name: "Dismiss the first deployment guide" }).click();
     await page.locator("text=No projects found").first().waitFor();
     await page.getByRole("button", { name: "Create project" }).first().click();
     await page.fill("#nz-project-name", "storefront");

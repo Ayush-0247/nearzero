@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
+import { addressVariables, isAddressVariable, type StackAddress } from "./address.ts";
 import {
+  builtHereImages,
   type ComposeInventory,
   composeInventory,
   InterpolationTooLarge,
@@ -41,8 +43,10 @@ export interface StackPlan {
   inventory: ComposeInventory;
   folder: FolderContext;
   findings: Finding[];
-  /** Placeholders with no default whose variable isn't set. */
+  /** Placeholders with no default whose variable isn't set, but not the address ones. */
   missing: string[];
+  /** The file uses the stack's public address (spec 56.4), and it wasn't given one. */
+  needsAddress: boolean;
   /** Variables the file refers to. */
   uses: string[];
   /** Published ports Nearzero needs itself. */
@@ -67,6 +71,8 @@ type PlanInput = {
    */
   checkValues?: Readonly<Record<string, string>>;
   routes: RouteForLabels[];
+  /** The stack's public address, once its hostnames are known (spec 56.4). */
+  address?: StackAddress | null;
   onHost: boolean;
   /** Images inner services run instead of the file's (a rollback's, spec 33.2a; render.ts). */
   images?: Readonly<Record<string, string>>;
@@ -86,15 +92,18 @@ function planStackOnce(input: PlanInput): PlanResult {
   const parsed = parseComposeFile(input.file);
   if (!parsed.ok) return { ok: false, problem: parsed.problem };
   // APP_NAME and COMPOSE_PROJECT_NAME are the service's app name unless its variables say
-  // otherwise (30b R2-12): a file can use ${APP_NAME} without anyone adding a variable.
+  // otherwise (30b R2-12): a file can use ${APP_NAME} without anyone adding a variable. So are
+  // NEARZERO_URL and NEARZERO_HOST its public address (spec 56.4).
   const given = new Set(input.variables.map((variable) => variable.name));
-  const delivered = [
+  const address = addressVariables(input.address ?? null).filter(({ name }) => !given.has(name));
+  const own = [
     ...STACK_NAME_VARIABLES.filter((name) => !given.has(name)).map((name) => ({
       name,
       value: input.appName,
     })),
     ...input.variables,
   ];
+  const delivered = [...address, ...own];
   const values = new Map([
     ...Object.entries(input.checkValues ?? {}),
     ...delivered.map((variable) => [variable.name, variable.value] as [string, string]),
@@ -104,13 +113,20 @@ function planStackOnce(input: PlanInput): PlanResult {
     ...folderOf(input.source),
     appName: input.appName,
     origin: sourceOrigin(input.source),
-    envFileDigest: createHash("sha256").update(envFile).digest("hex"),
+    // Without the address, which an administrator's approval never depended on.
+    envFileDigest: createHash("sha256").update(renderEnvFile(own)).digest("hex"),
   };
   // Compose takes a few names from the runner's own environment, over every env file (B1-32).
   const lookup = (name: string) => runnerProcessValue(name, folder) ?? values.get(name);
   const model = parsed.model;
   const resolved = interpolateModel(model, lookup) as Model;
   const inventory = composeInventory(model, input.appName);
+  // Two services may write the same image's name in two ways: with and without a variable.
+  const builtHere = builtHereImages(resolved);
+  for (const item of inventory.services) item.builtHere = builtHere.has(item.name);
+  // On the Nearzero host a built image has only the name Nearzero gives it (render.ts).
+  if (input.onHost) for (const item of inventory.services) if (item.build) item.image = null;
+  const missing = missingVariables(model, new Set([...values.keys(), ...RUNNER_PROCESS_VARIABLES]));
   const additions = renderAdditions({
     model,
     resolved,
@@ -119,6 +135,7 @@ function planStackOnce(input: PlanInput): PlanResult {
     serviceId: input.serviceId,
     deploymentId: input.deploymentId,
     routes: input.routes,
+    ownImageNames: input.onHost,
     ...(input.images ? { images: input.images } : {}),
   });
   return {
@@ -129,7 +146,8 @@ function planStackOnce(input: PlanInput): PlanResult {
       inventory,
       folder,
       findings: findPrivileged(model, folder, lookup),
-      missing: missingVariables(model, new Set([...values.keys(), ...RUNNER_PROCESS_VARIABLES])),
+      missing: missing.filter((name) => !isAddressVariable(name)),
+      needsAddress: missing.some(isAddressVariable),
       uses: placeholderNames(model),
       portProblems: reservedPortProblems(resolved, input.onHost),
       warnings: parsed.warnings,

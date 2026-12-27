@@ -138,6 +138,7 @@ export function identityData(ctx: DataContext): IdentityData {
         isInstanceAdmin: result.isInstanceAdmin,
         capabilities: result.capabilities ?? [],
         can: result.can,
+        starNote: result.starNote ?? false,
       };
     },
     async pendingInvitations(): Promise<PendingInvitation[]> {

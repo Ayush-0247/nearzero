@@ -12,6 +12,7 @@ import { pruneDeploymentsJob } from "../deploys/retention.ts";
 import { pruneIdentityRecords } from "../identity/maintenance.ts";
 import { finalizeJob, moveJob } from "../migration/move-job.ts";
 import { afterPreviewDeploy, removePreviewJob } from "../previews/lifecycle.ts";
+import { projectMoveJob } from "../project-moves/job.ts";
 import { pruneServerMetrics } from "../runners/metrics.ts";
 import { captureScreenshotJob } from "../screenshots/capture.ts";
 import { cleanupRunJob, cleanupTickJob } from "../server-setup/cleanup.ts";
@@ -47,6 +48,8 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     pruneIdentityRecords,
     removeServicesJob(runnerTeardown(services)),
     removePreviewJob(services, runnerTeardown(services)),
+    // Moving a project to another workspace, with its data (spec 55).
+    projectMoveJob(services),
     pruneServerMetrics,
     runDeployJob(services),
     pruneDeploymentsJob,

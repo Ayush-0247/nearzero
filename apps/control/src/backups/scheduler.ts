@@ -18,15 +18,21 @@ import {
   TEST_JOB_KIND,
 } from "./runs.ts";
 import { nextGridPoint, TICK_KIND, wakeScheduler } from "./scheduler-wake.ts";
-import { loadScheduleContext, nextRunFor, scheduleRunInput, serverTimeZone } from "./schedules.ts";
+import {
+  loadScheduleContext,
+  movedNextRun,
+  nextRunFor,
+  scheduleRunInput,
+  serverTimeZone,
+} from "./schedules.ts";
 
 /**
  * The one backup scheduler (spec 17.2, 23.2, 24 P5). It is a job of the control plane's queue,
  * never a separate worker: each tick claims the schedules that are due with FOR UPDATE SKIP
  * LOCKED, moves each one's next time forward and adds its run in the same transaction, so two
  * processes ticking at once never start a schedule twice. A tick also recovers runs a stopped
- * control plane left behind, prunes old runs, tells people about late backups (spec 53.1), and
- * books the next tick.
+ * control plane left behind, prunes old runs, follows a server's new time zone, tells people
+ * about late backups (spec 53.1), and books the next tick.
  */
 
 const BATCH = 50;
@@ -75,6 +81,8 @@ export async function startDueSchedules(
         // Missed while Nearzero was stopped: skipped, not run at start (R3-30).
         const dueAt = schedule.next_run_at ? new Date(schedule.next_run_at) : null;
         if (missedWhileStopped(dueAt, startedAt)) continue;
+        // Held while its project moves to another workspace: its next one runs there (55.5).
+        if (context.service.row.moving_id) continue;
         const input = await scheduleRunInput(
           trx,
           context.schedule,
@@ -93,6 +101,43 @@ export async function startDueSchedules(
     started += batch.begun;
     if (batch.due < BATCH) return started;
   }
+}
+
+/**
+ * A schedule's times are in its server's time zone. When that changed (the server's runner says
+ * it when it connects), the next time saved before is still the old zone's: it moves to the new
+ * one's, and what the schedule is expected to have done counts from now, as after a new time, so
+ * nobody is told of a late backup that was never due (spec 53.1). Returns how many moved.
+ */
+export async function followTimeZones(db: Db, now = new Date()): Promise<number> {
+  const rows = await db
+    .selectFrom("backup_schedule as s")
+    .innerJoin("service as v", "v.id", "s.service_id")
+    .select(["s.id", "s.cron", "s.next_run_at", "v.server_id"])
+    .where("s.enabled", "=", true)
+    .where("s.next_run_at", ">", now)
+    .execute();
+  const zones = new Map<string | null, string>();
+  let moved = 0;
+  for (const row of rows) {
+    let zone = zones.get(row.server_id);
+    if (zone === undefined) {
+      zone = await serverTimeZone(db, row.server_id);
+      zones.set(row.server_id, zone);
+    }
+    const next = movedNextRun(row, zone, now);
+    if (!next) continue;
+    const updated = await db
+      .updateTable("backup_schedule")
+      .set({ next_run_at: next, expected_from: now })
+      .where("id", "=", row.id)
+      // Unless someone saved the schedule meanwhile.
+      .where("cron", "=", row.cron)
+      .where("next_run_at", ">", now)
+      .executeTakeFirst();
+    moved += Number(updated.numUpdatedRows);
+  }
+  return moved;
 }
 
 /**
@@ -187,6 +232,7 @@ export async function nextTickAt(db: Db, now = Date.now()): Promise<Date> {
 export async function tick(services: ControlServices, log: Logger): Promise<void> {
   const started = await startDueSchedules(services);
   const recovered = await recoverRuns(services, log);
+  await followTimeZones(services.db);
   await tellLateBackups(services.db, log);
   const pruned = await pruneRuns(services.db);
   if (started + recovered + pruned > 0)

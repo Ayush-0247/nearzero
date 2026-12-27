@@ -96,7 +96,7 @@ Install (one control plane)
 | Relationship | Rule |
 | --- | --- |
 | Service → server | Exactly one; chosen at creation; fixed in 1.0. |
-| Service → environment → project → workspace | Exactly one each. |
+| Service → environment → project → workspace | Exactly one each. A project can be moved to another workspace with everything in it ([55-move-a-project-to-another-workspace.md](55-move-a-project-to-another-workspace.md)). |
 | Hostname → service | At most one service (a hostname may exist unconnected); a service may have many hostnames. Compose hostnames name an inner service. |
 | Hostname → server | Follows its service's server; certificates are issued on that server. |
 | Server → workspace | Exactly one. The Nearzero host belongs to no workspace. |

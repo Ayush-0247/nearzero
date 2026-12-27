@@ -27,6 +27,7 @@ import {
   type ServerView,
   updateServer,
 } from "../../servers/servers.ts";
+import { mayDeployToHost } from "../../services/placement.ts";
 import { deleteSshKey, listSshKeys, sshKeyTarget, updateSshKey } from "../../ssh-keys/keys.ts";
 import { serverSetupPort } from "../adapters/server-setup.ts";
 import { defineCapability } from "../capability.ts";
@@ -90,7 +91,7 @@ export const listServersCapability = defineCapability({
   name: "list_servers",
   area: "servers",
   description:
-    'List the servers the person can reach, each with whether it is "ready for deployments" and the next step. Includes the Nearzero host when the person may use it: it runs Nearzero and the services already on it, and takes no new ones.',
+    'List the servers the person can reach, each with whether it is "ready for deployments" and the next step. Includes the Nearzero host, the server Nearzero itself runs on, when the person may use it, and says whether it takes new services.',
   input: z.object({}),
   policies: [],
   changes: false,
@@ -99,6 +100,7 @@ export const listServersCapability = defineCapability({
     const servers = await listServers(ctx.services, ctx.actor);
     const host = ctx.actor.access.can("host.use");
     const online = host ? ctx.services.runners.isOnline(HOST_TARGET) : false;
+    const takesNew = host && (await mayDeployToHost(ctx.services.db, ctx.actor));
     return {
       target: count(servers.length + (host ? 1 : 0), "server"),
       refs: servers.map((server) => ({ kind: "server" as const, id: server.id })),
@@ -108,8 +110,10 @@ export const listServersCapability = defineCapability({
           ? {
               nearzeroHost: {
                 name: "Nearzero host",
-                description: `The machine Nearzero itself runs on. ${HOST_NOT_A_DEPLOY_TARGET} The services already on it keep running there.`,
-                takesNewServices: false,
+                description: takesNew
+                  ? "The server Nearzero itself runs on. Apps can run on it too."
+                  : `The server Nearzero itself runs on. ${HOST_NOT_A_DEPLOY_TARGET} The services already on it keep running there.`,
+                takesNewServices: takesNew,
                 runnerConnected: online,
                 ...(online
                   ? {}
@@ -138,12 +142,13 @@ export const readServerCapability = defineCapability({
   async run(ctx, input) {
     const server = await resolveServer(ctx, input.server);
     if (server.isHost) {
+      const takesNew = await mayDeployToHost(ctx.services.db, ctx.actor);
       return {
         target: "Nearzero host",
         result: {
           name: "Nearzero host",
-          description: `The machine Nearzero itself runs on. ${HOST_NOT_A_DEPLOY_TARGET}`,
-          takesNewServices: false,
+          description: `The server Nearzero itself runs on. ${takesNew ? "Apps can run on it too." : HOST_NOT_A_DEPLOY_TARGET}`,
+          takesNewServices: takesNew,
           runnerConnected: ctx.services.runners.isOnline(HOST_TARGET),
         },
       };

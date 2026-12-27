@@ -123,7 +123,9 @@ export async function refreshAccess(
     isInstanceAdmin: actor.isInstanceAdmin,
     hostAllowed: actor.access.grants.hostAllowed === true,
   });
+  const { reading } = actor.access;
   actor.access = new WorkspaceAccess(services.db, services.objects, grants);
+  actor.access.reading = reading;
 }
 
 export interface RemovedObjects {

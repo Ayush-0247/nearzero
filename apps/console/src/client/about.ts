@@ -6,8 +6,8 @@ import { showToast } from "./toasts.ts";
 
 /**
  * About Nearzero's switches for instance administrators (spec 18.2, 24 G3, 9.4): which
- * workspaces may keep deploying their services already on the host (no new ones go there, spec
- * 32.21), and the host's daily Docker cleanup. And Settings →
+ * workspaces may deploy to the host (whether it takes new services is client/host-deploys.ts),
+ * and the host's daily Docker cleanup. And Settings →
  * Domain's "Check again" (spec 32.5): DNS is asked now, then the page shows where it stands.
  * While DNS or the certificate is on its way, Settings → Domain and onboarding's address step
  * ask again every 15 seconds and show the new state once it moves (spec 45.2, 45.3); Change
@@ -266,8 +266,8 @@ export function initAbout(): void {
           "The workspace";
         showToast(
           allowed
-            ? `${name} may deploy to the Nearzero host`
-            : `${name} can't deploy to the Nearzero host any more`,
+            ? `${name} may deploy to this server`
+            : `${name} can't deploy to this server any more`,
           {
             tone: "success",
           },

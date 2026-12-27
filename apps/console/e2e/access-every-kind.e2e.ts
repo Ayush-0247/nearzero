@@ -57,7 +57,7 @@ let member: ApiSession;
 let browser: Browser;
 let workspace = "";
 let personId = "";
-let nolimit = "";
+let norwood = "";
 const ids: Record<string, string> = {};
 const problems: string[] = [];
 
@@ -172,12 +172,12 @@ beforeAll(async () => {
   });
   ids.ssh_key = key.key.id;
   const server = await owner.call<{ server: { id: string } }>("POST", "/servers", {
-    name: "Nolimit",
+    name: "Norwood",
     sshKeyId: key.key.id,
     address: "198.51.100.41",
     sshUser: "root",
   });
-  nolimit = server.server.id;
+  norwood = server.server.id;
   // A destination, a channel and a zone, written straight to this stack's own database: adding
   // them through the API would reach out to a bucket, a webhook and DNS.
   const db = new SQL(stack.env.DATABASE_URL as string);
@@ -360,18 +360,18 @@ describe("a sidebar item with nothing in it is hidden (spec 32.13)", () => {
         }
       }
     }
-    // Given Nolimit, Servers is in the sidebar again and its page opens.
+    // Given Norwood, Servers is in the sidebar again and its page opens.
     await owner.call("PUT", `/workspace/members/${personId}/access`, {
       policyIds: [],
       capabilities: [],
-      scope: { serverIds: [nolimit] },
+      scope: { serverIds: [norwood] },
     });
     const { context, page } = await newPage(member, "light", 1440);
     try {
       await open(page, "profile");
       expect(await page.locator(serversLink).count()).toBeGreaterThan(0);
       await open(page, "servers");
-      expect(await page.getByText("Nolimit").count()).toBeGreaterThan(0);
+      expect(await page.getByText("Norwood").count()).toBeGreaterThan(0);
     } finally {
       await context.close();
     }

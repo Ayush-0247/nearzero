@@ -1,5 +1,6 @@
 import {
   AppError,
+  createFromTemplateRequestSchema,
   createHostnameSchema,
   createServiceRequestSchema,
   DATABASE_KINDS,
@@ -7,13 +8,17 @@ import {
   portNumberSchema,
   providerSourceRequestSchema,
   SERVICE_KIND_LABELS,
+  TEMPLATE_CATEGORY_LABELS,
 } from "@nearzero/shared";
 import { parseDocument } from "yaml";
 import { z } from "zod";
+import { describeTarget } from "../../domains/addresses.ts";
 import { createHostname, generateForService, previewHostname } from "../../domains/hostnames.ts";
 import { usableProviders } from "../../git-providers/reads.ts";
 import { saveProviderSource } from "../../git-providers/sources.ts";
 import { createService } from "../../services/records.ts";
+import { TEMPLATES, templateView } from "../../templates/catalog.ts";
+import { createFromTemplate } from "../../templates/create.ts";
 import { defineCapability } from "../capability.ts";
 import { agentCreateOptions, InputRefusal, requireProductionAllowed } from "../context.ts";
 import { matchByName, ResolveFailure } from "../resolve.ts";
@@ -238,6 +243,87 @@ function databaseSettingsFrom(input: {
   };
 }
 
+export const listTemplates = defineCapability({
+  name: "list_templates",
+  area: "compose",
+  description:
+    "List the ready app templates (WordPress, Ghost, n8n, Uptime Kuma, Grafana and others), each with what it does and what the person does on the first visit. create_from_template creates one.",
+  input: z.object({}),
+  policies: [],
+  changes: false,
+  label: { running: "Listing templates", done: "Listed templates" },
+  async run() {
+    return {
+      target: `${TEMPLATES.length} templates`,
+      result: {
+        templates: TEMPLATES.map(templateView).map((item) => ({
+          id: item.id,
+          name: item.name,
+          does: item.summary,
+          category: TEMPLATE_CATEGORY_LABELS[item.category],
+          firstVisit: item.firstVisit,
+          ...(item.memory ? { memoryItsMakersAskFor: item.memory } : {}),
+        })),
+      },
+    };
+  },
+});
+
+export const createFromTemplateCapability = defineCapability({
+  name: "create_from_template",
+  area: "compose",
+  description:
+    "Create a Compose service from one of list_templates' apps. Nearzero makes its passwords and keys and saves them as the service's variables, which you never see. It isn't deployed yet: use deploy_service. An app whose result says it needs a domain takes add_hostname first.",
+  input: z.object({
+    ...placementFields,
+    name: z.string().trim().min(1).max(100).optional().describe("Default: the app's name"),
+    template: z.string().trim().min(1).max(100).describe("The template's id or name"),
+  }),
+  policies: ["services.configure"],
+  changes: true,
+  label: { running: "Creating service", done: "Created service" },
+  startTarget: (input) => input.name ?? input.template,
+  async run(ctx, input) {
+    const named = TEMPLATES.map((item) => ({ ...item, aliases: [item.id] }));
+    const match = matchByName(named, input.template);
+    if (match.kind !== "one") {
+      throw new ResolveFailure(
+        `No template matches "${input.template}".`,
+        TEMPLATES.map((item) => item.name),
+      );
+    }
+    const template = match.item;
+    const { environment } = await findProjectEnvironment(ctx, input);
+    requireProductionAllowed(ctx, environment.name);
+    const place = await placeService(ctx, input.server);
+    const created = await createFromTemplate(
+      ctx.services,
+      ctx.actor,
+      environment.id,
+      asRequest(createFromTemplateRequestSchema, {
+        templateId: template.id,
+        name: input.name ?? template.name,
+        serverId: place.id,
+      }),
+      { ...agentCreateOptions(ctx), deploy: false },
+    );
+    return {
+      target: `${created.service.name} on ${place.name}`,
+      refs: [{ kind: "service", id: created.service.id }],
+      result: {
+        created: { id: created.service.id, name: created.service.name, server: place.name },
+        firstVisit: template.firstVisit,
+        alsoAddedTo: created.alsoAddedTo.map((copy) => copy.environmentName),
+        notes: [
+          ...(created.message ? [created.message] : []),
+          ...created.notes,
+          ...created.notAddedTo.map((left) => `${left.environmentName}: ${left.reason}`),
+        ],
+      },
+    };
+  },
+});
+
 export const createDatabase = defineCapability({
   name: "create_database",
   area: "databases",
@@ -279,11 +365,7 @@ export const createDatabase = defineCapability({
       agentCreateOptions(ctx),
     );
     const saved = created.service.settings as Record<string, unknown>;
-    const server = await ctx.services.db
-      .selectFrom("server")
-      .select(["address"])
-      .where("id", "=", place.id)
-      .executeTakeFirst();
+    const address = (await describeTarget(ctx.services, place.id))?.ipv4;
     const port = Number(saved.port ?? 0) || null;
     return {
       target: `${created.service.name} on ${place.name}`,
@@ -300,7 +382,7 @@ export const createDatabase = defineCapability({
         },
         internal: { host: created.service.appName, port, from: "apps on the same server" },
         public: created.service.publicPort
-          ? { host: server?.address ?? "the server's public IP", port: created.service.publicPort }
+          ? { host: address ?? "the server's public IP", port: created.service.publicPort }
           : { note: created.service.publicPortNote ?? "Not public." },
         password:
           "Generated and stored by Nearzero. The person sees it and the full connection URLs on the database's page.",
@@ -421,6 +503,8 @@ export const addHostname = defineCapability({
 export const moreServiceCapabilities = [
   createComposeFromYaml,
   createComposeFromRepository,
+  listTemplates,
+  createFromTemplateCapability,
   createDatabase,
   addHostname,
 ];

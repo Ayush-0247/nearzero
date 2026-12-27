@@ -50,6 +50,8 @@ let owner: Browser;
 /** Runs the fake is carrying out, by run id; task.stop resolves them. */
 const live = new Map<string, () => void>();
 let holdRuns = false;
+/** A test has taken the runner away on purpose, so nothing else brings it back. */
+let away = false;
 let keepAlive: ReturnType<typeof setInterval> | null = null;
 
 beforeAll(async () => {
@@ -95,6 +97,7 @@ beforeAll(async () => {
   // The fake runner sends no heartbeats; a cheap command now and then keeps its link from going
   // quiet (35 seconds) on a slow machine.
   keepAlive = setInterval(() => {
+    if (away) return;
     if (!h.services.runners.isOnline("host")) void runner.reconnect().catch(() => {});
     else void h.services.runners.command("host", "router.ensure", {}).catch(() => {});
   }, 5_000);
@@ -746,6 +749,36 @@ describe("a run that falls due while its server restarts (spec 46.7)", () => {
       .execute();
     await due();
     expect((await read(second)).status).toBe("succeeded");
+  });
+});
+
+describe("a run that falls due right after Nearzero started", () => {
+  test("waits for its server's runner instead of failing", async () => {
+    const created = await owner.post("/tasks", {
+      ...BASE,
+      name: "On the server",
+      place: "host",
+      script: "true",
+    });
+    expect(created.status).toBe(201);
+    const run = (await owner.post(`/tasks/${created.body.task.id}/run`, {})).body.run;
+    const hub = h.services.runners;
+    away = true;
+    runner.disconnect();
+    hub.expectRunners(20_000);
+    const back = setTimeout(() => void runner.reconnect(), 500);
+    try {
+      await runJobs();
+    } finally {
+      clearTimeout(back);
+      hub.expectRunners(0);
+      if (!hub.isOnline("host")) await runner.reconnect();
+      away = false;
+    }
+    expect((await owner.get(`/task-runs/${run.id}`)).body.run).toMatchObject({
+      status: "succeeded",
+      error: null,
+    });
   });
 });
 

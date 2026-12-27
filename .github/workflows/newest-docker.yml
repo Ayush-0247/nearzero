@@ -28,12 +28,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [runner, deploys, domains, backups, m10, compose, install, uninstall]
+        suite: [runner, deploys, domains, backups, moves, m10, compose, install, uninstall]
         docker: [newest, 29-classic]
         # Setting up an Ubuntu server and restarting it from Nearzero (spec 46.7). Setup installs
         # Docker's newest release there itself, so it runs once.
         include:
           - suite: restart
+            docker: newest
+          # Every template pulled, deployed and answering (spec 56). What it tests is the apps,
+          # so one Docker is enough.
+          - suite: templates
             docker: newest
     # The suites that run a control plane in this job keep their throwaway databases here.
     services:

@@ -3,20 +3,24 @@ import type { Db } from "../db/database.ts";
 import { schedulesStartedAt } from "../jobs/started.ts";
 import type { Logger } from "../log.ts";
 import { emitLateBackup } from "./events.ts";
-import { loadScheduleContext, serverTimeZone } from "./schedules.ts";
+import { loadScheduleContext, movedNextRun, serverTimeZone } from "./schedules.ts";
 
 /**
  * Late backups (spec 53.1): a schedule whose run was due more than an hour ago, with none
  * finished since. It covers what a failed run's own message can't: a run that never started,
  * because Nearzero was stopped when it was due or because it is still waiting. A run that failed
- * isn't late, and nothing is while a backup or restore of the service is running.
+ * isn't late, and nothing is while a backup or restore of the service is running, or in the moment
+ * between one's end and the start of the one that waited for it.
  */
 
 export const LATE_AFTER_MS = 60 * 60_000;
+/** How long a waiting run may take to start once the one it waited for has ended. */
+const HANDOVER_MS = 60_000;
 
 /**
  * When the run a schedule is waiting for was due, or null when it isn't late. `countsFrom` is the
- * end of its last finished run, or when it was added, switched on or given another time.
+ * end of its last finished run, or when it was added, switched on or given another time (by hand,
+ * or by its server's time zone changing).
  */
 export function lateSince(cron: string, countsFrom: Date, zone: string, now: Date): Date | null {
   // A run due after `countsFrom` can't be an hour late yet.
@@ -45,7 +49,7 @@ export async function lateBackups(
   let query = db
     .selectFrom("backup_schedule as s")
     .innerJoin("service as v", "v.id", "s.service_id")
-    .select(["s.id", "s.cron", "s.expected_from", "s.late_told", "v.server_id"])
+    .select(["s.id", "s.cron", "s.next_run_at", "s.expected_from", "s.late_told", "v.server_id"])
     .select((eb) =>
       eb
         .selectFrom("backup_run as r")
@@ -57,19 +61,25 @@ export async function lateBackups(
     )
     .where("s.enabled", "=", true)
     .where("v.deleting_run_id", "is", null)
+    // Held while its project moves to another workspace (spec 55.5).
+    .where("v.moving_id", "is", null)
     .where("s.expected_from", "<", new Date(now.getTime() - LATE_AFTER_MS))
-    .where(({ eb, exists, not }) =>
-      not(
-        exists(
-          eb
-            .selectFrom("backup_run as busy")
-            .select("busy.id")
-            .whereRef("busy.service_id", "=", "s.service_id")
-            .where("busy.operation", "!=", "test")
-            .where("busy.status", "=", "running"),
-        ),
-      ),
-    );
+    .where(({ eb, and, exists, not, or }) => {
+      const runs = eb
+        .selectFrom("backup_run as busy")
+        .select("busy.id")
+        .whereRef("busy.service_id", "=", "s.service_id")
+        .where("busy.operation", "!=", "test");
+      return not(
+        or([
+          exists(runs.where("busy.status", "=", "running")),
+          and([
+            exists(runs.where("busy.status", "=", "queued")),
+            exists(runs.where("busy.finished_at", ">", new Date(now.getTime() - HANDOVER_MS))),
+          ]),
+        ]),
+      );
+    });
   if (options.serviceId) query = query.where("s.service_id", "=", options.serviceId);
   const zones = new Map<string | null, string>();
   const late: LateBackup[] = [];
@@ -79,6 +89,8 @@ export async function lateBackups(
       zone = await serverTimeZone(db, row.server_id);
       zones.set(row.server_id, zone);
     }
+    // The next tick moves its next time to the new zone and counts from then.
+    if (movedNextRun(row, zone, now)) continue;
     const finished = row.last_finished ? new Date(row.last_finished as Date).getTime() : 0;
     const from = new Date(Math.max(new Date(row.expected_from).getTime(), finished));
     const dueAt = lateSince(row.cron, from, zone, now);

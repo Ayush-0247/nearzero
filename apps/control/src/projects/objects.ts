@@ -18,12 +18,19 @@ export function isOurId(id: string): boolean {
   return UUID.test(id);
 }
 
-export function projectTarget(id: string): AccessTarget {
-  return { kind: "project", id };
+const held = (movingId: string | null | undefined) => (movingId ? { moving: true } : {});
+
+/** `movingId`: the move that holds it (spec 55.5), when the caller loaded it. */
+export function projectTarget(id: string, movingId?: string | null): AccessTarget {
+  return { kind: "project", id, ...held(movingId) };
 }
 
-export function environmentTarget(row: { id: string; project_id: string }): AccessTarget {
-  return { kind: "environment", id: row.id, projectId: row.project_id };
+export function environmentTarget(row: {
+  id: string;
+  project_id: string;
+  moving_id?: string | null;
+}): AccessTarget {
+  return { kind: "environment", id: row.id, projectId: row.project_id, ...held(row.moving_id) };
 }
 
 /**
@@ -35,6 +42,7 @@ export function serviceTarget(row: {
   project_id: string;
   environment_id: string;
   preview_of?: string | null;
+  moving_id?: string | null;
 }): AccessTarget {
   return {
     kind: "service",
@@ -42,6 +50,7 @@ export function serviceTarget(row: {
     projectId: row.project_id,
     environmentId: row.environment_id,
     ...(row.preview_of ? { previewOf: row.preview_of } : {}),
+    ...held(row.moving_id),
   };
 }
 
@@ -52,11 +61,11 @@ export function registerProjectObjects(registry: ObjectRegistry): void {
       if (wanted.length === 0) return [];
       const rows = await db
         .selectFrom("project")
-        .select("id")
+        .select(["id", "moving_id"])
         .where("workspace_id", "=", workspaceId)
         .where("id", "in", wanted)
         .execute();
-      return rows.map((row) => projectTarget(row.id));
+      return rows.map((row) => projectTarget(row.id, row.moving_id));
     },
   });
   registry.register("environment", {
@@ -64,10 +73,11 @@ export function registerProjectObjects(registry: ObjectRegistry): void {
       const wanted = ourIds(ids);
       if (wanted.length === 0) return [];
       const rows = await db
-        .selectFrom("environment")
-        .select(["id", "project_id"])
-        .where("workspace_id", "=", workspaceId)
-        .where("id", "in", wanted)
+        .selectFrom("environment as e")
+        .innerJoin("project as p", "p.id", "e.project_id")
+        .select(["e.id", "e.project_id", "p.moving_id"])
+        .where("e.workspace_id", "=", workspaceId)
+        .where("e.id", "in", wanted)
         .execute();
       return rows.map(environmentTarget);
     },
@@ -78,7 +88,7 @@ export function registerProjectObjects(registry: ObjectRegistry): void {
       if (wanted.length === 0) return [];
       const rows = await db
         .selectFrom("service")
-        .select(["id", "project_id", "environment_id", "preview_of"])
+        .select(["id", "project_id", "environment_id", "preview_of", "moving_id"])
         .where("workspace_id", "=", workspaceId)
         .where("id", "in", wanted)
         .execute();

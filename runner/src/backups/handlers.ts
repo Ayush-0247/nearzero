@@ -359,8 +359,9 @@ async function restoreDatabase(
     const size = statSize(stat?.stdout ?? "");
     if (!size) throw new BackupStepError("The backup file is empty, so nothing was restored.");
     // Nothing is touched until the whole file has been read once and found whole.
+    const roles = fresh !== null && params.kind === "postgres";
     const [checked] = await steps(helpers, [
-      checkStep(image, params.kind, params.destination, params.key),
+      checkStep(image, params.kind, params.destination, params.key, { roles }),
     ]);
     const format = checkedFormat(checked?.stdout ?? "");
     if (!format) throw new BackupStepError("The backup file's format couldn't be told.");
@@ -416,8 +417,20 @@ async function restoreDatabase(
       await loadLibsqlDump(helpers, image, target, scratch);
       return { bytes: size, format };
     }
-    if (fresh?.rolesFrom && params.kind === "postgres") {
-      await bringRoles(helpers, target, fresh.rolesFrom);
+    if (roles) {
+      await bringRoles(
+        helpers,
+        target,
+        {
+          toolsImage: image,
+          scratch,
+          destination: params.destination,
+          key: params.key,
+          format,
+          checked: checked?.stdout ?? "",
+        },
+        fresh.rolesFrom,
+      );
     }
     await steps(
       helpers,
@@ -430,7 +443,7 @@ async function restoreDatabase(
             params.key,
             format as "sql" | "pgdump" | "mongodb",
             params.sourceDatabase,
-            { keepUsers: fresh !== null },
+            { fresh: fresh !== null },
           ),
         ],
         scratch,

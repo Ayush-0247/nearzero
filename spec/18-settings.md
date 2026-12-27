@@ -32,7 +32,7 @@ For everyone, with administrator controls marked below.
 - **Version** (the running Nearzero version) and, when decision D4's update check is accepted, "Update available: <version>" with the install command to run.
 - **Server IP** (with Copy). Instance administrators can correct it when detection was wrong (today this control is unreachable, though the domain wizard points to it).
 - **Public URL** of the console, and **Configure public domain** for instance administrators ([10](10-domains-and-certificates.md) 10.9).
-- **Deploying to the Nearzero host** (instance administrators): which workspaces besides the first may deploy to the host. Default: none (G3 in [24](24-known-gaps.md)).
+- **Apps on this server** (instance administrators): whether new services may go on the Nearzero host, off by default (58.1), and which workspaces besides the first may deploy there. Default: none (G3 in [24](24-known-gaps.md)).
 - **Monitoring** for the Nearzero host ([14](14-monitoring.md) 14.2), for people who may see it.
 
 ## 18.3 Router files

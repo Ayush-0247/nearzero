@@ -1,0 +1,28 @@
+---
+import type { ServerTarget } from "../../lib/data/index.ts";
+import Button from "../ui/Button.astro";
+
+/**
+ * Nearzero's own server among the servers, while apps may run on it (spec 58.2). It has no SSH
+ * key or setup of its own, so the card only says what it is and links to its settings.
+ */
+interface Props {
+  host: ServerTarget;
+  /** Settings -> About Nearzero, for whoever may see it. */
+  settings: string | null;
+}
+
+const { host, settings } = Astro.props;
+const ready = host.readiness === "ready";
+---
+
+<article class="nz-card nz-server-card nz-server-card--host" data-host-card>
+  <div class="nz-server-card-head">
+    <span class="nz-server-name">{host.name}</span>
+    <span class="nz-server-state" data-status={ready ? "ok" : "warn"}>{ready ? "Ready" : "Not connected"}</span>
+  </div>
+  <div class="nz-server-card-foot">
+    <p class="nz-server-meta nz-small nz-dim">Runs Nearzero and your apps</p>
+    {settings && <Button variant="outline" href={settings}>Settings</Button>}
+  </div>
+</article>

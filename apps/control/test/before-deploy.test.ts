@@ -89,6 +89,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   runner.releaseCommands();
+  runner.commandCreate = null;
   Object.assign(beforeDeploy, defaults);
 });
 
@@ -335,6 +336,138 @@ describe("a command before going live (spec 54)", () => {
     expect(runs()).toHaveLength(1);
     expect(leftovers()).toHaveLength(0);
     expect(await logOf(second)).toContain("still running from before Nearzero restarted");
+  });
+
+  /** A command's container that Nearzero left, running or not. */
+  async function leftBehind(id: string, state: "running" | "exited") {
+    const left: FakeContainer = {
+      ...(serving()[0] as FakeContainer),
+      id: "left0000000",
+      name: "left-before",
+      state,
+      labels: { [BEFORE_DEPLOY_LABEL]: id },
+    };
+    runner.containers.set(left.id, left);
+    if (state === "running") runner.runCommand(left);
+    return left;
+  }
+
+  test("cancelling a deploy that waits for one from before a restart stops that one", async () => {
+    const id = await app();
+    const first = await deploy(id);
+    runner.holdCommands();
+    const left = await leftBehind(id, "running");
+    runner.commands.length = 0;
+    const second = await start(id);
+    const running = worker.runOnce();
+    await eventually("the wait", () =>
+      runner.commands.some(
+        ({ kind, params }) => kind === "container.inspect" && params.id === left.id,
+      ),
+    );
+    await owner.post(`/deployments/${second}/cancel`, {});
+    await running;
+    expect(await statusOf(second)).toBe("cancelled");
+    expect(await statusOf(first)).toBe("active");
+    expect(left.state).toBe("exited");
+    expect(leftovers()).toHaveLength(0);
+    expect(runs()).toHaveLength(0);
+    expect(serving()).toHaveLength(1);
+  });
+
+  test("cancelling while its container is being made leaves none behind", async () => {
+    const id = await app();
+    await deploy(id);
+    let made = () => {};
+    runner.commandCreate = new Promise((resolve) => {
+      made = resolve;
+    });
+    const before = runs().length;
+    const second = await start(id);
+    const running = worker.runOnce();
+    await eventually("the container", () => runs().length === before + 1);
+    await owner.post(`/deployments/${second}/cancel`, {});
+    await Bun.sleep(50);
+    made();
+    await running;
+    expect(await statusOf(second)).toBe("cancelled");
+    expect(leftovers()).toHaveLength(0);
+    expect(serving()).toHaveLength(1);
+  });
+
+  test("the next deploy of any kind removes one a stopped Nearzero left", async () => {
+    const id = await app();
+    runner.headCommit = "a".repeat(40);
+    const first = await deploy(id);
+    await leftBehind(id, "exited");
+    await owner.post(`/services/${id}/reload`, {});
+    await runJobs();
+    expect(leftovers()).toHaveLength(0);
+    // A Reload waits for one that still runs, like any other deploy.
+    runner.holdCommands();
+    const left = await leftBehind(id, "running");
+    await owner.post(`/services/${id}/reload`, {});
+    const running = worker.runOnce();
+    await Bun.sleep(200);
+    expect(left.state).toBe("running");
+    runner.releaseCommands();
+    await running;
+    await runJobs();
+    expect(leftovers()).toHaveLength(0);
+    // Also once the app has no such command any more, and on a rollback.
+    await owner.patch(`/services/${id}/deploy-settings`, { beforeCommand: "" });
+    runner.headCommit = "b".repeat(40);
+    await leftBehind(id, "exited");
+    await deploy(id);
+    expect(leftovers()).toHaveLength(0);
+    await leftBehind(id, "exited");
+    await owner.post(`/deployments/${first}/rollback`, {});
+    await runJobs();
+    expect(leftovers()).toHaveLength(0);
+    expect(serving()).toHaveLength(1);
+  });
+
+  test("a deploy cut off by a restart waits for its server's runner to be back", async () => {
+    const id = await app();
+    await deploy(id);
+    const second = await start(id);
+    const job = await h.test.db
+      .selectFrom("job")
+      .select("id")
+      .where(sql<string>`payload->>'deploymentId'`, "=", second)
+      .executeTakeFirstOrThrow();
+    await h.test.db.updateTable("job").set({ attempts: 1 }).where("id", "=", job.id).execute();
+    await h.test.db
+      .updateTable("deployment")
+      .set({ status: "building", started_at: new Date(), job_id: job.id })
+      .where("id", "=", second)
+      .execute();
+    runner.disconnect();
+    const running = worker.runOnce();
+    await Bun.sleep(400);
+    expect(await statusOf(second)).toBe("building");
+    await runner.reconnect();
+    await running;
+    await runJobs();
+    expect(await statusOf(second)).toBe("active");
+    expect(await logOf(second)).toContain("Nearzero stopped during this deploy");
+  });
+
+  test("a start that fails for another reason than a missing shell says that reason", async () => {
+    const id = await app();
+    await deploy(id);
+    runner.extraHandlers.set("container.start", async () => {
+      throw new Error('error mounting "/srv/a" to rootfs at "/a": no such file or directory');
+    });
+    try {
+      const failed = await deploy(id);
+      const log = await logOf(failed);
+      expect(log).toContain('couldn\'t start: error mounting "/srv/a"');
+      expect(log).not.toContain("has no shell");
+      expect(leftovers()).toHaveLength(0);
+    } finally {
+      runner.extraHandlers.delete("container.start");
+    }
   });
 
   test("without one, a deploy creates no other container", async () => {

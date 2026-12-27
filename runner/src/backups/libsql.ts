@@ -1,6 +1,13 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are the shell's own ${NAME} syntax.
 import type { DockerClient } from "../docker/client.ts";
-import { type DatabaseTarget, libsqlExchangeStep } from "./database-steps.ts";
 import {
+  type DatabaseTarget,
+  LIBSQL_SCRIPT_FILE,
+  libsqlExchangeStep,
+  libsqlRequestHead,
+} from "./database-steps.ts";
+import {
+  HELPER_FILES_DIR,
   type HelperContext,
   type HelperStep,
   readScratchFile,
@@ -20,8 +27,10 @@ import {
 /** Dumps larger than this are refused (the request is built in memory). */
 export const LIBSQL_RESTORE_MAX_BYTES = 512 * 1024 * 1024;
 
-const LIST_OBJECTS =
-  "SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view', 'trigger') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE 'libsql\\_%' ESCAPE '\\' AND name NOT LIKE '\\_litestream%' ESCAPE '\\'";
+const NOT_ITS_OWN =
+  "name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE 'libsql\\_%' ESCAPE '\\' AND name NOT LIKE '\\_litestream%' ESCAPE '\\'";
+const LIST_OBJECTS = `SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view', 'trigger') AND ${NOT_ITS_OWN}`;
+const COUNT_TABLES = `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND ${NOT_ITS_OWN}`;
 
 interface PipelineResult {
   type: "ok" | "error";
@@ -229,6 +238,72 @@ export async function listObjects(
     index,
   );
   return objectsFrom(listed);
+}
+
+/**
+ * The script that counts the tables of every namespace in a data folder (spec 53.2). libSQL takes
+ * the namespace from the first part of the request's Host; a folder it doesn't know as one (404,
+ * left by a namespace deleted since) is passed over, and one it can't read stops the count.
+ */
+export function countNamespacesScript(target: Pick<DatabaseTarget, "host" | "port">): string {
+  const files = HELPER_FILES_DIR;
+  return [
+    "exec </dev/null",
+    'S="${NZ_STATUS:-/tmp/nz-status}"; mkdir -p "$S"',
+    `find "\${NZ_DATA:-/data}" -mindepth 3 -maxdepth 3 -type d -path '*/dbs/*' | sort > "$S/folders"`,
+    "tables=0; namespaces=0",
+    "while IFS= read -r folder; do",
+    '  name="${folder##*/}"',
+    '  case "$name" in *[!A-Za-z0-9_-]*) echo "Passed over $name: not a name a request can carry." >&2; continue ;; esac',
+    `  sed "s/^Host: [^.]*/Host: $name/" "\${NZ_FILES:-${files}}/request" > "$S/request"`,
+    `  NZ_STATUS="$S" nc ${target.host} ${target.port} -e sh "\${NZ_FILES:-${files}}/${LIBSQL_SCRIPT_FILE}"`,
+    '  status=$(head -n 1 "$S/answer")',
+    '  case "$status" in',
+    '    "HTTP/1."?" 200"*) ;;',
+    '    "HTTP/1."?" 404"*) echo "Passed over $name: libSQL has no such namespace." >&2; continue ;;',
+    '    *) echo "The namespace $name couldn\'t be read. libSQL answered: $status" >&2; exit 22 ;;',
+    "  esac",
+    `  count=$(sed -n 's/.*"rows":\\[\\[{"type":"integer","value":"\\([0-9]*\\)"}\\]\\].*/\\1/p' "$S/answer")`,
+    '  [ -n "$count" ] || { echo "The namespace $name couldn\'t be read. libSQL answered: $(tail -n 1 "$S/answer" | cut -c 1-500)" >&2; exit 22; }',
+    "  tables=$((tables + count)); namespaces=$((namespaces + 1))",
+    'done < "$S/folders"',
+    '[ "$namespaces" -gt 0 ] || { echo "The data folder holds no namespace libSQL can read." >&2; exit 22; }',
+    'echo "Namespaces read: $namespaces." >&2',
+    'echo "$tables"',
+    "",
+  ].join("\n");
+}
+
+/** One connection: the request goes out, and the whole answer is kept. */
+const NAMESPACE_EXCHANGE = 'cat "$NZ_STATUS/request"; cat > "$NZ_STATUS/answer"\n';
+
+/** Counts the tables of every namespace in the data volume of a running libSQL. */
+export function countNamespacesStep(
+  toolsImage: string,
+  target: DatabaseTarget,
+  volume: string,
+): HelperStep {
+  const body = pipelineBody([{ type: "execute", stmt: { sql: COUNT_TABLES } }]);
+  return {
+    title: "Counting the tables in every namespace",
+    image: toolsImage,
+    network: target.network,
+    argv: ["sh", `${HELPER_FILES_DIR}/count.sh`],
+    env: { HOME: "/tmp" },
+    mounts: [{ source: volume, target: "/data", readOnly: true }],
+    captureStdout: true,
+    files: [
+      {
+        name: "request",
+        content: `${libsqlRequestHead(
+          { ...target, host: "namespace.nearzero" },
+          { method: "POST", path: "/v2/pipeline", bodyBytes: Buffer.byteLength(body) },
+        )}${body}`,
+      },
+      { name: LIBSQL_SCRIPT_FILE, content: NAMESPACE_EXCHANGE },
+      { name: "count.sh", content: countNamespacesScript(target) },
+    ],
+  };
 }
 
 /** Replaces the libSQL database's contents with the dump in the scratch volume (dump.sql). */

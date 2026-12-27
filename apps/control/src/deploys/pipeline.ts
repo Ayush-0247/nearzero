@@ -73,7 +73,7 @@ import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
 import { applicationApplied, databaseApplied, readApplied, reloadApplied } from "./applied.ts";
-import { BeforeDeployFailure, runBeforeDeploy } from "./before-deploy.ts";
+import { BeforeDeployFailure, clearBeforeDeploy, runBeforeDeploy } from "./before-deploy.ts";
 import { fetchGitSource } from "./git-fetch.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { HostnameAnswer } from "./hostnames.ts";
@@ -1202,6 +1202,7 @@ async function deployApplication(
   if (conflicts.length > 0) throw new DeployFailure(conflicts.join(" "));
 
   await removeLeftovers(ctx, service.id);
+  await clearBeforeDeploy(ops, log, service.id);
   const old = (await ops.serviceContainers(service.id)).filter(
     (container) => container.labels[NEARZERO_LABELS.deployment] !== deployment.id,
   );

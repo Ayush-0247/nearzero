@@ -36,6 +36,7 @@ import {
   canUsePlace,
   type PlaceChoices,
   placeChoices,
+  refuseWhileMoving,
   resolvePlace,
   serviceLabel,
 } from "./places.ts";
@@ -518,6 +519,7 @@ export async function deleteTask(
   taskId: string,
 ): Promise<void> {
   const row = await taskFor(services, actor, taskId);
+  await refuseWhileMoving(actor, row.service_id);
   const open = await services.db
     .selectFrom("task_run")
     .select("id")
@@ -576,7 +578,7 @@ async function runFor(
   services: ControlServices,
   actor: WorkspaceActor,
   runId: string,
-): Promise<TaskRunRow & { task_workspace_id: string | null }> {
+): Promise<TaskRunRow & { task_workspace_id: string | null; task_service_id: string | null }> {
   if (!isOurId(runId)) throw new AppError("not_found", TASK_MESSAGES.runNotFound);
   const run = await services.db
     .selectFrom("task_run")
@@ -592,7 +594,7 @@ async function runFor(
     if (error instanceof AppError && error.message === TASK_MESSAGES.notYourHostTask) throw error;
     throw new AppError("not_found", TASK_MESSAGES.runNotFound);
   }
-  return { ...run, task_workspace_id: task.workspace_id };
+  return { ...run, task_workspace_id: task.workspace_id, task_service_id: task.service_id };
 }
 
 /** Stops a running run ("Run stopped"); it ends as Stopped. */
@@ -602,6 +604,7 @@ export async function stopTaskRun(
   runId: string,
 ): Promise<TaskRunView> {
   const run = await runFor(services, actor, runId);
+  await refuseWhileMoving(actor, run.task_service_id);
   if (!isOpenTaskRun(run.status)) {
     throw new AppError("conflict", "This run isn't running any more.");
   }

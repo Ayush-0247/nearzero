@@ -1,15 +1,22 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { PRIVATE_NETWORK } from "@nearzero/shared";
-import { interpolateModel, isObject, type Model, servicesOf, volumeEntry } from "./model.ts";
+import {
+  extendsHere,
+  interpolateModel,
+  isObject,
+  type Model,
+  servicesOf,
+  volumeEntry,
+} from "./model.ts";
 
 /**
  * Options in a Compose file that reach past its own containers into the server (spec 07 7.3,
  * 24 G3): the host's network or namespaces, privileged mode, the Docker socket, files and folders
  * of the server outside the service's own folder, added capabilities, devices, switched-off
- * security protections, and Docker objects that other stacks share. On the Nearzero host they
- * are refused for anyone but instance administrators (host-policy.ts); elsewhere Preview and the
- * deploy log warn about them.
+ * security protections, Docker objects that other stacks share, and the names Nearzero's own
+ * containers answer to. On the Nearzero host they are refused for anyone but instance
+ * administrators (host-policy.ts); elsewhere Preview and the deploy log warn about them.
  *
  * Detection reads the file after interpolation with the service's real variables, so a path
  * like ${DATA_DIR}:/data is checked where it actually points. A variable that isn't set makes a
@@ -35,6 +42,7 @@ export const FINDING_KINDS = [
   "devices",
   "security-options",
   "shared-resource",
+  "own-names",
   "other-files",
 ] as const;
 export type FindingKind = (typeof FINDING_KINDS)[number];
@@ -49,6 +57,7 @@ export const FINDING_LABELS: Record<FindingKind, string> = {
   devices: "Devices",
   "security-options": "Security protections off",
   "shared-resource": "Shared Docker objects",
+  "own-names": "Nearzero's own names",
   "other-files": "Other Compose files",
 };
 
@@ -229,14 +238,52 @@ function digest(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 24);
 }
 
-/** Inner services another one borrows from: extends (same file), volumes_from, service: modes. */
-function sameFileBases(service: Record<string, unknown>): string[] {
-  const out: string[] = [];
-  if (typeof service.extends === "string") out.push(service.extends);
-  if (isObject(service.extends) && typeof service.extends.service === "string") {
-    if (service.extends.file === undefined) out.push(service.extends.service);
+/** The network a top-level entry stands for, in either spelling of an external one. */
+function networkName(key: string, options: Record<string, unknown>, appName: string): string {
+  if (typeof options.name === "string" && options.name !== "") return options.name;
+  if (isObject(options.external) && typeof options.external.name === "string") {
+    return options.external.name;
   }
-  return out;
+  return options.external ? key : `${appName}_${key}`;
+}
+
+/**
+ * A name of one of Nearzero's own containers (nearzero-control, nearzero1-postgres, ...). Docker
+ * gives a container's host name and aliases to every container on its networks, and stacks with a
+ * hostname share one with Nearzero's console and router: such a name would take their traffic.
+ */
+function ownName(name: string, appName: string): boolean {
+  const lower = name.toLowerCase();
+  return /^nearzero\d*(-|$)/.test(lower) && !lower.startsWith(appName);
+}
+
+/** The names a service answers to on the private network, when the file itself joins it. */
+function privateNames(
+  name: string,
+  service: Record<string, unknown>,
+  privateKeys: ReadonlySet<string>,
+): string[] {
+  if (service.network_mode === PRIVATE_NETWORK) return [name];
+  if (service.network_mode !== undefined) return [];
+  const networks = service.networks ?? ["default"];
+  const joined = Array.isArray(networks)
+    ? networks.map((key) => [String(key), null] as const)
+    : Object.entries(isObject(networks) ? networks : {});
+  return joined
+    .filter(([key]) => privateKeys.has(key))
+    .flatMap(([, options]) => [name, ...strings(isObject(options) ? options.aliases : null)]);
+}
+
+/** The folder a build cache of type local is read from or written to. */
+function localCachePath(entry: string): string | null {
+  const fields = new Map(
+    entry.split(",").map((field) => {
+      const at = field.indexOf("=");
+      return [field.slice(0, at).trim(), field.slice(at + 1).trim()] as const;
+    }),
+  );
+  if (fields.get("type") !== "local") return null;
+  return fields.get("dest") ?? fields.get("src") ?? null;
 }
 
 /** The services whose mounts, network or processes this one borrows, with what it borrows. */
@@ -296,14 +343,15 @@ export function findPrivileged(
     if (known) return known;
     const chain: unknown[] = [];
     const visited = new Set<string>();
-    let next: string[] = [name];
+    const next: string[] = [name];
     while (next.length > 0) {
       const current = next.shift() as string;
       if (visited.has(current)) continue;
       visited.add(current);
       const definition = inner.get(current);
       chain.push([current, definition ?? null]);
-      if (definition) next = [...next, ...sameFileBases(definition)];
+      const base = definition ? extendsHere(definition) : null;
+      if (base !== null) next.push(base);
     }
     // A service that reads env files (Nearzero's own among them) gets the variables' values.
     const readsEnvFiles = chain.some(
@@ -364,6 +412,16 @@ export function findPrivileged(
     );
   };
 
+  const networks = Object.entries(isObject(resolved.networks) ? resolved.networks : {}).map(
+    ([key, value]) => {
+      const options = isObject(value) ? value : {};
+      return { key, options, actual: networkName(key, options, context.appName) };
+    },
+  );
+  const privateKeys = new Set(
+    networks.filter(({ actual }) => actual === PRIVATE_NETWORK).map(({ key }) => key),
+  );
+
   for (const [name, service] of servicesOf(resolved)) {
     const mode = (key: string) =>
       typeof service[key] === "string" ? (service[key] as string) : "";
@@ -381,6 +439,34 @@ export function findPrivileged(
         name,
         `network_mode:${network}`,
         `${name} joins the network of another container (network_mode: ${network}).`,
+      );
+    } else if (
+      !["", "none", "bridge", "default", PRIVATE_NETWORK].includes(network) &&
+      !network.startsWith("service:") &&
+      !network.startsWith(context.appName)
+    ) {
+      add(
+        "shared-resource",
+        name,
+        `network_mode:${network}`,
+        `${name} joins ${network.replaceAll(UNSET, "") || "a network"}, a network outside this stack (network_mode).`,
+      );
+    }
+    for (const answers of [mode("hostname"), ...privateNames(name, service, privateKeys)]) {
+      if (!ownName(answers, context.appName)) continue;
+      add(
+        "own-names",
+        name,
+        `name:${answers.toLowerCase()}`,
+        `${name} answers to ${answers}, a name of Nearzero's own containers.`,
+      );
+    }
+    if (truthy(service.use_api_socket)) {
+      add(
+        "docker-socket",
+        name,
+        "use_api_socket",
+        `${name} is given the Docker socket (use_api_socket): control of every container on the server.`,
       );
     }
     for (const key of ["pid", "ipc"] as const) {
@@ -595,6 +681,17 @@ export function findPrivileged(
           );
         }
       }
+      for (const cache of [...strings(settings.cache_from), ...strings(settings.cache_to)]) {
+        const path = localCachePath(cache);
+        if (path) {
+          checkPath(
+            name,
+            path,
+            (where) => `${name} keeps its build cache in ${where}.`,
+            `cache:${path}`,
+          );
+        }
+      }
       for (const ssh of strings(settings.ssh)) {
         const path = ssh.split("=").slice(1).join("=");
         if (path)
@@ -668,12 +765,8 @@ export function findPrivileged(
       );
     }
   }
-  for (const [key, value] of Object.entries(isObject(resolved.networks) ? resolved.networks : {})) {
-    const options = isObject(value) ? value : {};
+  for (const { key, options, actual } of networks) {
     const fingerprint = sectionFingerprint("networks", key);
-    const external = options.external === true || isObject(options.external);
-    const named = typeof options.name === "string" ? options.name : null;
-    const actual = named ?? key;
     if (typeof options.driver === "string" && /^(host|macvlan|ipvlan)$/.test(options.driver)) {
       add(
         "host-network",
@@ -683,7 +776,7 @@ export function findPrivileged(
         { fingerprint },
       );
     }
-    if ((external || named) && actual !== PRIVATE_NETWORK && !actual.startsWith(context.appName)) {
+    if (actual !== PRIVATE_NETWORK && !actual.startsWith(context.appName)) {
       add(
         "shared-resource",
         null,

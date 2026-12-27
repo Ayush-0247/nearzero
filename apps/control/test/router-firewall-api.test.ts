@@ -12,7 +12,7 @@ import { HIDDEN, type HiddenBeside, hiddenBeside } from "./support/hidden-beside
  * Infrastructure → Firewall (spec 37.2, 37.3): a server's firewall is kept as what it runs
  * (published) and a draft. Saving checks the revision the page started from; Publish sends the
  * whole published firewall to the server's runner as `router-firewall.apply`, now if it is
- * connected and when it connects otherwise; strict mode applies at once. Mia may see Nolimit
+ * connected and when it connects otherwise; strict mode applies at once. Mia may see Norwood
  * but not manage it, so she reads its firewall and changes nothing.
  */
 
@@ -23,7 +23,7 @@ let path: string;
 
 beforeAll(async () => {
   w = await hiddenBeside();
-  path = `/servers/${w.nolimit}/firewall`;
+  path = `/servers/${w.norwood}/firewall`;
 }, 180_000);
 
 afterAll(async () => {
@@ -39,13 +39,13 @@ const withScanner = (): FirewallConfig => {
   return config;
 };
 
-/** Nolimit's runner, once connected: it keeps every firewall it is sent. */
+/** Norwood's runner, once connected: it keeps every firewall it is sent. */
 let runner: FakeRunner | null = null;
 const applied: RouterFirewallSpec[] = [];
 let answer: () => unknown = () => ({ applied: true, restarting: false });
 
-async function connectNolimit() {
-  runner = await FakeRunner.connect(w.harness.test.db, w.harness.services.runners, w.nolimit);
+async function connectNorwood() {
+  runner = await FakeRunner.connect(w.harness.test.db, w.harness.services.runners, w.norwood);
   runner.extraHandlers.set("router-firewall.apply", async (params) => {
     applied.push(params.spec as RouterFirewallSpec);
     return answer();
@@ -57,7 +57,7 @@ describe("a server's Firewall (spec 37.2, 37.3)", () => {
     const owner = await w.owner.get(path);
     expect(owner.status).toBe(200);
     expect(owner.body.firewall).toMatchObject({
-      target: w.nolimit,
+      target: w.norwood,
       canEdit: true,
       draft: null,
       revision: 0,
@@ -132,7 +132,7 @@ describe("a server's Firewall (spec 37.2, 37.3)", () => {
       .executeTakeFirstOrThrow();
     expect(JSON.stringify(audit.details)).toContain("203.0.113.9");
 
-    await connectNolimit();
+    await connectNorwood();
     {
       const deadline = Date.now() + 10_000;
       while (applied.length === 0 && Date.now() < deadline) await Bun.sleep(25);
@@ -229,7 +229,7 @@ describe("a server's Firewall (spec 37.2, 37.3)", () => {
           host: `${label}.example.net`,
           source: "own",
           service_id: service,
-          target: w.nolimit,
+          target: w.norwood,
           dns: null as never,
         })
         .execute();
@@ -268,12 +268,12 @@ describe("a server's Firewall (spec 37.2, 37.3)", () => {
       ],
       mainSettings: null,
     }));
-    const files = await w.mia.get(`/servers/${w.nolimit}/router-files`);
+    const files = await w.mia.get(`/servers/${w.norwood}/router-files`);
     expect(files.status).toBe(200);
     expect(files.body.files.map((file: { name: string }) => file.name)).toEqual([
       "nearzero-middlewares.yml",
     ]);
-    const all = await w.owner.get(`/servers/${w.nolimit}/router-files`);
+    const all = await w.owner.get(`/servers/${w.norwood}/router-files`);
     expect(all.body.files.map((file: { name: string }) => file.name)).toContain(
       "nearzero-firewall.yml",
     );

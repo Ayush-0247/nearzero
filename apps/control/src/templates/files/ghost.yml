@@ -1,0 +1,40 @@
+services:
+  ghost:
+    image: ghost:6.85.1-alpine
+    restart: unless-stopped
+    expose: ["2368"]
+    environment:
+      url: ${NEARZERO_URL}
+      database__client: mysql
+      database__connection__host: db
+      database__connection__user: ghost
+      database__connection__password: ${DB_PASSWORD:?}
+      database__connection__database: ghost
+      # Ghost emails a code when someone signs in on a new device. Set up email in Ghost, then
+      # remove this line to turn that on.
+      security__staffDeviceVerification: "false"
+    volumes:
+      - content:/var/lib/ghost/content
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: mysql:8.4.13
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ghost
+      MYSQL_USER: ghost
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      # Over TCP, which only answers once the first start has finished.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+volumes:
+  content: {}
+  database: {}

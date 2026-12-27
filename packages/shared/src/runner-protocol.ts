@@ -8,6 +8,7 @@ import { COMPOSE_STREAMING_COMMANDS, composeCommandSchemas } from "./runner-comp
 import { domainCommandSchemas } from "./runner-domains.ts";
 import { firewallCommandSchemas } from "./runner-firewall.ts";
 import { migrationCommandSchemas } from "./runner-migration.ts";
+import { moveCommandSchemas } from "./runner-moves.ts";
 import { screenshotCommandSchemas } from "./runner-screenshots.ts";
 import { TASK_STREAMING_COMMANDS, taskCommandSchemas } from "./runner-tasks.ts";
 import { uninstallCommandSchemas } from "./runner-uninstall.ts";
@@ -601,6 +602,8 @@ export const commandParamsSchemas = {
   ...accessLogCommandSchemas,
   // Moving a 0.1.x install to 1.0 (spec 29.5).
   ...migrationCommandSchemas,
+  // Copying a service's data to another server (spec 55.3; runner-moves.ts).
+  ...moveCommandSchemas,
   // Published ports in a remote server's host firewall (30b R2-13; runner-firewall.ts).
   ...firewallCommandSchemas,
   // The Firewall's rules in the router (spec 37.3; router-firewall.ts).

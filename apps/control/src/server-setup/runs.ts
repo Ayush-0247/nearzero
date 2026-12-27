@@ -20,6 +20,7 @@ import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { JobQueue } from "../jobs/queue.ts";
+import { refuseWhileServerMoves } from "../project-moves/held.ts";
 import { isOurId } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
@@ -338,6 +339,7 @@ export async function startSetup(
     if (await serverRestarting(trx, serverId, services.log)) {
       throw new AppError("conflict", SERVER_RESTART_TEXT.busy(server.name));
     }
+    await refuseWhileServerMoves(trx, server);
     const running = await latestRun(trx, serverId);
     let retried = false;
     if (running?.state === "running") {

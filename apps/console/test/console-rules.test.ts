@@ -140,7 +140,9 @@ describe("projects list (spec 5.1)", () => {
       isProduction: false,
     })),
     openEnvironmentId: null,
-    can: { update: true, delete: true, createEnvironment: true },
+    moving: false,
+    moveId: null,
+    can: { update: true, delete: true, createEnvironment: true, move: true },
   });
   const list = [make("beta", 2, 5), make("alpha", 1, 1), make("gamma", 3, 5)];
 

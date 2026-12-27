@@ -24,13 +24,13 @@ const FAILED = runnerUpdateFailedMessage(
 function server(runner: Partial<RunnerView>): ServerRecord {
   return {
     id: "srv_1",
-    name: "Nolimit",
+    name: "Norwood",
     description: "",
     address: "198.51.100.7",
     port: 22,
     sshUser: "ubuntu",
     sshKey: { id: "key_1", name: "deploy" },
-    label: "nolimit",
+    label: "norwood",
     hostKeyFingerprint: null,
     publicIPv4: null,
     setup: { state: "ready", error: null, startedAt: null, finishedAt: null },

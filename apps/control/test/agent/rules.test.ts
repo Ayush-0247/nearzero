@@ -412,6 +412,8 @@ describe("the capability catalog (spec 20)", () => {
       // 20.4 Compose, 20.5 databases, 20.6 domains
       "create_compose_from_yaml",
       "create_compose_from_repository",
+      "list_templates",
+      "create_from_template",
       "create_database",
       "add_hostname",
       // 20.7 deploying (with 33.2a's rollbacks), 20.8 logs

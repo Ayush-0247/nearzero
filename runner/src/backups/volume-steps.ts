@@ -1,5 +1,5 @@
 import type { HelperStep } from "./helpers.ts";
-import { SCRATCH_PATH } from "./helpers.ts";
+import { HELPER_FILES_DIR, SCRATCH_PATH } from "./helpers.ts";
 
 /**
  * Volume backups and in-place restores (spec 17.3) as helper steps: a tar archive of the volume
@@ -106,6 +106,45 @@ export function freeSpaceStep(toolsImage: string, scratch: string): HelperStep {
     mounts: [{ source: scratch, target: SCRATCH_PATH, readOnly: true }],
     captureStdout: true,
   };
+}
+
+/**
+ * Says how much space is free there, every few seconds (`watchedSpace`), and ends by itself as
+ * soon as it is under `floorBytes`; 3 when it can't be told.
+ */
+export function watchSpaceScript(floorBytes: number, seconds: number): string {
+  return [
+    "exec </dev/null",
+    "while :; do",
+    `  free=$(df -P -k ${SCRATCH_PATH} | awk 'END { print $4 }')`,
+    '  case "$free" in ""|*[!0-9]*) exit 3 ;; esac',
+    '  echo "free $free"',
+    `  [ "$free" -lt ${Math.floor(floorBytes / 1024)} ] && exit 0`,
+    `  sleep ${seconds}`,
+    "done",
+    "",
+  ].join("\n");
+}
+
+export function watchSpaceStep(
+  toolsImage: string,
+  scratch: string,
+  floorBytes: number,
+  seconds: number,
+): HelperStep {
+  return {
+    title: "Watching the free disk space",
+    image: toolsImage,
+    argv: ["sh", `${HELPER_FILES_DIR}/watch.sh`],
+    mounts: [{ source: scratch, target: SCRATCH_PATH, readOnly: true }],
+    files: [{ name: "watch.sh", content: watchSpaceScript(floorBytes, seconds) }],
+  };
+}
+
+/** The least free space in what a watch said so far, in bytes, or null. */
+export function watchedSpace(text: string): number | null {
+  const said = [...text.matchAll(/^free (\d+)$/gm)].map((match) => Number(match[1]) * 1024);
+  return said.length > 0 ? Math.min(...said) : null;
 }
 
 /** The available bytes in a `df -P -k` answer, or null. */

@@ -54,6 +54,10 @@
     border-color: transparent;
   }
 
+  .nz-use-host {
+    margin-top: 6px;
+  }
+
   .nz-code-input {
     font-family: var(--nz-font-code);
     font-size: 12px;
@@ -213,6 +217,60 @@
       grid-column: 1 / -1;
       grid-row: 2;
     }
+  }
+
+  /* ---------- Moving a project to another workspace (spec 55.6) ---------- */
+  .nz-moving {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-moving > .nz-inline-note {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nz-move-plan[hidden],
+  .nz-move-busy[hidden] {
+    display: none;
+  }
+
+  .nz-move-changes > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--nz-text-dim);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .nz-move-changes > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-move-changes[open] .nz-fold-chevron {
+    transform: rotate(90deg);
+  }
+
+  .nz-move-changes ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+    padding-left: 18px;
+    color: var(--nz-text-dim);
+    list-style: disc;
+  }
+
+  .nz-move-busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: auto;
+    color: var(--nz-text-dim);
   }
 
   /* ---------- Create dialogs (spec 21.10) ---------- */

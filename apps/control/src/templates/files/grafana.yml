@@ -1,0 +1,14 @@
+services:
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    expose: ["3000"]
+    environment:
+      GF_SERVER_ROOT_URL: ${NEARZERO_URL}
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - grafana:/var/lib/grafana
+volumes:
+  grafana: {}

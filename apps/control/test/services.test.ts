@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { ACCESS_MESSAGES, SERVICE_KINDS } from "@nearzero/shared";
+import { ACCESS_MESSAGES, HOST_NOT_A_DEPLOY_TARGET, SERVICE_KINDS } from "@nearzero/shared";
 import { sql } from "kysely";
 import { setUpNamedOwner } from "./support/harness.ts";
 import {
@@ -395,8 +395,8 @@ describe("creating services and their copies (spec 05 5.4)", () => {
   });
 });
 
-/** The refusal of the Nearzero host as a service's server, for everyone (spec 32.21). */
-const NOT_ON_HOST = "Nearzero's own machine isn't a place to deploy. Choose one of your servers.";
+/** The refusal of the Nearzero host as a service's server while that is off (spec 58.3). */
+const NOT_ON_HOST = HOST_NOT_A_DEPLOY_TARGET;
 
 function expectHostRefused(reply: { status: number; body: { error: Record<string, unknown> } }) {
   expect(reply.status).toBe(400);
@@ -413,7 +413,7 @@ const SETTINGS: Record<string, Record<string, unknown>> = {
   compose: { format: "compose", composeFile: "services: {}\n" },
 };
 
-describe("nothing new goes on the Nearzero host (spec 32.21)", () => {
+describe("nothing new goes on the Nearzero host while that is off (spec 58.3)", () => {
   test("creating any kind of service there is refused for everyone who could use the host, instance administrators too", async () => {
     const owner = await setUpNamedOwner(p.h);
     const firstWorkspaceId = await workspaceIdOf(owner);

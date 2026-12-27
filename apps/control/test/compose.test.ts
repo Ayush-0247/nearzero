@@ -466,6 +466,25 @@ describe("privileged options on the Nearzero host (spec 07 7.3, 24 G3)", () => {
     expect(more.body.error.message).toContain("host network");
   });
 
+  test("an option the public address switches on, and an approval once an address is there (56.4)", async () => {
+    const file = `services:
+  web:
+    image: nginx:alpine
+    expose: ["80"]
+    env_file: .env
+    pid: \${NEARZERO_HOST:+host}
+`;
+    const { id } = await stack(file, "sly");
+    const member = await addMember(h, owner, "mia@example.com", { scope: { serviceIds: [id] } });
+    const refused = await member.post(`/services/${id}/deployments`, {});
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.message).toContain("host namespaces");
+    // An administrator's deploy approves it as it runs, address included.
+    expect(await deploy(id)).toMatchObject({ status: "active", error: null });
+    expect(String(compose.deploys.at(-1)?.envFile)).toContain('NEARZERO_HOST="sly.example.test"');
+    expect(await deploy(id, member)).toMatchObject({ status: "active", error: null });
+  });
+
   test("an approval is for the definition: a new image or command needs an administrator again (B1-06)", async () => {
     const service = await stack(PRIVILEGED, "agent");
     // A member with configure rights on the service.

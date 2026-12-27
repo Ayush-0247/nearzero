@@ -125,7 +125,14 @@ const innerServices = overview?.services ?? [];
   <section class="nz-cs-section nz-cs-section--first" aria-labelledby="nz-compose-title">
   <header class="nz-cs-section-head nz-service-head">
     <div class="min-w-0">
-      <h1 class="nz-cs-title" id="nz-compose-title">{service.name}</h1>
+      {service.description ? (
+        <span class="nz-with-tip">
+          <h1 class="nz-cs-title" id="nz-compose-title">{service.name}</h1>
+          <InfoTip label={`About ${service.name}`} text={service.description} />
+        </span>
+      ) : (
+        <h1 class="nz-cs-title" id="nz-compose-title">{service.name}</h1>
+      )}
     </div>
     <span class="nz-badge nz-cs-pill" title={`${service.name} in ${environment}`}>
       {format === "stack" ? "Stack" : "Compose"}

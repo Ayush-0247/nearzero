@@ -38,5 +38,6 @@ export * from "./setup-steps.ts";
 export * from "./slugs.ts";
 export * from "./status-page-rules.ts";
 export * from "./task-rules.ts";
+export * from "./template-rules.ts";
 export * from "./variables.ts";
 export * from "./version.ts";

@@ -264,3 +264,23 @@ export function initDialogs(): void {
     true,
   );
 }
+
+/** Runs once no dialog is open: a redraw would close it and lose what is typed in it. */
+export function whenNoDialog(run: () => void): void {
+  const page = location.pathname + location.search;
+  const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (!dialog) {
+    run();
+    return;
+  }
+  dialog.addEventListener(
+    "close",
+    () => {
+      // One dialog can open the next one as it closes, and a save draws the page again itself.
+      window.setTimeout(() => {
+        if (dialog.isConnected && location.pathname + location.search === page) whenNoDialog(run);
+      }, 0);
+    },
+    { once: true },
+  );
+}

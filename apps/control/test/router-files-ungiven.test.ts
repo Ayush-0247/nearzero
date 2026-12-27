@@ -6,7 +6,7 @@ import { HIDDEN, type HiddenBeside, hiddenBeside } from "./support/hidden-beside
  * Spec 32.23a: a server's router folder holds a route file for every service on it, with its
  * hostnames and container. Someone who may read the server's router files but not manage the
  * server sees only the route files of services they may see, and the server's own files. Mia
- * reads Nolimit's; zuluweb, on Nolimit, wasn't given to her.
+ * reads Norwood's; zuluweb, on Norwood, wasn't given to her.
  */
 
 setDefaultTimeout(120_000);
@@ -36,7 +36,7 @@ describe("a server's router files show a member without manage only what they ma
     const runner = await FakeRunner.connect(
       w.harness.test.db,
       w.harness.services.runners,
-      w.nolimit,
+      w.norwood,
     );
     const files = [
       { name: "custom.yml", contents: "http: {}\n" },
@@ -49,7 +49,7 @@ describe("a server's router files show a member without manage only what they ma
     ];
     runner.extraHandlers.set("router.files", async () => ({ files, mainSettings: null }));
     try {
-      const seen = await w.mia.get(`/servers/${w.nolimit}/router-files`);
+      const seen = await w.mia.get(`/servers/${w.norwood}/router-files`);
       expect(seen.status).toBe(200);
       expect(seen.body.canEdit).toBe(false);
       expect(seen.body.files.map((file: { name: string }) => file.name)).toEqual([
@@ -62,7 +62,7 @@ describe("a server's router files show a member without manage only what they ma
       expect(JSON.stringify(seen.body)).not.toContain(w.zuluweb);
       expect(JSON.stringify(seen.body)).not.toContain("gone");
       for (const reader of [w.owner, w.ada]) {
-        const all = await reader.get(`/servers/${w.nolimit}/router-files`);
+        const all = await reader.get(`/servers/${w.norwood}/router-files`);
         expect(all.status).toBe(200);
         expect(all.body.files.map((file: { name: string }) => file.name)).toEqual(
           files.map((file) => file.name),

@@ -12,7 +12,7 @@ import MenuItem from "../ui/MenuItem.astro";
  * A project card (spec 5.1): its letter, its name and its service count. A project is a set of
  * services, so the card shows nothing that belongs to one of them: no domain, repository,
  * deploy state or server. The icon button opens Analytics filtered to the project;
- * the "···" menu has Update and Delete. The whole card opens the project unless no environment
+ * the "···" menu has Update, Move to another workspace (spec 55) and Delete. The whole card opens the project unless no environment
  * can.
  */
 interface Props {
@@ -27,7 +27,8 @@ const { workspace, project, analyticsHref = null, hidden = false } = Astro.props
 const environment = openingEnvironment(project);
 const href = environment ? projectPath(workspace, project.id, environment.id) : null;
 const menuId = `nz-project-menu-${project.id}`;
-const hasMenu = project.can.update || project.can.delete;
+const hasMenu =
+  project.can.update || project.can.delete || project.can.move || project.moveId !== null;
 ---
 
 <article
@@ -52,7 +53,13 @@ const hasMenu = project.can.update || project.can.delete;
         </h2>
       </div>
       <p class="nz-project-sub">
-        {href ? servicesLabel(project.serviceCount) : "No environments available"}
+        {
+          project.moving
+            ? "Moving to another workspace"
+            : href
+              ? servicesLabel(project.serviceCount)
+              : "No environments available"
+        }
       </p>
     </div>
     <div class="nz-project-actions">
@@ -89,6 +96,25 @@ const hasMenu = project.can.update || project.can.delete;
                   })}
                 >
                   Update
+                </MenuItem>
+              )}
+              {project.can.move && (
+                <MenuItem
+                  data-move-open
+                  data-project-id={project.id}
+                  data-project-name={project.name}
+                >
+                  Move to another workspace
+                </MenuItem>
+              )}
+              {project.moveId && (
+                <MenuItem
+                  data-move-open
+                  data-project-id={project.id}
+                  data-project-name={project.name}
+                  data-move-id={project.moveId}
+                >
+                  Show the move
                 </MenuItem>
               )}
               {project.can.delete && (

@@ -40,6 +40,8 @@ export interface HostnameRoute {
   ownPort?: boolean;
   /** For Compose services: which service of the stack the route reaches. */
   composeService?: string;
+  /** Given by Nearzero, not added by a person: comes second as a stack's address (spec 56.4). */
+  automatic?: boolean;
   https: boolean;
 }
 

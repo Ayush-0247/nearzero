@@ -3,6 +3,7 @@ import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { ProjectMoving } from "../project-moves/held.ts";
 import { serviceTarget } from "../projects/objects.ts";
 import type { ControlServices } from "../services.ts";
 import type { HostnameRow } from "./hostnames.ts";
@@ -164,10 +165,11 @@ export async function updateDefault(
   await actor.access.require("dns.manage");
   const env = /^[0-9a-f-]{36}$/.test(environmentId)
     ? await services.db
-        .selectFrom("environment")
-        .select(["id", "name", "project_id"])
-        .where("id", "=", environmentId)
-        .where("workspace_id", "=", actor.workspace.id)
+        .selectFrom("environment as e")
+        .innerJoin("project as p", "p.id", "e.project_id")
+        .select(["e.id", "e.name", "e.project_id", "p.moving_id"])
+        .where("e.id", "=", environmentId)
+        .where("e.workspace_id", "=", actor.workspace.id)
         .executeTakeFirst()
     : undefined;
   if (
@@ -182,6 +184,7 @@ export async function updateDefault(
       "not_found",
       "This environment doesn't exist in this workspace, or you don't have access to it.",
     );
+  if (env.moving_id) throw new ProjectMoving();
   // The default moves every automatic hostname in the environment, so only someone who sees
   // every service there may change it, and the hostnames counted below are then all theirs. The
   // refusal names and counts nothing (spec 32.23a).
@@ -226,26 +229,37 @@ export async function updateDefault(
     source = "zone";
     zoneId = zone.id;
   }
-  await services.db
-    .insertInto("environment_hostname_default")
-    .values({
-      environment_id: env.id,
-      workspace_id: actor.workspace.id,
-      source,
-      zone_id: zoneId,
-      prefix: prefix.prefix,
-      updated_by: actor.personId,
-    })
-    .onConflict((c) =>
-      c.column("environment_id").doUpdateSet({
+  await services.db.transaction().execute(async (trx) => {
+    // A move to another workspace may have begun since: it takes the default along (spec 55.5).
+    const project = await trx
+      .selectFrom("project")
+      .select("moving_id")
+      .where("id", "=", env.project_id)
+      .where("workspace_id", "=", actor.workspace.id)
+      .forShare()
+      .executeTakeFirst();
+    if (!project || project.moving_id) throw new ProjectMoving();
+    await trx
+      .insertInto("environment_hostname_default")
+      .values({
+        environment_id: env.id,
+        workspace_id: actor.workspace.id,
         source,
         zone_id: zoneId,
         prefix: prefix.prefix,
         updated_by: actor.personId,
-        updated_at: new Date(),
-      }),
-    )
-    .execute();
+      })
+      .onConflict((c) =>
+        c.column("environment_id").doUpdateSet({
+          source,
+          zone_id: zoneId,
+          prefix: prefix.prefix,
+          updated_by: actor.personId,
+          updated_at: new Date(),
+        }),
+      )
+      .execute();
+  });
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "environment-default.changed",
     workspaceId: actor.workspace.id,
@@ -364,7 +378,8 @@ async function updateAutomaticHostnames(
     if (!target) continue;
     const base = await automaticBase(services, service, target, false);
     if (base.kind === "none" || matchesBase(row, base, service)) continue;
-    if (!services.runners.isOnline(row.target)) {
+    // A service that is being moved keeps its hostnames until the move is over.
+    if (service.moving_id || !services.runners.isOnline(row.target)) {
       await services.db
         .updateTable("hostname")
         .set({ replace_on_deploy: true })
@@ -381,7 +396,7 @@ async function updateAutomaticHostnames(
         port: row.port,
         path: row.path,
       });
-      await removeRow(services, row);
+      await removeRow(services, row, service);
       await services.db
         .deleteFrom("service_hostname_state")
         .where("service_id", "=", service.id)

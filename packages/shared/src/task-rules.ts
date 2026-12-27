@@ -358,6 +358,8 @@ export const TASK_MESSAGES = {
   skipped: "Skipped: the previous run was still going when this one was due.",
   /** A due time while the run before it still waits for a free task lane (C1-09). */
   skippedQueued: "Skipped: the previous run was still waiting to start when this one was due.",
+  /** A due time while its app is on its way to another workspace (spec 55.5). */
+  skippedMoving: "Skipped: its project was being moved to another workspace.",
   restarted: "Nearzero restarted while this run was in progress, so it was stopped. Run it again.",
   searchPlaceholder: "Search by name, schedule, time zone...",
   saveAnyway: "Save anyway",

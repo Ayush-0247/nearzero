@@ -1,0 +1,14 @@
+---
+import { HOST_DEPLOYS_WARNING } from "@nearzero/shared/browser";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+
+/** The one question before apps run on Nearzero's own server (spec 58.1; client/host-deploys.ts). */
+---
+
+<Dialog id="nz-host-deploys" title="Run apps on this server?" description={HOST_DEPLOYS_WARNING}>
+  <div class="nz-dialog-foot">
+    <Button variant="outline" data-dialog-close>Cancel</Button>
+    <Button variant="primary" data-host-deploys-on>Use this server</Button>
+  </div>
+</Dialog>

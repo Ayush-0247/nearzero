@@ -8,12 +8,13 @@ import {
   SERVICE_NAME_MAX,
   suggestAppNameBase,
 } from "@nearzero/shared/browser";
-import { NO_SERVER_MESSAGE, type ServerChoice, serverOptions } from "../../lib/projects.ts";
+import type { ServerChoice } from "../../lib/projects.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
 import ServiceLogo from "../ui/ServiceLogo.astro";
+import ServerField from "./ServerField.astro";
 
 /**
  * The database dialog (spec 08 8.1, 21.10), from Add New → Database: the type as a 3 by 2 grid
@@ -27,11 +28,13 @@ interface Props {
   environmentId: string;
   projectName: string;
   servers: ServerChoice[];
+  /** Whether "Use this server" is offered while there are none (spec 58.1). */
+  offersHost: boolean;
   /** Where a new service's page lives: this prefix plus its id. */
   serviceBase: string;
 }
 
-const { environmentId, projectName, servers, serviceBase } = Astro.props;
+const { environmentId, projectName, servers, offersHost, serviceBase } = Astro.props;
 const defaults = JSON.stringify(DATABASE_DEFAULTS);
 const sql = "postgres mysql mariadb";
 const withUser = "postgres mysql mariadb mongodb libsql";
@@ -81,22 +84,7 @@ const kinds = [...DATABASE_KINDS].sort((a, b) => rank(a) - rank(b));
       data-required="Enter a name for the service."
       data-service-name
     />
-    {
-      servers.length > 0 ? (
-        <Field
-          id="nz-db-server"
-          name="serverId"
-          label="Select a Server"
-          as="select"
-          options={serverOptions(servers)}
-        />
-      ) : (
-        <div data-field>
-          <span class="nz-label">Select a Server</span>
-          <p class="nz-inline-note">{NO_SERVER_MESSAGE}</p>
-        </div>
-      )
-    }
+    <ServerField id="nz-db-server" label="Select a Server" servers={servers} offersHost={offersHost} />
     <Field
       id="nz-db-app-name"
       name="appName"

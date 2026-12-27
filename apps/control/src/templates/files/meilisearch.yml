@@ -1,0 +1,13 @@
+services:
+  meilisearch:
+    image: getmeili/meilisearch:v1.60.2
+    restart: unless-stopped
+    expose: ["7700"]
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MASTER_KEY:?}
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - search:/meili_data
+volumes:
+  search: {}

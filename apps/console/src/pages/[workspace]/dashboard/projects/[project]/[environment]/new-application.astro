@@ -9,6 +9,8 @@ import {
   SERVICE_NAME_MAX,
 } from "@nearzero/shared/browser";
 import BuildPanel from "../../../../../../components/deploys/BuildPanel.astro";
+import ServerField from "../../../../../../components/projects/ServerField.astro";
+import HostDeploysDialog from "../../../../../../components/servers/HostDeploysDialog.astro";
 import ProviderLogo from "../../../../../../components/settings/ProviderLogo.astro";
 import Button from "../../../../../../components/ui/Button.astro";
 import Field from "../../../../../../components/ui/Field.astro";
@@ -19,7 +21,7 @@ import { connectPath, PROVIDER_ORDER, withProvider } from "../../../../../../lib
 import { GIT_URL_MESSAGE } from "../../../../../../lib/new-application.ts";
 import { dashboardContext } from "../../../../../../lib/page.ts";
 import { loadProjectPage } from "../../../../../../lib/project-page.ts";
-import { NO_SERVER_MESSAGE, serverChoices, serverOptions } from "../../../../../../lib/projects.ts";
+import { offersHost, serverChoices } from "../../../../../../lib/projects.ts";
 import { dashboardPath, projectPath, settingsPath } from "../../../../../../lib/routes.ts";
 import { BEFORE_COMMAND_HINT } from "../../../../../../lib/runtime-rules.ts";
 
@@ -36,7 +38,9 @@ const { project, environment } = page;
 const slug = ctx.workspace.slug;
 if (!environment.can.createService)
   return Astro.redirect(projectPath(slug, project.id, environment.id));
-const servers = serverChoices(await ctx.data.targets());
+const targets = await ctx.data.targets();
+const servers = serverChoices(targets);
+const hostOffered = servers.length === 0 && offersHost(targets, ctx.viewer.isInstanceAdmin);
 const serviceBase = `${dashboardPath(slug, `projects/${encodeURIComponent(project.id)}/${encodeURIComponent(environment.id)}/services`)}/`;
 const overview = projectPath(slug, project.id, environment.id);
 const gitProviders = settingsPath(slug, "git-providers");
@@ -47,6 +51,8 @@ const usable = await ctx.data
   .catch(() => ({ providers: [], canConnect: false }));
 const here = Astro.url.pathname;
 const chosen = Astro.url.searchParams.get("provider");
+// "Docker image" in the way to a first deployment opens the page on the image form (spec 57.1).
+const fromImage = Astro.url.searchParams.get("source") === "image";
 const accounts = usable.providers.filter((provider) => provider.ready);
 const byKind = PROVIDER_ORDER.map((kind) => ({
   kind,
@@ -58,7 +64,6 @@ const byKind = PROVIDER_ORDER.map((kind) => ({
 // get Create application as the main button.
 const canDeploy = environment.can.deployNewService !== false;
 // The first ready server is chosen by default; the Nearzero host is never offered (spec 32.21).
-const serverPicker = serverOptions(servers);
 ---
 
 <ProjectLayout page={page} section="new-application" title="New application" menu={false}>
@@ -75,7 +80,7 @@ const serverPicker = serverOptions(servers);
       <a class="nz-newapp-back" href={overview}><Icon name="arrow-left" size={12} />Overview</a>
       <h1 class="nz-newapp-title">Create a new application</h1>
       <label class="nz-newapp-mode" for="nz-app-without-git" data-app-mode>
-        <input type="checkbox" id="nz-app-without-git" class="nz-newapp-mode-input" data-app-without-git />
+        <input type="checkbox" id="nz-app-without-git" class="nz-newapp-mode-input" autocomplete="off" checked={fromImage} data-app-without-git />
         <span class="nz-newapp-mode-off">Create without Git</span>
         <span class="nz-newapp-mode-on">Create from Git</span>
       </label>
@@ -83,7 +88,7 @@ const serverPicker = serverOptions(servers);
 
     <BuildPanel />
 
-    <div data-app-git class="nz-newapp-git">
+    <div data-app-git class="nz-newapp-git" hidden={fromImage}>
       <ol class="nz-stepper" aria-label="Steps">
         <li class="nz-step" data-step-mark="provider" aria-current="step">Provider</li>
         <li class="nz-step-sep" aria-hidden="true"><Icon name="chevron-right" /></li>
@@ -225,16 +230,7 @@ const serverPicker = serverOptions(servers);
               spellcheck="false"
             />
           </div>
-          {
-            servers.length > 0 ? (
-              <Field id="nz-app-server" name="serverId" label="Server" as="select" options={serverPicker} />
-            ) : (
-              <div data-field>
-                <span class="nz-label">Server</span>
-                <p class="nz-inline-note">{NO_SERVER_MESSAGE}</p>
-              </div>
-            )
-          }
+          <ServerField id="nz-app-server" servers={servers} offersHost={hostOffered} />
         </div>
         <Field id="nz-app-description" name="description" label="Description" as="textarea" rows={2} maxlength={DESCRIPTION_MAX} />
         <fieldset class="nz-choice-list" data-app-domain>
@@ -270,7 +266,7 @@ const serverPicker = serverOptions(servers);
             <Field id="nz-app-install" name="installCommand" label="Install" placeholder="Optional" autocomplete="off" spellcheck="false" />
             <Field id="nz-app-build" name="buildCommand" label="Build" placeholder="Optional" autocomplete="off" spellcheck="false" />
             <Field id="nz-app-start" name="startCommand" label="Start" placeholder="Optional" autocomplete="off" spellcheck="false" />
-            <Field id="nz-app-before" name="beforeCommand" label={BEFORE_COMMAND_LABEL} hint={BEFORE_COMMAND_HINT} placeholder="Optional, like npm run migrate" autocomplete="off" spellcheck="false" />
+            <Field id="nz-app-before" name="beforeCommand" label={BEFORE_COMMAND_LABEL} hint={BEFORE_COMMAND_HINT} placeholder="Optional, like npm run migrate" maxlength={2000} autocomplete="off" spellcheck="false" />
           </div>
         </details>
         <fieldset class="nz-choice-list">
@@ -305,7 +301,7 @@ const serverPicker = serverOptions(servers);
       data-environment-id={environment.id}
       data-project-name={project.name}
       data-service-base={serviceBase}
-      hidden
+      hidden={!fromImage}
       novalidate
     >
       <input type="hidden" name="kind" value="application" />
@@ -318,16 +314,7 @@ const serverPicker = serverOptions(servers);
           maxlength={SERVICE_NAME_MAX}
           data-required="Enter a name for the service."
         />
-        {
-          servers.length > 0 ? (
-            <Field id="nz-app-image-server" name="serverId" label="Server" as="select" options={serverPicker} />
-          ) : (
-            <div data-field>
-              <span class="nz-label">Server</span>
-              <p class="nz-inline-note">{NO_SERVER_MESSAGE}</p>
-            </div>
-          )
-        }
+        <ServerField id="nz-app-image-server" servers={servers} offersHost={hostOffered} />
         <Field
           id="nz-app-image-appname"
           name="appName"
@@ -357,4 +344,5 @@ const serverPicker = serverOptions(servers);
       </div>
     </form>
   </div>
+  <Fragment slot="dialogs">{hostOffered && <HostDeploysDialog />}</Fragment>
 </ProjectLayout>
