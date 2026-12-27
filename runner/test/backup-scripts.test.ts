@@ -9,6 +9,7 @@ import {
   checkScript,
   type DatabaseTarget,
   dumpScript,
+  LIBSQL_DUMP_CUT,
   libsqlExchangeScript,
   loadScript,
   measured,
@@ -185,10 +186,33 @@ describe("a dump streams into the bucket (R3-50)", () => {
     const result = await run(
       script,
       { NZ_UPLOAD: upload },
-      "HTTP/1.0 200 OK\r\ncontent-type: text/plain\r\n\r\nCREATE TABLE t(x);\n",
+      "HTTP/1.0 200 OK\r\ncontent-type: text/plain\r\n\r\nCREATE TABLE t(x);\nCOMMIT;\n",
     );
+    expect(result.stderr).toBe("");
     expect(result.code).toBe(0);
-    expect(gunzipSync(await readFile(upload)).toString()).toBe("CREATE TABLE t(x);\n");
+    expect(gunzipSync(await readFile(upload)).toString()).toBe("CREATE TABLE t(x);\nCOMMIT;\n");
+  });
+
+  test("a libSQL dump that stops before its end fails, wherever it stops", async () => {
+    const script = libsqlExchangeScript(null, { destination: DESTINATION, key: "k" }).replace(
+      "/nearzero/libsql-request.http",
+      "/dev/null",
+    );
+    const rows = "INSERT INTO t VALUES('x');\n".repeat(20_000);
+    const head = "HTTP/1.0 200 OK\r\n\r\nPRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n";
+    // Between two rows, inside one, and after nothing at all; then whole.
+    for (const answer of [
+      head + rows,
+      `${head}${rows}INSERT INTO t VALUES(X'`,
+      "HTTP/1.0 200 OK\r\n\r\n",
+    ]) {
+      const cut = await run(script, {}, answer);
+      expect(cut.code).toBe(13);
+      expect(cut.stderr.trim()).toBe(LIBSQL_DUMP_CUT);
+    }
+    expect((await run(script, {}, `${head}${rows}COMMIT;\n`)).code).toBe(0);
+    const uploadFailed = await run(script, { NZ_FAIL_UPLOAD: "1" }, `${head}${rows}COMMIT;\n`);
+    expect(uploadFailed.code).toBe(12);
   });
 });
 

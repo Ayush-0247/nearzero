@@ -152,7 +152,7 @@ New commands (`packages/shared/src/runner-backups.ts`, `runner/src/backups/`; ad
 | `backup.test` | Lists the bucket with a 10-second limit | |
 | `backup.files` | `rclone lsjson` of one prefix | |
 | `backup.prune` | Deletes the given keys | |
-| `backup.database` | Dumps through gzip straight into the bucket (`rclone rcat`), checks the upload isn't empty, removes a partial upload on failure; `archive: true` (libSQL with namespaces) archives the data volume with the database stopped, then uploads; returns `{ key, bytes }` | yes |
+| `backup.database` | Dumps through gzip straight into the bucket (`rclone rcat`), checks the upload isn't empty and that a libSQL dump reaches its end, removes a partial upload on failure; `archive: true` (libSQL with namespaces) archives the data volume with the database stopped, then uploads; returns `{ key, bytes }` | yes |
 | `restore.database` | Reads the file once to check it and tell its format, then streams it into `database` (`sourceDatabase`: what it was dumped from, for MongoDB) or unpacks a data-folder archive into `dataVolume` | yes |
 | `restore.new-database` | `restore.database` into a database that was just made: the live Postgres's roles are made in it first, without passwords and unable to sign in, and a MongoDB backup's own users are left out (spec 53.3, 53.4) | yes |
 | `restore.test-database` | Reads the file whole, starts a second database of the same image on a network and a volume of its own, loads the backup, counts its tables or collections, and removes all of it; answers passed, failed or not-tested with a reason | yes |

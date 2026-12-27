@@ -100,6 +100,15 @@ export function unwrapDump(sql: string): string {
   return kept.join("\n");
 }
 
+/**
+ * Whether a dump stops before its end. libSQL's own dump is one transaction, and a dump cut
+ * between two statements would load without an error, with the rest of the rows missing.
+ */
+export function dumpCutShort(sql: string): boolean {
+  const opens = /^\s*BEGIN(?: TRANSACTION)?;\s*$/im.test(sql.slice(0, 4096));
+  return opens && !/(?:^|\n)\s*COMMIT;\s*$/i.test(sql.slice(-4096));
+}
+
 /** The statements that replace the database's objects with the dump's. */
 export function restoreSql(objects: { type: string; name: string }[], dump: string): string {
   const order = { trigger: 0, view: 1, table: 2 } as Record<string, number>;
@@ -241,6 +250,8 @@ export async function loadLibsqlDump(
   );
   if (dump.trim() === "")
     throw new Error("The backup holds an empty dump, so nothing was restored.");
+  if (dumpCutShort(dump))
+    throw new Error("The backup stops before its end, so nothing was restored.");
   const objects = await listObjects(context, toolsImage, target, scratch, 1);
   await post(
     context,

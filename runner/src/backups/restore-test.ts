@@ -499,6 +499,10 @@ async function load(
         size === null ? GONE : "Reading the backup from the bucket stopped before its end.",
       );
     }
+    // libSQL answers a load with its error, which isn't in the database's own output.
+    if (params.kind === "libsql" && error instanceof Error && !(error instanceof BackupStepError)) {
+      helpers.out(`${error.message}\n`);
+    }
     throw new LoadStopped(
       "The backup didn't load into a new database. The log shows what the database said.",
     );

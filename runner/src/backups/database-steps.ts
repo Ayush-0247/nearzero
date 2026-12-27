@@ -302,6 +302,10 @@ export function libsqlRequestHead(
   return `${lines.join("\r\n")}\r\n\r\n`;
 }
 
+/** Said when libSQL's dump has no end, so the backup isn't kept. */
+export const LIBSQL_DUMP_CUT =
+  "libSQL stopped its dump before the end, so this backup wasn't kept. A table with a double quote in its name does this: rename it, then back up again.";
+
 /** Where a libSQL answer goes: a file in the scratch volume, or compressed into the bucket. */
 export type LibsqlAnswer = string | { destination: RunnerDestination; key: string };
 
@@ -311,6 +315,10 @@ export type LibsqlAnswer = string | { destination: RunnerDestination; key: strin
  * sends the request's head (the only place the credentials are, a file written into the helper)
  * and the body from the scratch volume, then keeps the answer's body when libSQL says 200 and
  * stops with libSQL's status line otherwise. A dump's body goes compressed into the bucket.
+ *
+ * libSQL stops a dump where it runs into trouble (a table whose name holds a double quote does
+ * it) and only closes the connection, so nothing says the dump is short. A whole one ends with
+ * COMMIT, so its last bytes are kept on the way past and checked.
  */
 export function libsqlExchangeScript(bodyFile: string | null, answer: LibsqlAnswer): string {
   const send = [`${HELPER_FILES_DIR}/${LIBSQL_REQUEST_FILE}`, ...(bodyFile ? [bodyFile] : [])];
@@ -322,10 +330,13 @@ export function libsqlExchangeScript(bodyFile: string | null, answer: LibsqlAnsw
           'CA=""',
           'S="${NZ_STATUS:-/tmp/nz-status}"; rm -rf "$S"; mkdir -p "$S"',
           'code() { cat "$S/$1" 2>/dev/null || echo 1; }',
-          `${stage("cat", "dump")} | ${stage("gzip -n -6", "gzip")} | ${stage(`${rcat(answer.destination, answer.key)} >/dev/null`, "upload")}`,
+          'mkfifo "$S/copy"; tail -c 64 < "$S/copy" > "$S/end" &',
+          `${stage("cat", "dump")} | tee "$S/copy" | ${stage("gzip -n -6", "gzip")} | ${stage(`${rcat(answer.destination, answer.key)} >/dev/null`, "upload")}`,
+          "wait",
           needs("upload", "Uploading the dump failed", 12),
           needs("dump", "Reading libSQL's dump failed", 10),
           needs("gzip", "Compressing the dump failed", 11),
+          `case "$(cat "$S/end")" in *"COMMIT;") ;; *) echo "${LIBSQL_DUMP_CUT}" >&2; exit 13 ;; esac`,
         ];
   return [
     `cr=$(printf '\\r')`,

@@ -22,6 +22,7 @@ import {
 } from "../src/backups/database-steps.ts";
 import { firstFileOfTar, type HelperStep, helperConfig } from "../src/backups/helpers.ts";
 import {
+  dumpCutShort,
   objectsFrom,
   pipelineErrors,
   quoteIdentifier,
@@ -463,6 +464,18 @@ describe("libSQL restores (spec 08 8.3)", () => {
     expect(sql.startsWith("PRAGMA foreign_keys=OFF;\nBEGIN;")).toBe(true);
     expect(sql.trim().endsWith("COMMIT;")).toBe(true);
     expect(quoteIdentifier("a")).toBe('"a"');
+  });
+
+  test("a dump cut between two statements is told from a whole one", () => {
+    const start =
+      "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCREATE TABLE items (id INTEGER);\n";
+    const rows = "INSERT INTO items VALUES(1);\n".repeat(400);
+    expect(dumpCutShort(`${start}${rows}COMMIT;\n`)).toBe(false);
+    expect(dumpCutShort(`${start}COMMIT;`)).toBe(false);
+    expect(dumpCutShort(start + rows)).toBe(true);
+    expect(dumpCutShort(`${start}${rows}ROLLBACK; -- due to errors\n`)).toBe(true);
+    // A dump another tool wrote without a transaction has no end to look for.
+    expect(dumpCutShort(`CREATE TABLE items (id INTEGER);\n${rows}`)).toBe(false);
   });
 
   test("a text value with a line reading COMMIT; or BEGIN; stays whole (B2-21)", () => {

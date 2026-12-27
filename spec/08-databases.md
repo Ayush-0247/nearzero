@@ -76,5 +76,6 @@ Not in 1.0 (no screen today): changing the password after creation, resource lim
 
 **Acceptance**
 - A Postgres backup run writes a non-empty dump; dropping a table and restoring that dump brings it back.
+- libSQL stops its own dump without an error when a table's name holds a double quote. A dump that doesn't end with `COMMIT;` fails the backup, its file is removed, and the message says what to rename. An older file cut that way isn't loaded.
 - With "Keep 2", after three runs exactly two files remain.
 - A backup step that fails marks the run Failed with the reason; a run never reports success having uploaded nothing.
