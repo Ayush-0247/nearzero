@@ -11,8 +11,11 @@ import {
   type MoveEnd,
   type MovePlace,
 } from "@nearzero/shared";
+import { createLinkCertificate } from "../../apps/control/src/runners/link-certificate.ts";
 import type { CommandContext } from "../src/commands.ts";
 import type { DockerClient } from "../src/docker/client.ts";
+import { linkFetch } from "../src/link/link.ts";
+import { silentLog } from "../src/log.ts";
 import {
   diskUsage,
   moveHandlers,
@@ -135,7 +138,7 @@ class PretendNearzero {
       return new Response(null, { status: 204 });
     }
     if (init.method === "PUT") {
-      const bytes = new Uint8Array(await (init.body as Blob).arrayBuffer());
+      const bytes = new Uint8Array(init.body as Uint8Array<ArrayBuffer>);
       if (n === this.parts.length) this.parts.push(bytes);
       return new Response(null, { status: 204 });
     }
@@ -161,10 +164,14 @@ beforeEach(async () => {
   from = new PretendDocker();
   to = new PretendDocker();
   nearzero = new PretendNearzero();
+  reach = (path, init) => nearzero.fetch(path, init);
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
+
+/** How the runners reach Nearzero; a test may put the encrypted link in between. */
+let reach: typeof nearzero.fetch;
 
 function context(docker: PretendDocker, name: string, signal = new AbortController().signal) {
   return {
@@ -172,7 +179,8 @@ function context(docker: PretendDocker, name: string, signal = new AbortControll
     router: { settings: { image: "router" } },
     workDirectory: join(root, name),
     containerized: false,
-    controlFetch: nearzero.fetch,
+    log: silentLog,
+    controlFetch: reach,
     signal,
   } as unknown as CommandContext;
 }
@@ -206,7 +214,7 @@ describe("a volume on its way", () => {
       receive(MOVE, { "com.docker.compose.volume": "uploads", [MOVE_LABEL]: OTHER_MOVE }),
     ]);
     expect(received).toEqual(sent);
-    expect(nearzero.parts.length).toBe(3);
+    expect(nearzero.parts.length).toBe(6);
     const arrived = to.volumes.get("web-uploads");
     expect(Buffer.from(arrived?.data ?? []).equals(Buffer.from(data))).toBe(true);
     expect(arrived?.labels).toEqual({
@@ -220,6 +228,38 @@ describe("a volume on its way", () => {
     expect(from.containers.size + to.containers.size).toBe(0);
     expect(await readdir(join(root, "b", "moves"))).toEqual([]);
   }, 20_000);
+
+  test("arrives over the encrypted link that servers reach Nearzero by", async () => {
+    const certificate = createLinkCertificate(["127.0.0.1"]);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { cert: certificate.certificate, key: certificate.key },
+      async fetch(request) {
+        const body = new Uint8Array(await request.arrayBuffer());
+        const { pathname } = new URL(request.url);
+        const text = pathname.endsWith("/end");
+        return nearzero.fetch(pathname, {
+          method: request.method,
+          body: text ? new TextDecoder().decode(body) : body,
+        });
+      },
+    });
+    const url = `https://127.0.0.1:${server.port}`;
+    const link = linkFetch({ url, fingerprint: certificate.fingerprint });
+    reach = (path, init) => link(new URL(path, url), init);
+    try {
+      const data = archive(9 * 1024 * 1024);
+      from.volumes.set("web-uploads", { labels: {}, data });
+      const [sent, received] = await Promise.all([send(), receive()]);
+      expect(received).toEqual(sent);
+      expect(nearzero.parts.length).toBe(3);
+      const arrived = to.volumes.get("web-uploads")?.data ?? [];
+      expect(Buffer.from(arrived).equals(Buffer.from(data))).toBe(true);
+    } finally {
+      server.stop(true);
+    }
+  });
 
   test("one that was cut short, or changed on the way, isn't unpacked", async () => {
     from.volumes.set("web-uploads", { labels: {}, data: archive(100_000) });

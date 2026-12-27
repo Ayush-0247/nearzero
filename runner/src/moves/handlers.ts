@@ -281,6 +281,7 @@ const STOPPED = "The move was stopped.";
 async function ask(context: CommandContext, path: string, init: RequestInit = {}) {
   const until = Date.now() + RETRY_FOR_MS;
   let delay = 500;
+  let said = false;
   for (;;) {
     let failure: string;
     try {
@@ -297,6 +298,8 @@ async function ask(context: CommandContext, path: string, init: RequestInit = {}
       failure = (error as Error).message;
     }
     if (Date.now() >= until) throw new Error(`The copy lost its connection: ${failure}.`);
+    if (!said) context.log.warn("a part of a copy is tried again", { reason: failure });
+    said = true;
     await Bun.sleep(delay);
     delay = Math.min(delay * 2, 10_000);
   }
@@ -421,7 +424,8 @@ const send: Handler<"data.send"> = async (params, context): Promise<DataCopied> 
             "content-type": "application/octet-stream",
             "x-nearzero-read": String(meter.bytes),
           },
-          body: new Blob([part as Uint8Array<ArrayBuffer>]),
+          // Plain bytes: the encrypted link to Nearzero takes nothing else.
+          body: part as Uint8Array<ArrayBuffer>,
         });
         parts++;
       }

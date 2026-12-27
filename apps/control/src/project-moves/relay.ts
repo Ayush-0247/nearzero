@@ -201,11 +201,11 @@ export function runnerMoveRoutes(services: ControlServices): Hono<AppEnv> {
     const transfer = relay.find(c.req.param("id"), target, "from");
     const part = partNumber(c.req.param("part"));
     if (Number(c.req.header("content-length") ?? 0) > MOVE_PART_BYTES) {
-      throw new AppError("payload_too_large", "A part is at most 8 MB.");
+      throw new AppError("payload_too_large", "A part is at most 4 MB.");
     }
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     if (bytes.length > MOVE_PART_BYTES) {
-      throw new AppError("payload_too_large", "A part is at most 8 MB.");
+      throw new AppError("payload_too_large", "A part is at most 4 MB.");
     }
     const read = Number(c.req.header("x-nearzero-read") ?? 0);
     transfer.put(part, bytes, Number.isSafeInteger(read) && read > 0 ? read : 0);

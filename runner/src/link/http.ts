@@ -20,6 +20,9 @@ import { peerProblem, tlsOptions, type Verify } from "./socket.ts";
 
 const MAX_HEADER_BYTES = 64 * 1024;
 const CONNECT_TIMEOUT_MS = 30_000;
+/** From the request to its answer; longer by what its body takes on a line of half a megabit. */
+const ANSWER_TIMEOUT_MS = 30_000;
+const SLOWEST_BYTES_PER_MS = 64;
 /** A body that brings no byte for this long, while it is being read, stops the request (C4-17). */
 export const BODY_IDLE_TIMEOUT_MS = 60_000;
 /** Queued body bytes above which the socket is paused until the reader catches up. */
@@ -32,6 +35,8 @@ export interface LinkTarget {
   verify: Exclude<Verify, { kind: "plain" }>;
   /** For tests: BODY_IDLE_TIMEOUT_MS. */
   idleTimeoutMs?: number;
+  /** For tests: ANSWER_TIMEOUT_MS. */
+  answerTimeoutMs?: number;
 }
 
 function bodyBytes(body: RequestInit["body"]): Uint8Array {
@@ -179,7 +184,7 @@ export function linkRequest(
         controller.error(error);
       }
     };
-    const timer = setTimeout(
+    let timer = setTimeout(
       () => fail(new Error(`Connecting to ${url.host} took too long.`)),
       CONNECT_TIMEOUT_MS,
     );
@@ -189,6 +194,12 @@ export function linkRequest(
         fail(problem);
         return;
       }
+      clearTimeout(timer);
+      if (settled) return;
+      timer = setTimeout(
+        () => fail(new Error(`${url.host} took too long to answer.`)),
+        (target.answerTimeoutMs ?? ANSWER_TIMEOUT_MS) + body.length / SLOWEST_BYTES_PER_MS,
+      );
       socket.write(head);
       if (body.length > 0) socket.write(body);
     });

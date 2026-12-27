@@ -8,8 +8,11 @@ import { z } from "zod";
  * so an older runner answers them with "unsupported".
  */
 
-/** One part of a copy: small enough for a proxy in front of Nearzero to let through. */
-export const MOVE_PART_BYTES = 8 * 1024 * 1024;
+/**
+ * One part of a copy: small enough for a proxy in front of Nearzero to let through. Nearzero's
+ * own router gives a request a minute to arrive, so this also has to fit through a slow line.
+ */
+export const MOVE_PART_BYTES = 4 * 1024 * 1024;
 
 /** The move a volume or a holder container was made by; never carried to the next copy. */
 export const MOVE_LABEL = "dev.nearzero.move";

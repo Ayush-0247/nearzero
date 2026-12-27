@@ -340,6 +340,33 @@ describe("requests over a pinned certificate", () => {
   });
 });
 
+describe("how long a request may take", () => {
+  test("an answer has its time, and a large body the time its size takes", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { cert: ours.certificate, key: ours.key },
+      async fetch(request) {
+        const { length } = new Uint8Array(await request.arrayBuffer());
+        await Bun.sleep(400);
+        return Response.json({ length });
+      },
+    });
+    const target = {
+      url: `https://127.0.0.1:${server.port}`,
+      verify: { kind: "pinned" as const, fingerprints: [ours.fingerprint] },
+      answerTimeoutMs: 100,
+    };
+    expect(await failure(linkRequest(target, `${target.url}/x`))).toContain(
+      "took too long to answer",
+    );
+    const body = new Uint8Array(256 * 1024);
+    const answer = await linkRequest(target, `${target.url}/x`, { method: "PUT", body });
+    expect(await answer.json()).toEqual({ length: body.length });
+    server.stop(true);
+  });
+});
+
 describe("answers whose end can't be trusted (C4-17)", () => {
   /** A pinned TLS server that answers every request with `answer`, then does what `then` says. */
   async function answering(answer: string, then: (socket: tls.TLSSocket) => void = () => {}) {
