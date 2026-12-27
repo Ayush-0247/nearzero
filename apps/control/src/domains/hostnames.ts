@@ -23,6 +23,7 @@ import { namesRedactor, redactDeep, UNSEEN_WORDS } from "../access/redact.ts";
 import { recordAudit } from "../audit/audit.ts";
 import { joinRoutedInnerService } from "../compose-runtime/runtime.ts";
 import type { Db } from "../db/database.ts";
+import { givenAddress } from "../deploys/answers.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { ProjectMoving } from "../project-moves/held.ts";
 import { serviceTarget } from "../projects/objects.ts";
@@ -795,6 +796,7 @@ async function saveHostname(services: ControlServices, plan: NewHostname): Promi
         services.log.warn("couldn't publish a hostname's DNS record yet", { error }),
       );
     }
+    if (plan.service && wrote) await givenAddress(services.db, plan.service.id).catch(() => {});
     return row;
   } catch (error) {
     if (wrote && routeKey) await dropRoute(services, plan.target, routeKey).catch(() => {});
@@ -1616,6 +1618,7 @@ export async function connectHostname(
     await publishZones(services, [row.zone_id]).catch(() => {});
   }
   kickTarget(services, target);
+  await givenAddress(services.db, next.service.id).catch(() => {});
   await audit(services, actor, current ? "hostname.moved" : "hostname.connected", row, {
     serviceId: next.service.id,
   });

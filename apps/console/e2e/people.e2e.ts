@@ -213,8 +213,18 @@ describe("people and access, end to end", () => {
     await page.getByRole("button", { name: "New policy" }).first().click();
     const dialog = page.locator("#nz-policy");
     await dialog.locator("#nz-policy-name").fill("Developers");
-    await dialog.getByLabel("Create projects").check();
+    // Every part of the editor starts closed, saying what is given so far.
+    const part = (key: string) => dialog.locator(`[data-access-part="${key}"]`);
+    expect(await dialog.locator("[data-access-part][open]").count()).toBe(0);
+    for (const key of ["capabilities", "projects", "servers"]) {
+      await part(key).locator("summary").first().click();
+    }
+    await dialog.getByRole("checkbox", { name: "Create projects", exact: true }).check();
+    expect(await part("capabilities").locator("[data-access-value]").textContent()).toBe(
+      "1 allowed",
+    );
     await dialog.getByLabel("All servers, including new ones").check();
+    expect(await part("servers").locator("[data-access-value]").textContent()).toBe("All");
     // Ticking an environment ticks its project too.
     const tree = dialog.locator("[data-tree]");
     await tree.locator("li", { hasText: "storefront" }).getByLabel("development").check();
@@ -235,7 +245,7 @@ describe("people and access, end to end", () => {
     const access = page.locator("#nz-member-access");
     await access.locator("[data-access-body]").waitFor({ state: "visible" });
     expect(await access.locator(".nz-dialog-title").textContent()).toBe("Access for Sam Rivera");
-    await access.getByLabel("Developers").check();
+    await access.getByRole("checkbox", { name: "Developers", exact: true }).check();
     const mark = access.locator('[data-from="capability:projects.create"]');
     expect(await mark.textContent()).toBe("From Developers");
     await access.getByRole("button", { name: "Save access" }).click();
@@ -300,7 +310,11 @@ describe("people and access, end to end", () => {
     await dialog.getByRole("button", { name: "Save role" }).click();
     await toast(page, "Role created");
     const role = page.locator("[data-role-row]", { hasText: "Viewer" });
-    expect(await role.textContent()).toContain("Read only");
+    await role.waitFor();
+    expect(await role.locator("dd").allTextContents()).toEqual([
+      "See the ones they're given",
+      "Nothing extra",
+    ]);
 
     const changeRole = async (name: string) => {
       await page.goto(membersUrl);
@@ -326,8 +340,7 @@ describe("people and access, end to end", () => {
 
     // Someone has it, so it stays.
     await page.goto(`${membersUrl}?tab=roles`);
-    await role.getByRole("button", { name: "Actions for Viewer" }).click();
-    await page.getByRole("menuitem", { name: "Delete role" }).click();
+    await role.getByRole("button", { name: "Delete Viewer" }).click();
     const remove = page.locator("#nz-role-delete");
     await remove.getByRole("button", { name: "Delete role" }).click();
     await remove.getByText("1 person has this role. Give them another role first.").waitFor();
@@ -337,12 +350,130 @@ describe("people and access, end to end", () => {
     await theirs.goto(`${stack.consoleUrl}/acme/dashboard`);
     await theirs.waitForURL(/\/dashboard\/agent$/);
     await page.goto(`${membersUrl}?tab=roles`);
-    await role.getByRole("button", { name: "Actions for Viewer" }).click();
-    await page.getByRole("menuitem", { name: "Delete role" }).click();
+    await role.getByRole("button", { name: "Delete Viewer" }).click();
     await remove.getByRole("button", { name: "Delete role" }).click();
     await toast(page, "Role deleted");
     await role.waitFor({ state: "detached" });
   }, 90_000);
+
+  test("someone removed is added again with a name, a password and their policies (spec 60)", async () => {
+    const page = owner.pages()[0] as Page;
+    const membersUrl = `${stack.consoleUrl}/acme/dashboard/settings/members`;
+    const nora = { email: "nora@example.com", name: "Nora Quinn" };
+    const row = page.locator("[data-people-row]", { hasText: nora.email });
+    const openMenu = async (item: string) => {
+      await row.getByRole("button", { name: /Actions for/ }).click();
+      await page.getByRole("menuitem", { name: item, exact: true }).click();
+    };
+    const add = async (name: string | null, policies: string[]) => {
+      await page.goto(membersUrl);
+      await page.getByRole("button", { name: "Add user" }).click();
+      const dialog = page.locator("#nz-add-user");
+      await dialog.getByRole("radio", { name: "Set a password" }).check();
+      await dialog.locator("#nz-add-user-email").fill(nora.email);
+      if (name) await dialog.locator("#nz-add-user-name").fill(name);
+      await dialog.getByRole("button", { name: "Generate" }).click();
+      const password = await dialog.locator("#nz-add-user-password").inputValue();
+      for (const policy of policies)
+        await dialog.getByRole("checkbox", { name: policy, exact: true }).check();
+      await dialog.locator("[data-add-submit]").click();
+      await dialog.locator("[data-add-result]").waitFor({ state: "visible" });
+      const said = (await dialog.locator("[data-add-result]").textContent()) ?? "";
+      expect(said).toContain(`${name ?? nora.email} can sign in now`);
+      expect(said).toContain(password);
+      await dialog.getByRole("button", { name: "Done" }).click();
+      await row.waitFor();
+      return { password, said };
+    };
+    const signIn = (password: string) =>
+      page.request.post(`${stack.consoleUrl}/api/v1/auth/sign-in`, {
+        data: { email: nora.email, password },
+        headers: { cookie: "" },
+      });
+
+    // Nothing given: the result says so, and the list offers it.
+    const first = await add(null, []);
+    expect(first.said).toContain("Nothing given yet");
+    await row.getByRole("button", { name: "Give access" }).click();
+    const access = page.locator("#nz-member-access");
+    await access.locator("[data-access-body]").waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await openMenu("Remove from workspace");
+    await page
+      .locator("#nz-member-remove")
+      .getByRole("button", { name: "Remove", exact: true })
+      .click();
+    await toast(page, "Removed from the workspace");
+    await row.waitFor({ state: "detached" });
+
+    // The same address again, with everything they need in one go.
+    const second = await add(nora.name, ["Developers"]);
+    expect(second.said).toContain("Member, with Developers");
+    expect(await row.textContent()).toContain(nora.name);
+    expect(await row.locator("[data-member-reaches]").textContent()).toContain("Developers");
+    expect(second.password).not.toBe(first.password);
+
+    // A new name, then a new password, shown once.
+    await openMenu("Edit name");
+    const rename = page.locator("#nz-member-name");
+    expect(await rename.locator("#nz-member-name-field").inputValue()).toBe(nora.name);
+    await rename.locator("#nz-member-name-field").fill("Nora Vale");
+    await rename.getByRole("button", { name: "Save name" }).click();
+    await toast(page, "Saved. They're Nora Vale now.");
+    await row.getByText("Nora Vale").waitFor();
+    await openMenu("Reset password");
+    const reset = page.locator("#nz-member-password");
+    await reset.getByRole("button", { name: "Generate" }).click();
+    const fresh = await reset.locator("#nz-member-password-field").inputValue();
+    await reset.locator("button[type=submit]").click();
+    await reset.locator("[data-reset-password-result]").waitFor({ state: "visible" });
+    expect(await reset.textContent()).toContain("Nora Vale has a new password");
+    expect(await reset.locator("[data-secret]").textContent()).toBe(fresh);
+    await reset.getByRole("button", { name: "Done" }).click();
+    // Nothing of it stays behind in the page.
+    await reset.locator("[data-secret]").waitFor({ state: "detached" });
+    expect(await reset.locator("#nz-member-password-field").inputValue()).toBe("");
+    expect((await signIn(second.password)).status()).toBe(401);
+  }, 90_000);
+
+  test("access shows what a policy gives as ticked, and saves only what's given directly (spec 60.5)", async () => {
+    const page = owner.pages()[0] as Page;
+    await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/members`);
+    const row = page.locator("[data-people-row]", { hasText: "nora@example.com" });
+    const openAccess = async () => {
+      await row.getByRole("button", { name: /Actions for/ }).click();
+      await page.getByRole("menuitem", { name: "Access" }).click();
+      const dialog = page.locator("#nz-member-access");
+      await dialog.locator("[data-access-body]").waitFor({ state: "visible" });
+      return dialog;
+    };
+    let access = await openAccess();
+    const can = access.locator('[data-access-part="capabilities"]');
+    expect(await can.locator("[data-access-value]").textContent()).toBe("1 allowed");
+    await can.locator("summary").click();
+    const create = access.getByRole("checkbox", { name: "Create projects" });
+    expect([await create.isChecked(), await create.isDisabled()]).toEqual([true, true]);
+    // The policy taken away gives the box back, unticked.
+    await access.getByRole("checkbox", { name: "Developers" }).uncheck();
+    expect([await create.isChecked(), await create.isDisabled()]).toEqual([false, false]);
+    await access.getByRole("checkbox", { name: "Developers" }).check();
+    await access.getByRole("checkbox", { name: "Create environments" }).check();
+    await access.getByRole("button", { name: "Save access" }).click();
+    await toast(page, "Access saved for Nora Vale");
+    await row.locator("[data-member-reaches]").waitFor();
+    const people = (await (
+      await page.request.get(`${stack.consoleUrl}/api/v1/workspace/members`)
+    ).json()) as { members: { person: { id: string; email: string } }[] };
+    const id = people.members.find((one) => one.person.email === "nora@example.com")?.person.id;
+    const saved = (await (
+      await page.request.get(`${stack.consoleUrl}/api/v1/workspace/members/${id}/access`)
+    ).json()) as { policies: { name: string }[]; direct: { capabilities: string[] } };
+    expect(saved.policies.map((policy) => policy.name)).toEqual(["Developers"]);
+    expect(saved.direct.capabilities).toEqual(["environments.create"]);
+    access = await openAccess();
+    expect(await can.locator("[data-access-value]").textContent()).toBe("2 allowed");
+    await page.keyboard.press("Escape");
+  }, 60_000);
 
   test("the owner's settings: email, API keys, Agent policies and a workspace rename", async () => {
     const page = owner.pages()[0] as Page;

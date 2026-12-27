@@ -1,6 +1,6 @@
 import { navigate } from "astro:transitions/client";
 import type { HostnameEntry } from "../lib/data/operations-types.ts";
-import { liveAtFromLog, liveUrl } from "../lib/deploys.ts";
+import { liveAtFromLog, liveUrl, unansweredFromLog } from "../lib/deploys.ts";
 import { callApi } from "./api.ts";
 import { openDeployLog } from "./deploy-log.ts";
 import { deploy, rememberLiveAt } from "./deploys.ts";
@@ -70,7 +70,12 @@ export async function followCreatedDeploy(
   panel.addEventListener("nz:deploy-status", (event) => {
     const detail = (event as CustomEvent<{ status: string; statusLabel: string }>).detail;
     setTitle(panel, detail.statusLabel);
-    if (detail.status === "building") setMessage(panel, "Building and starting the new container.");
+    setMessage(
+      panel,
+      detail.status === "queued"
+        ? "Waiting for the build to start."
+        : "Building and starting the new container.",
+    );
   });
   panel.addEventListener(
     "nz:deploy-end",
@@ -87,7 +92,16 @@ export async function followCreatedDeploy(
             );
             return;
           }
-          setMessage(panel, "Deployment complete. It's live at:");
+          const silent = unansweredFromLog(log.textContent ?? "");
+          if (silent) {
+            setTitle(panel, "Deployed, not answering yet");
+            setMessage(
+              panel,
+              `The app runs, but nothing in it accepts connections on ${silent} yet, so its address shows Bad Gateway. The build log below says what the app printed.`,
+            );
+          } else {
+            setMessage(panel, "Deployment complete. It's live at:");
+          }
           const row = panel.querySelector<HTMLElement>("[data-build-url]");
           const text = panel.querySelector<HTMLElement>("[data-build-url-text]");
           const visit = panel.querySelector<HTMLAnchorElement>("[data-build-visit]");
@@ -95,8 +109,10 @@ export async function followCreatedDeploy(
           if (visit) visit.href = url;
           for (const button of row?.querySelectorAll<HTMLElement>("[data-copy]") ?? [])
             button.dataset.copy = url;
+          // The check says the address works.
+          row?.querySelector(":scope > svg")?.toggleAttribute("hidden", silent !== null);
           if (row) row.hidden = false;
-          rememberLiveAt(serviceId, url);
+          if (!silent) rememberLiveAt(serviceId, url);
         });
       } else {
         setTitle(

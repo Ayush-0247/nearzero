@@ -4,6 +4,8 @@ import {
   CAPABILITIES,
   CAPABILITY_KEYS,
   type Capability,
+  EVERYDAY_RIGHT_KEYS,
+  EVERYDAY_RIGHTS,
   ROLE_LABELS,
   ROLE_PERMISSION_KEYS,
   type RolePermission,
@@ -37,6 +39,21 @@ export function roleSummary(permissions: readonly RolePermission[]): string {
   if (labels.length === 0) return "Read only";
   if (labels.length <= 2) return joinNames(labels);
   return `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more`;
+}
+
+/** What a role lets them do with the services they're given, for the Roles tab. */
+export function roleServicesText(permissions: readonly RolePermission[]): string {
+  const everyday = permissions.filter((key) => Object.hasOwn(EVERYDAY_RIGHTS, key));
+  if (everyday.length === 0) return "See the ones they're given";
+  if (everyday.length === EVERYDAY_RIGHT_KEYS.length)
+    return "Everything, with the ones they're given";
+  return roleSummary(everyday);
+}
+
+/** What a role adds beside that: create projects, manage servers and the like. */
+export function roleExtrasText(permissions: readonly RolePermission[]): string {
+  const extras = permissions.filter((key) => !Object.hasOwn(EVERYDAY_RIGHTS, key));
+  return extras.length === 0 ? "Nothing extra" : roleSummary(extras);
 }
 
 /** What a role allows in full, for the ⓘ beside it. */
@@ -128,11 +145,26 @@ export function fromLabel(names: readonly string[]): string {
   return `From ${list.slice(0, 2).join(", ")} and ${list.length - 2} more`;
 }
 
+/**
+ * The People tab's Access column (spec 60.2): "Everything", their policies' names, "Given
+ * directly", or null when they were given nothing yet and so see nothing.
+ */
+export function accessCell(member: Pick<Member, "role" | "access">): string | null {
+  if (member.role !== "member" || member.access.everything) return "Everything";
+  const names = member.access.policies.map((policy) => policy.name);
+  if (names.length === 0) return member.access.direct ? "Given directly" : null;
+  if (names.length <= 2) return names.join(", ");
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+}
+
 /** What a member's role opens to: everything, their policies, or what's granted directly. */
 export function accessNote(member: Pick<Member, "role" | "access">): string {
   if (member.role !== "member" || member.access.everything) return "Reaches everything";
   const names = member.access.policies.map((policy) => policy.name);
-  if (names.length === 0) return "Reaches only what's granted to them";
+  if (names.length === 0)
+    return member.access.direct
+      ? "Reaches what's given to them directly"
+      : "Nothing given to them yet";
   return member.access.direct ? `${joinNames(names)}, and direct grants` : joinNames(names);
 }
 

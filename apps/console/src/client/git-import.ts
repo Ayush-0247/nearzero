@@ -3,9 +3,9 @@ import {
   appNameProblem,
   branchProblem,
   composePathProblem,
+  type EnvRowInput,
   type GitProviderKind,
   normalizeBuildPath,
-  publicSecretWarnings,
   repositoryNameProblem,
   suggestAppNameBase,
 } from "@nearzero/shared/browser";
@@ -15,6 +15,7 @@ import { asApiError, callApi, clearErrors, showErrors, showFormError } from "./a
 import { followCreatedDeploy } from "./build-panel.ts";
 import { tellCreated } from "./create-service.ts";
 import { loadRepositoryDetails, setBuildPaths, syncCustomPath } from "./git-repository.ts";
+import { typedVariables } from "./new-app-variables.ts";
 import { refreshDomainPreview } from "./new-application.ts";
 import { showToast } from "./toasts.ts";
 
@@ -271,23 +272,17 @@ function value(form: HTMLFormElement, name: string): string {
   ).trim();
 }
 
-function envRows(page: HTMLElement): { name: string; value: string }[] {
-  return Array.from(page.querySelectorAll<HTMLElement>("[data-env-row]"))
-    .map((row) => ({
-      name: row.querySelector<HTMLInputElement>("[data-env-name]")?.value.trim() ?? "",
-      value: row.querySelector<HTMLInputElement>("[data-env-value]")?.value ?? "",
-    }))
-    .filter((row) => row.name !== "");
-}
-
 function buildPathOf(form: HTMLFormElement): string | { problem: string } {
   const chosen = value(form, "buildPath");
   if (chosen === "custom") return normalizeBuildPath(value(form, "customBuildPath"));
   return normalizeBuildPath(chosen === "/" ? "" : chosen);
 }
 
-/** The checks the API makes too, so most mistakes show before anything is created. */
-function problems(page: HTMLElement, form: HTMLFormElement): boolean {
+/**
+ * The checks the API makes too, so most mistakes show before anything is created: the app's
+ * variables when all is well, else null with what's wrong on the form.
+ */
+function problems(page: HTMLElement, form: HTMLFormElement): EnvRowInput[] | null {
   clearErrors(form);
   let found = false;
   if (!value(form, "name"))
@@ -313,20 +308,20 @@ function problems(page: HTMLElement, form: HTMLFormElement): boolean {
         path.problem,
       ) || found;
   }
-  const warnings = publicSecretWarnings(envRows(page).map((row) => row.name));
-  if (warnings.length > 0) {
-    showFormError(
-      form,
-      `${warnings.map((item) => item.message).join(" ")} Rename them before creating the app.`,
-    );
+  const typed = typedVariables(page);
+  if (!typed.ok) {
+    showFormError(form, typed.message);
     found = true;
   }
   if (!value(form, "serverId")) {
     showFormError(form, "Add a server first: there is nowhere to run this app yet.");
     found = true;
   }
-  if (found) form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  return found;
+  if (found || !typed.ok) {
+    form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    return null;
+  }
+  return typed.variables;
 }
 
 async function createFromGit(
@@ -334,7 +329,8 @@ async function createFromGit(
   form: HTMLFormElement,
   deploy: boolean,
 ): Promise<void> {
-  if (problems(page, form)) return;
+  const variables = problems(page, form);
+  if (!variables) return;
   const mode = form.dataset.gitSource === "provider" ? "provider" : "url";
   const branch = value(form, "branch") || "main";
   const buildPath = buildPathOf(form) as string;
@@ -362,7 +358,7 @@ async function createFromGit(
         settings: value(form, "servicePort")
           ? { servicePort: Number(value(form, "servicePort")) }
           : {},
-        variables: envRows(page),
+        variables,
       },
     );
   } catch (error) {

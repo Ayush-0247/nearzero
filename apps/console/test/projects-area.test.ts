@@ -2,8 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { connectionUrl, encodeCredential, MASK, publicHint } from "../src/lib/connection.ts";
-import type { ServerTarget, ServiceView } from "../src/lib/data/index.ts";
-import { startDeploy } from "../src/lib/deploys.ts";
+import type {
+  ServerTarget,
+  ServiceLive,
+  ServiceStatus,
+  ServiceView,
+} from "../src/lib/data/index.ts";
+import { liveAtFromLog, startDeploy, unansweredFromLog } from "../src/lib/deploys.ts";
 import { nameHint, variablesHint } from "../src/lib/environments.ts";
 import {
   imageProblem,
@@ -18,7 +23,9 @@ import {
 import {
   canvasDetail,
   databaseSettings,
+  domainStatus,
   NO_SERVER_MESSAGE,
+  notAnsweringText,
   offersHost,
   onCanvas,
   SERVICE_PORT_HINT,
@@ -308,6 +315,14 @@ describe("the variables editor (spec 05 5.5)", () => {
       "1",
     ]);
     expect(envTextParts("")).toEqual([]);
+    // A commented-out variable's value is hidden too (60.9); words after a # stay readable.
+    const commented = "# TOKEN=abc def\n#export KEY = 'x'\n## OLD_KEY=1\n# EMPTY=\n# see: a = b";
+    expect(hidden(commented)).toEqual(["abc def", "'x'", "1"]);
+    expect(
+      envTextParts(commented)
+        .map((part) => part.text)
+        .join(""),
+    ).toBe(commented);
   });
 });
 
@@ -372,10 +387,34 @@ describe("services on the Overview (spec 05 5.2)", () => {
   });
 
   test("Framework for apps, Runtime (the container's app name) for the rest", () => {
-    expect(canvasDetail(service({ settings: { framework: "Next.js" } }))).toEqual({
-      label: "Framework",
-      value: "Next.js",
-    });
+    const built = (framework: string | null, builder: string | null, settings = {}) =>
+      canvasDetail(
+        service({
+          settings,
+          deploy: {
+            last: {
+              id: "d1",
+              status: "active",
+              statusLabel: "Active",
+              succeeded: true,
+              title: "Deploy",
+              commit: null,
+              shortCommit: null,
+              branch: null,
+              framework,
+              builder,
+              finishedAt: null,
+            },
+            inProgress: null,
+          },
+        }),
+      );
+    // What the last deploy's build found, else what built it (60.10).
+    expect(built("Express", "railpack")).toEqual({ label: "Framework", value: "Express" });
+    expect(built(null, "dockerfile", { build: { type: "automatic" } }).value).toBe("Dockerfile");
+    expect(built(null, "image", { source: { type: "image", image: "nginx" } }).value).toBe(
+      "Docker",
+    );
     expect(canvasDetail(service({ settings: { build: { type: "dockerfile" } } })).value).toBe(
       "Dockerfile",
     );
@@ -394,6 +433,54 @@ describe("services on the Overview (spec 05 5.2)", () => {
     expect(
       canvasDetail(service({ kind: "compose", appName: "", settings: { format: "stack" } })).value,
     ).toBe("Stack");
+  });
+
+  test("a domain's card says Live only while its service answers there (60.10)", () => {
+    const says = (status: ServiceStatus, live: ServiceLive | null = null, kind = "application") =>
+      domainStatus({ kind, status, live }).label;
+    expect(says("running", "up")).toBe("Live");
+    expect(says("running")).toBe("Live");
+    expect(says("running", "silent")).toBe("Not answering");
+    expect(says("running", "starting")).toBe("Starting");
+    expect(says("running", "down")).toBe("Down");
+    expect(says("running", "offline")).toBe("Server offline");
+    expect(says("stopped")).toBe("Not running");
+    // A failing health check still gets its visitors, and so does the old version meanwhile.
+    expect(says("running", "unhealthy")).toBe("Live");
+    expect(says("deploying")).toBe("Live");
+    // Which of a stack's domains a stopped container takes down isn't known.
+    expect(says("running", "down", "compose")).toBe("Live");
+    expect(says("running", "offline", "compose")).toBe("Server offline");
+  });
+
+  test("why an app that runs shows Bad Gateway, and what puts it right (60.10)", () => {
+    const text = (ports: number[], listening: number[] = [], inside: number[] = []) =>
+      notAnsweringText({ ports, listening, inside });
+    expect(text([3000])).toBe(
+      "This app runs, but nothing in it accepts connections on port 3000, so visitors get Bad Gateway. It may be waiting for a database or a variable it needs: its logs say more.",
+    );
+    expect(text([3000], [8080])).toStartWith(
+      "This app listens on port 8080, but its address sends visitors to port 3000",
+    );
+    expect(text([3000, 4000], [8080, 9090])).toContain(
+      "listens on ports 8080 and 9090, but its address sends visitors to ports 3000 and 4000",
+    );
+    expect(text([3000], [], [3000])).toContain("(127.0.0.1, port 3000)");
+  });
+
+  test("the first deploy's closing line tells whether the app answers (60.10)", () => {
+    const silent =
+      "Building\nDeployment complete. https://a.example.com answers as soon as the app accepts connections on port 3000.\n";
+    expect(unansweredFromLog(silent)).toBe("port 3000");
+    expect(liveAtFromLog(silent)).toBeNull();
+    expect(
+      unansweredFromLog(
+        "Deployment complete. https://a.example.com and https://b.example.com answer as soon as the app accepts connections on ports 3000 and 4000.",
+      ),
+    ).toBe("ports 3000 and 4000");
+    expect(
+      unansweredFromLog("Deployment complete. It's live at: https://a.example.com"),
+    ).toBeNull();
   });
 
   test("database settings fall back to the type's defaults", () => {

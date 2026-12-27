@@ -1,0 +1,59 @@
+---
+import type { ServiceDetail } from "../../lib/data/index.ts";
+import { notAnsweringText } from "../../lib/projects.ts";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
+
+/**
+ * Why an app that runs shows Bad Gateway (spec 60.10), under its header in the "changes waiting"
+ * banner's look: nothing in it accepts connections where its address sends visitors. It goes away
+ * by itself once the app answers (client/service-status.ts), and a page drawn before Nearzero
+ * found out draws itself again to show it.
+ */
+interface Props {
+  service: ServiceDetail;
+  /** The service's tabs this person sees. */
+  tabs: readonly { label: string; href: string; current: boolean }[];
+}
+
+const { service, tabs } = Astro.props;
+const unanswered = service.live === "silent" ? (service.unanswered ?? null) : null;
+// The ⓘ stays beside the last word, never alone on a line.
+const words = unanswered ? notAnsweringText(unanswered).split(" ") : [];
+const last = words.pop();
+const elsewhere = unanswered !== null && unanswered.listening.length > 0;
+const links = tabs.filter(
+  (tab) =>
+    !tab.current &&
+    (elsewhere ? tab.label === "Settings" : ["Logs", "Variables"].includes(tab.label)),
+);
+---
+
+<span hidden data-answers={service.id} data-answers-was={unanswered ? "false" : "true"}></span>
+{
+  unanswered && (
+    <div class="nz-pending" role="status" data-not-answering={service.id}>
+      <Icon name="alert" />
+      <p class="nz-pending-text">
+        {words.join(" ")}{" "}
+        <span class="whitespace-nowrap">
+          {last}
+          <InfoTip
+            label="More about apps that don't answer"
+            text="A worker or a bot serves no pages, so it needs no domain: remove its domain and it says Running. Nearzero keeps looking, and this goes away as soon as the app answers."
+          />
+        </span>
+      </p>
+      {links.length > 0 && (
+        <span class="nz-pending-tools">
+          {links.map((tab) => (
+            <Button variant="outline" href={tab.href}>
+              {tab.label}
+            </Button>
+          ))}
+        </span>
+      )}
+    </div>
+  )
+}

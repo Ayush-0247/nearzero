@@ -357,6 +357,17 @@ export function liveAtFromLog(text: string): string | null {
   return match?.[1] ?? null;
 }
 
+/**
+ * The ports a deploy that went live without an app answering names in its closing line (spec
+ * 60.10), as "port 3000", or null when the app answers.
+ */
+export function unansweredFromLog(text: string): string | null {
+  const match = text.match(
+    /Deployment complete\. .* as soon as the app accepts connections on (ports? [\d, and]+)\./,
+  );
+  return match?.[1] ?? null;
+}
+
 // ---- Rollbacks (spec 33.2, 33.2a)
 
 /**

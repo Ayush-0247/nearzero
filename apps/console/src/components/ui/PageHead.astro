@@ -1,25 +1,34 @@
 ---
+import Icon from "./Icon.astro";
 import InfoTip from "./InfoTip.astro";
 
 /**
  * A page's title strip (spec 21.10): the title at the left, the main actions at the right,
  * vertically centred, with a hairline below. `size="small"` is the 12px title a project's
  * Overview and Services use; `info` is what the page is for, behind an ⓘ beside the title
- * (spec 50.16).
+ * (spec 50.16); `back` is the page it was opened from, as a service's title has it.
  */
 interface Props {
   title: string;
   info?: string;
   size?: "page" | "small";
+  back?: { href: string; label: string };
   class?: string;
 }
 
-const { title, info, size = "page", class: className } = Astro.props;
+const { title, info, size = "page", back, class: className } = Astro.props;
 const actions = Astro.slots.has("default");
 ---
 
 <div class:list={["nz-strip nz-strip--title", size === "small" && "nz-strip--small", className]}>
-  <div class="min-w-0">
+  <div class:list={["min-w-0", back && "nz-service-title"]}>
+    {
+      back && (
+        <a href={back.href} class="nz-back" aria-label={back.label} title={back.label}>
+          <Icon name="chevron-left" />
+        </a>
+      )
+    }
     {
       info ? (
         <span class="nz-with-tip">

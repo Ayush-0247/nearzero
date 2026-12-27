@@ -1,6 +1,7 @@
 import { AppError, NEARZERO_LABELS } from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
+import { startedAgain } from "../deploys/answers.ts";
 import { deployBus } from "../deploys/log.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
@@ -194,6 +195,7 @@ async function act(
     running ? "active" : "not_running",
     active.id,
   );
+  if (running && row.kind === "application") await startedAgain(services.db, active.id);
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: `service.${action}`,
     workspaceId: actor.workspace.id,

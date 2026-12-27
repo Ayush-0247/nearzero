@@ -281,6 +281,8 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       totalLines: lines.length,
       shownFrom: lines.length - shown.length + 1,
       complete: !running && shown.length === lines.length,
+      status: row.status,
+      statusLabel: label(row.status),
       truncated: row.log_truncated,
       failure: failure
         ? {

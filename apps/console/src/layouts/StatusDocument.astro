@@ -12,9 +12,11 @@ import "../styles/global.css";
 interface Props {
   title: string;
   description: string;
+  /** Not public yet: search engines are told to leave it out (spec 60.6). */
+  preview?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, preview = false } = Astro.props;
 // Dark when the device prefers it, before the first paint, and when that changes.
 const tone = `(function(){var m=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)");function s(){var d=!!(m&&m.matches),r=document.documentElement;r.dataset.theme=d?"dark":"light";r.dataset.tone=d?"dark":"light";var c=document.querySelector('meta[name="theme-color"]');if(c)c.setAttribute("content",d?"#000000":"#f3f4f6");}s();if(m&&m.addEventListener)m.addEventListener("change",s);})();`;
 ---
@@ -28,6 +30,7 @@ const tone = `(function(){var m=window.matchMedia&&matchMedia("(prefers-color-sc
     <script is:inline set:html={tone} />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {preview && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

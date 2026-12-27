@@ -32,6 +32,12 @@ export function chosenCount(count: number): string {
   return count > 0 ? `${count} chosen` : "";
 }
 
+/** How much of the everyday rights a role allows: "All 7", "3 of 7" or "None". */
+export function everydayCount(allowed: number, all: number): string {
+  if (allowed === 0) return "None";
+  return allowed === all ? `All ${all}` : `${allowed} of ${all}`;
+}
+
 /** Where a policy goes in the dialog's list: by name, ignoring case, as the server lists them. */
 export function policyIndex(names: readonly string[], name: string): number {
   const at = names.findIndex(

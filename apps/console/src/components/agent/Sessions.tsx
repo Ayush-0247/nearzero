@@ -12,14 +12,15 @@ import { createPortal } from "react-dom";
 import { canStartDrag, dropIndex, moveIndex, passedThreshold } from "../../lib/agent/ordering.ts";
 import type { SessionView } from "../../lib/agent/types.ts";
 import { fullDate, pastTime, shortPastTime } from "../../lib/time.ts";
-import { Icon, useAgent, useNow, useStore } from "./context.tsx";
+import { Icon, Tip, useAgent, useNow, useStore } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
 
 /**
  * The sessions list (spec 19.5): "New session" on top, then up to 50 of the person's sessions
  * (a working indicator, the title, the time of the last message), each with a ⋯ menu (Rename,
  * Move up, Move down, Share with workspace, Delete…), rename by double-click, dragging to
- * reorder, and every failure in a line under "New session". Sessions others shared follow.
+ * reorder, and every failure in a line under "New session". Other people's follow, with their
+ * names: the ones they shared, or every one for an owner (60.7).
  */
 
 /** How fast a long name glides past, in pixels a second: slow enough to read. */
@@ -374,11 +375,18 @@ function SessionRow({
               <span
                 className="nz-session-working"
                 role="img"
-                aria-label={session.state === "waiting" ? "Waiting for you" : "Working"}
+                aria-label={
+                  session.state !== "waiting"
+                    ? "Working"
+                    : mine
+                      ? "Waiting for you"
+                      : `Waiting for ${session.author.name}`
+                }
               />
             )}
             <span className="nz-session-title">
               <span>{title}</span>
+              {!mine && <span className="nz-session-author nz-small">{session.author.name}</span>}
             </span>
             {time && (
               <span
@@ -479,6 +487,9 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
   const store = useStore();
   const sessions = useAgent((state) => state.sessions);
   const shared = useAgent((state) => state.shared);
+  const moreShared = useAgent((state) => state.moreShared);
+  const everyChat = useAgent((state) => state.everyChat);
+  const loadingShared = useAgent((state) => state.loadingShared);
   const currentId = useAgent((state) => state.chat.id);
   const listError = useAgent((state) => state.listError);
   const liveHere = useAgent((state) => {
@@ -634,8 +645,16 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
             </ul>
             {shared.length > 0 && (
               <>
-                <p className="nz-sessions-heading">Shared with the workspace</p>
-                <ul className="nz-session-items" aria-label="Shared sessions">
+                <p className="nz-sessions-heading">
+                  {everyChat ? "Everyone else's sessions" : "Shared with the workspace"}
+                  {everyChat && (
+                    <Tip label="About everyone's sessions" text={AGENT_MESSAGES.everyChatHint} />
+                  )}
+                </p>
+                <ul
+                  className="nz-session-items"
+                  aria-label={everyChat ? "Everyone else's sessions" : "Shared sessions"}
+                >
                   {shared.map((session, index) => (
                     <SessionRow
                       key={session.id}
@@ -651,6 +670,16 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
                     />
                   ))}
                 </ul>
+                {moreShared && (
+                  <button
+                    type="button"
+                    className="nz-btn nz-btn--ghost nz-btn--block nz-sessions-more"
+                    disabled={loadingShared}
+                    onClick={() => void store.loadMoreShared()}
+                  >
+                    {loadingShared ? "Loading…" : "Show more"}
+                  </button>
+                )}
               </>
             )}
           </>

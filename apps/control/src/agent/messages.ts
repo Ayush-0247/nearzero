@@ -20,6 +20,7 @@ import { resolveModelRoute } from "./provider/route.ts";
 import {
   createSession,
   lastTurnOf,
+  mayReadChat,
   type PersonMessage,
   type SessionView,
   sessionViewOf,
@@ -313,7 +314,7 @@ async function ownTurn(services: ControlServices, actor: WorkspaceActor, turnId:
     .where("t.id", "=", turnId)
     .where("t.workspace_id", "=", actor.workspace.id)
     .executeTakeFirst();
-  if (!turn || (turn.author_id !== actor.personId && !turn.shared))
+  if (!turn || !mayReadChat(actor, turn))
     throw new AppError("not_found", "This turn doesn't exist.");
   if (turn.author_id !== actor.personId)
     throw new AppError("forbidden", "Only the person who started this session can do that.");

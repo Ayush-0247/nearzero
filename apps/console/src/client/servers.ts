@@ -124,102 +124,6 @@ function showDetails(server: ServerRecord, opener: Element | null): void {
   openDialog(dialog, opener);
 }
 
-// ---------- Router files (spec 9.1): a read-only tree
-
-interface FileNode {
-  name: string;
-  path: string;
-  children: Map<string, FileNode>;
-  contents: string | null;
-}
-
-function tree(files: { name: string; contents: string }[]): FileNode {
-  const root: FileNode = { name: "", path: "", children: new Map(), contents: null };
-  for (const file of files) {
-    let node = root;
-    const parts = file.name.split("/").filter(Boolean);
-    parts.forEach((part, index) => {
-      const path = parts.slice(0, index + 1).join("/");
-      let next = node.children.get(part);
-      if (!next) {
-        next = { name: part, path, children: new Map(), contents: null };
-        node.children.set(part, next);
-      }
-      if (index === parts.length - 1) next.contents = file.contents;
-      node = next;
-    });
-  }
-  return root;
-}
-
-function renderTree(node: FileNode, view: HTMLElement): HTMLElement[] {
-  return Array.from(node.children.values())
-    .sort(
-      (a, b) =>
-        Number(b.children.size > 0) - Number(a.children.size > 0) || a.name.localeCompare(b.name),
-    )
-    .map((child) => {
-      const item = document.createElement("li");
-      if (child.children.size > 0) {
-        const label = document.createElement("span");
-        label.className = "nz-file-folder";
-        label.textContent = `${child.name}/`;
-        const list = document.createElement("ul");
-        list.append(...renderTree(child, view));
-        item.append(label, list);
-      } else {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "nz-file-link";
-        button.textContent = child.name;
-        button.addEventListener("click", () => {
-          view.textContent = child.contents ?? "";
-          for (const other of button
-            .closest("[data-router-files-tree]")
-            ?.querySelectorAll("[aria-current]") ?? []) {
-            other.removeAttribute("aria-current");
-          }
-          button.setAttribute("aria-current", "true");
-        });
-        item.append(button);
-      }
-      return item;
-    });
-}
-
-async function routerFiles(serverId: string, name: string, opener: Element | null): Promise<void> {
-  const dialog = document.querySelector<HTMLDialogElement>("#nz-router-files");
-  if (!dialog) return;
-  const status = dialog.querySelector<HTMLElement>("[data-router-files-status]");
-  const list = dialog.querySelector<HTMLElement>("[data-router-files-tree]");
-  const view = dialog.querySelector<HTMLElement>("[data-router-files-view]");
-  if (!list || !view) return;
-  list.replaceChildren();
-  view.textContent = "";
-  if (status) status.textContent = `Reading the router's files on ${name}…`;
-  openDialog(dialog, opener);
-  try {
-    const answer = await callApi<{
-      files: { name: string; contents: string }[];
-      mainSettings?: { title: string; contents: string } | null;
-    }>("GET", `/servers/${encodeURIComponent(serverId)}/router-files`);
-    // The router's main settings sit beside its files, read-only like everything here (R3-23).
-    const main = answer.mainSettings
-      ? [{ name: answer.mainSettings.title, contents: answer.mainSettings.contents }]
-      : [];
-    list.append(...renderTree(tree([...main, ...answer.files]), view));
-    if (status) {
-      status.textContent =
-        answer.files.length === 0
-          ? "The router's folder has no configuration files yet."
-          : `${answer.files.length} files. Files Nearzero writes for services are overwritten on the next deploy.`;
-    }
-    list.querySelector<HTMLButtonElement>(".nz-file-link")?.click();
-  } catch (error) {
-    if (status) status.textContent = asApiError(error).message;
-  }
-}
-
 // ---------- SSH keys (spec 9.7)
 
 async function generate(form: HTMLFormElement, type: string): Promise<void> {
@@ -563,11 +467,6 @@ export function initServers(): void {
       const id = details.dataset.serverDetails ?? "";
       const server = serverOf(id);
       if (!ask("details", id, server) && server) showDetails(server, details);
-      return;
-    }
-    const files = target?.closest<HTMLElement>("[data-router-files]");
-    if (files) {
-      void routerFiles(files.dataset.routerFiles ?? "", files.dataset.serverName ?? "", files);
       return;
     }
     if (target?.closest("[data-dialog-open='nz-server-delete']")) {

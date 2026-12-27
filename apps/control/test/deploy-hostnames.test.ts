@@ -462,7 +462,9 @@ describe("workers and bots deploy again (32.29a)", () => {
     expect(text).toContain(
       `Nothing in the new version accepts connections on port 3000, so ${host} answers Bad Gateway. That's expected for a worker or a bot: remove its hostname on Domains so it isn't given one.`,
     );
-    expect(text).toContain(`It's live at: https://${host}`);
+    expect(text).toContain(
+      `Deployment complete. https://${host} answers as soon as the app accepts connections on port 3000.`,
+    );
     expect(running(service.id)).toEqual([first.id]);
     const routes = () =>
       [...runner.routes.values()] as { hostnames: string[]; upstream: { host: string } }[];

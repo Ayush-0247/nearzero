@@ -898,6 +898,11 @@ export interface DeploymentTable {
    * values (deploys/applied.ts). Null before that, and for Compose.
    */
   applied: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
+  /**
+   * What the running version's addresses find while nobody answers there (1021, spec 60.10):
+   * JSON, `Unanswered` in deploys/answers.ts; null when they are answered.
+   */
+  unanswered: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
   /** The earlier deployment a rollback goes back to (0992, spec 33.2a); null for other deploys. */
   rollback_of: ColumnType<string | null, string | null | undefined, string | null>;
   /**

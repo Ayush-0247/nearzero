@@ -7,6 +7,7 @@ import {
   formFromText,
   looksLikeEnvFile,
   mergePaste,
+  parseEnv,
   publicSecretWarnings,
   TEXT_MODE_HINT,
   textBytes,
@@ -73,11 +74,16 @@ export interface EnvTextPart {
   value: boolean;
 }
 
+/** `# NAME=value`: what reads as a comment and what was its value. */
+const COMMENTED_VARIABLE = /^(\s*#[\s#]*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*)(\S.*)$/;
+
 const QUOTE_CHARACTERS = ['"', "'", "`"];
 
 /**
  * The .env text cut into what stays readable and what is a value (spec 32.34), so hiding values
- * while the text is edited hides only them: names, `=`, comments and blank lines stay readable.
+ * while the text is edited hides only them: names, `=`, comments and blank lines stay readable. A
+ * commented-out variable (`# TOKEN=abc`) has a value too, often the last real one, so that is
+ * hidden as any other (60.9).
  * A value runs from after `=` (and any spaces) to the end of its line. One that opens a quote it
  * doesn't close runs on through the line holding the closing quote, as the readers take it. A
  * line with no `=` (a name being typed) stays readable. Joining the parts gives the text back.
@@ -97,6 +103,13 @@ export function envTextParts(text: string): EnvTextPart[] {
     if (openQuote !== null) {
       push(line, true);
       if (line.includes(openQuote)) openQuote = null;
+      push(end, false);
+      return;
+    }
+    const commented = line.match(COMMENTED_VARIABLE);
+    if (commented) {
+      push(commented[1] ?? "", false);
+      push(commented[2] ?? "", true);
       push(end, false);
       return;
     }
@@ -181,6 +194,11 @@ export function pasteRows(
     rows: merged.rows.map((row) => ({ ...row, above: byName.get(row.name.trim()) ?? [] })),
     messages: merged.messages,
   };
+}
+
+/** The names a .env text sets, for the warnings under it. */
+export function envNames(text: string): string[] {
+  return parseEnv(text).variables.map((variable) => variable.name);
 }
 
 /** Secret-looking names with a public prefix: a warning, never a block, in the editor. */

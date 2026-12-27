@@ -280,7 +280,7 @@ const canDeploy = environment.can.deployNewService !== false;
             <textarea class="nz-textarea nz-code-input" rows="4" aria-label="Paste .env text" placeholder="API_URL=https://api.example.com" data-app-env-paste-text></textarea>
             <div><Button variant="outline" data-app-env-paste-apply>Add these</Button></div>
           </div>
-          <div class="nz-stack-sm" data-app-env-notes></div>
+          <div class="nz-stack-sm" role="status" data-app-env-notes></div>
           <p class="nz-hint">Builds start in automatic mode: a Dockerfile at the build path is used; otherwise the language is detected. You can change the builder afterwards.</p>
         </fieldset>
         <datalist id="nz-app-branches" data-git-branches></datalist>

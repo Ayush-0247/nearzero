@@ -110,6 +110,8 @@ Reached from **Profile** in the user menu (1.0 adds this link; today the page ha
 
 ## 4.7 Members and access
 
+Names, new passwords, access given while adding someone, adding someone who was removed, and who may change whose account are in [60](60-easier-every-day.md) 60.1 to 60.5.
+
 **Page**: Settings → "Members & access", for owners and admins (people with any member-management right). Tabs "People (n)" and "Access policies (n)".
 
 **Invitation emails strip** (top of the page)

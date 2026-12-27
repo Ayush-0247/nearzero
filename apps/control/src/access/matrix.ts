@@ -294,6 +294,27 @@ export const ACTIONS = {
       roleFirst: true,
     },
   },
+  // For someone who forgot it (spec 60.3), and for people added without a name (60.2).
+  "members.reset-password": {
+    phrase: "reset other people's passwords",
+    member: never,
+    instanceAdmin: {
+      refusal:
+        "Only this server's administrators can reset someone's password. Ask a Nearzero administrator.",
+      workspaceAdminRefusal: "Only owners and admins can reset a member's password.",
+      roleFirst: true,
+    },
+  },
+  "members.set-name": {
+    phrase: "change other people's names",
+    member: never,
+    instanceAdmin: {
+      refusal:
+        "Only this server's administrators can change someone's name. They can change it in Profile.",
+      workspaceAdminRefusal: "Only owners and admins can change a member's name.",
+      roleFirst: true,
+    },
+  },
   // Deploying to the host: instance administrators, and workspaces they allow (spec 24 G3).
   "host.use": {
     phrase: "use the Nearzero host",

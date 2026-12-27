@@ -184,7 +184,10 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/backups`, as: "owner", shot: "m5/settings-backups" },
     { path: `${W}/settings/channels`, as: "owner" },
     { path: `${W}/settings/git-providers`, as: "owner" },
-    { path: `${W}/settings/router-files`, as: "owner" },
+    { path: `${W}/settings?view=monitoring`, as: "owner" },
+    { path: `${W}/settings?view=cleanup`, as: "owner" },
+    { path: `${W}/settings?view=traefik`, as: "owner" },
+    { path: `${W}/servers/traefik`, as: "owner" },
     { path: `${W}/settings/security`, as: "owner", shot: "security/sign-in-and-security" },
     { path: `${W}/settings/security/single-sign-on`, as: "owner", shot: "security/sso" },
     { path: `${W}/settings/audit-log`, as: "owner", shot: "security/audit-log" },
@@ -211,7 +214,7 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/security`, as: "member", status: 403 },
     { path: `${W}/settings/audit-log`, as: "member", status: 403 },
     { path: service(ids.database, "backups"), as: "member" },
-    { path: `${W}/settings/router-files`, as: "member", status: 403 },
+    { path: `${W}/servers/traefik`, as: "member", status: 403 },
     // Lee's role is read only and leaves the Agent out, so their first page is Projects (51.9).
     {
       path: `${W}/projects`,

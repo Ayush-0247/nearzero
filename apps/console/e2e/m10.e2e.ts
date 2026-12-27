@@ -394,7 +394,7 @@ describe("M10 through the console", () => {
     );
     await shoot28f("remove-dialog", openRemove, closeDialog);
     await openRemove();
-    await remove.getByRole("button", { name: "Remove" }).click();
+    await remove.getByRole("button", { name: "Remove", exact: true }).click();
     expect(await toast("Removed from the workspace")).toContain("Removed");
 
     // The bell tells the owner, and counts it.
@@ -528,7 +528,8 @@ describe("M10 through the console", () => {
   test("Clean up now on About Nearzero asks first, says what goes and what stays, and says what it freed (spec 32.41)", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings`);
     await settle();
-    const card = page.getByRole("region", { name: "The Nearzero host", exact: true });
+    await page.getByRole("link", { name: "Cleanup", exact: true }).click();
+    const card = page.getByRole("region", { name: "Docker cleanup", exact: true });
     const open = card.getByRole("button", { name: "Clean up now" });
     const dialog = page.locator("#nz-host-cleanup-now");
     const pruned = host.prunes.length;
@@ -580,6 +581,17 @@ describe("M10 through the console", () => {
       /^Last run .* UTC, freed \d+(\.\d+)? GB\.$/,
     );
     await card.screenshot({ path: resolve(SHOTS, "e2e-host-cleanup-done.png") });
+
+    // Every day, or only when asked (spec 60.8): the choice is saved as it's made.
+    const daily = page.getByRole("radio", { name: "Every day" });
+    const asked = page.getByRole("radio", { name: "Only when I press Clean up now" });
+    const was = await daily.isChecked();
+    await (was ? asked : daily).check();
+    await toast(was ? "Daily Docker cleanup is off" : "Docker is cleaned up every day");
+    await page.reload();
+    expect([await daily.isChecked(), await asked.isChecked()]).toEqual([!was, was]);
+    await (was ? daily : asked).check();
+    await toast(was ? "Docker is cleaned up every day" : "Daily Docker cleanup is off");
   }, 120_000);
 
   test("Clean up now in a server's Maintenance lists the stopped containers, removes them when ticked, and says so (spec 36)", async () => {
@@ -697,7 +709,7 @@ describe("M10 through the console", () => {
   }, 180_000);
 
   test("monitoring on About Nearzero and in a server's details; alert thresholds save", async () => {
-    await page.goto(`${stack.consoleUrl}/acme/dashboard/settings`);
+    await page.goto(`${stack.consoleUrl}/acme/dashboard/settings?view=monitoring`);
     await settle();
     const panel = page.locator("[data-host-monitoring-mount] [data-monitoring]");
     await panel.locator('[data-metric="cpu"]', { hasText: "%" }).waitFor({ timeout: 20_000 });
@@ -806,7 +818,7 @@ describe("M10 through the console", () => {
     await shoot("channels", "/acme/dashboard/settings/channels");
     await shoot("firewall-rules", `/acme/dashboard/firewall/rules?server=${serverId}`);
     await shoot("firewall-settings", `/acme/dashboard/firewall/settings?server=${serverId}`);
-    await shoot("about-monitoring", "/acme/dashboard/settings", async () => {
+    await shoot("about-monitoring", "/acme/dashboard/settings?view=monitoring", async () => {
       await page
         .locator('[data-host-monitoring-mount] [data-metric="cpu"]', { hasText: "%" })
         .waitFor({ timeout: 20_000 });

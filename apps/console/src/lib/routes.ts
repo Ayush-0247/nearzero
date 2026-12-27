@@ -53,22 +53,30 @@ export function projectLogsViews(access: { can: { analytics: boolean } }): {
   return { requests: access.can.analytics, output: true };
 }
 
+/** The Settings menu's parts, in order (spec 60.8). */
+export const SETTINGS_GROUPS = ["General", "People and access", "Connections"] as const;
+export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
+
 export const SETTINGS_ENTRIES = [
-  { key: "about", label: "About Nearzero", path: "" },
+  { key: "about", label: "About Nearzero", path: "", group: "General" },
   // The person's own account, open to everyone (spec 51.8). Its page is outside settings/.
-  { key: "profile", label: "Profile", path: "profile" },
-  { key: "domain", label: "Domain", path: "domain" },
-  { key: "members", label: "Members & access", path: "members" },
-  { key: "security", label: "Sign-in & security", path: "security" },
-  { key: "audit-log", label: "Audit log", path: "audit-log" },
-  { key: "agent-policies", label: "Agent policies", path: "agent-policies" },
-  { key: "api-keys", label: "API keys", path: "api-keys" },
-  { key: "git-providers", label: "Git providers", path: "git-providers" },
-  { key: "router-files", label: "Traefik", path: "router-files" },
-  { key: "backups", label: "Backups", path: "backups" },
-  { key: "status-page", label: "Status page", path: "status-page" },
-  { key: "channels", label: "Notifications", path: "channels" },
-] as const;
+  { key: "profile", label: "Profile", path: "profile", group: "General" },
+  { key: "domain", label: "Domain", path: "domain", group: "General" },
+  { key: "status-page", label: "Status page", path: "status-page", group: "General" },
+  { key: "members", label: "Members & access", path: "members", group: "People and access" },
+  { key: "security", label: "Sign-in & security", path: "security", group: "People and access" },
+  {
+    key: "agent-policies",
+    label: "Agent policies",
+    path: "agent-policies",
+    group: "People and access",
+  },
+  { key: "api-keys", label: "API keys", path: "api-keys", group: "People and access" },
+  { key: "audit-log", label: "Audit log", path: "audit-log", group: "People and access" },
+  { key: "git-providers", label: "Git providers", path: "git-providers", group: "Connections" },
+  { key: "backups", label: "Backups", path: "backups", group: "Connections" },
+  { key: "channels", label: "Notifications", path: "channels", group: "Connections" },
+] as const satisfies readonly { key: string; label: string; path: string; group: SettingsGroup }[];
 export type SettingsKey = (typeof SETTINGS_ENTRIES)[number]["key"];
 
 export function dashboardPath(workspace: string, rest = ""): string {
@@ -174,6 +182,33 @@ export function settingsPath(workspace: string, key: SettingsKey = "about"): str
   return dashboardPath(workspace, `settings${entry?.path ? `/${entry.path}` : ""}`);
 }
 
+/** The parts of About Nearzero (spec 60.8): the first for everyone, the rest for its administrators. */
+export const ABOUT_VIEWS = [
+  { key: "overview", label: "Overview" },
+  { key: "monitoring", label: "Monitoring" },
+  { key: "cleanup", label: "Cleanup" },
+  { key: "traefik", label: "Traefik" },
+] as const;
+export type AboutView = (typeof ABOUT_VIEWS)[number]["key"];
+
+export function aboutPath(workspace: string, view: AboutView = "overview", file?: string): string {
+  const params = new URLSearchParams();
+  if (view !== "overview") params.set("view", view);
+  if (file) params.set("file", file);
+  const search = params.toString();
+  return `${settingsPath(workspace, "about")}${search ? `?${search}` : ""}`;
+}
+
+/** One server's Traefik files (spec 60.8); the Nearzero host's are a part of About Nearzero. */
+export function traefikPath(workspace: string, serverId?: string, file?: string): string {
+  if (serverId === "host") return aboutPath(workspace, "traefik", file);
+  const params = new URLSearchParams();
+  if (serverId) params.set("server", serverId);
+  if (file) params.set("file", file);
+  const search = params.toString();
+  return `${dashboardPath(workspace, "servers/traefik")}${search ? `?${search}` : ""}`;
+}
+
 /** Where single sign-on is set up and changed (spec 49.4). */
 export function ssoSettingsPath(workspace: string): string {
   return `${settingsPath(workspace, "security")}/single-sign-on`;
@@ -215,7 +250,7 @@ export interface SettingsAudience {
 
 /**
  * Which settings entries a person can use (spec 18.1). Hidden entries also refuse direct access
- * by address. Members see Git providers, Router files, Backups and Channels when they hold the
+ * by address. Members see Git providers, Backups and Channels when they hold the
  * capability that opens them (GET /workspace lists the person's own capabilities); Git providers
  * also when they may use a Git account someone shared with them (spec 16.1).
  */
@@ -231,8 +266,6 @@ export function settingsVisibility(audience: SettingsAudience): Record<SettingsK
     "agent-policies": audience.can.manageAgentPolicies,
     "api-keys": audience.can.manageApiKeys,
     "git-providers": holds("git.connect-own") || audience.usesGitAccounts === true,
-    // Owners and admins hold "See router files" for their workspace's servers (spec 22.3).
-    "router-files": audience.isInstanceAdmin || holds("router-files.read"),
     // Only with something in them for the person: a destination they were given, or the right
     // to add one (spec 32.13).
     backups:
@@ -244,4 +277,14 @@ export function settingsVisibility(audience: SettingsAudience): Record<SettingsK
     "audit-log": audience.can.audit ?? manager,
     channels: audience.can.channels ?? holds("notifications.manage"),
   };
+}
+
+/**
+ * Who sees the Traefik files of this workspace's servers: owners, admins, and people allowed
+ * "See Traefik files" (spec 22.3).
+ */
+export function seesTraefikFiles(
+  audience: Pick<SettingsAudience, "role" | "capabilities">,
+): boolean {
+  return audience.role !== "member" || audience.capabilities.includes("router-files.read");
 }

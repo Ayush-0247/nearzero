@@ -357,7 +357,7 @@ describe("sign-ups racing for one invitation (B1-65)", () => {
     expect(replies.filter((reply) => reply.status === 201).length).toBe(1);
     for (const reply of replies.filter((item) => item.status !== 201)) {
       expect(reply.status).toBe(409);
-      expect(reply.body.error.message).toContain("already has an account on this server");
+      expect(reply.body.error.message).toContain("is already in this workspace");
     }
   });
 });

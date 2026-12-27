@@ -2,8 +2,8 @@ import { BUILD_CACHE_COMPONENT, isNearzeroPackCache, NEARZERO_LABELS } from "@ne
 import { sql } from "kysely";
 import type { ServiceTeardown, TeardownResult, TeardownTarget } from "../deletion/teardown.ts";
 import { removeBeforeDeploy } from "../deploys/before-deploy.ts";
-import { routePrefix } from "../deploys/pipeline.ts";
 import { cancelDeployment } from "../deploys/queue.ts";
+import { routePrefix } from "../deploys/route-keys.ts";
 import { removeServiceWebhook } from "../git-providers/sources.ts";
 import { movedNotFinalized } from "../migration/moves.ts";
 import { teardownPreviewsOf } from "../previews/lifecycle.ts";

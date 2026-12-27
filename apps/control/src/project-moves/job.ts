@@ -6,8 +6,8 @@ import { accessOfPerson, savedVolumes } from "../backups/volumes.ts";
 import { stackRank } from "../compose-runtime/runtime.ts";
 import type { HeldPush, MovePiece } from "../db/schema.ts";
 import { deployBus } from "../deploys/log.ts";
-import { routePrefix } from "../deploys/pipeline.ts";
 import { PushDeploysPaused, requestDeploy } from "../deploys/queue.ts";
+import { routePrefix } from "../deploys/route-keys.ts";
 import { describeTarget } from "../domains/addresses.ts";
 import { pushUploads } from "../domains/certificates.ts";
 import {

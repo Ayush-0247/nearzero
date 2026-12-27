@@ -124,6 +124,7 @@ const guideServices: ServiceView[] = [
   guideService("s2", "db", "postgres", "deploying", { image: "postgres:18" }),
   guideService("s3", "stack", "compose", "failed", { format: "compose" }),
 ];
+const liveApp = guideService("s1", "web", "application", "running", {});
 ---
 
 <AppShell ctx={ctx} title="Components">
@@ -424,15 +425,16 @@ const guideServices: ServiceView[] = [
         {
           guideServices.map((service) => <ServiceNode service={service} href="#guide-projects" />)
         }
-        <DomainNode hostname={{ host: "shop.example.com", state: "live" }} />
+        <DomainNode hostname={{ host: "shop.example.com", state: "live" }} service={liveApp} />
         <DomainNode
           hostname={{
             host: "api.shop.example.com",
             state: "needs-dns",
             record: { name: "api.shop", value: "203.0.113.10" },
           }}
+          service={liveApp}
         />
-        <DomainNode hostname={{ host: "www.example.com", state: "checking" }} />
+        <DomainNode hostname={{ host: "www.example.com", state: "checking" }} service={liveApp} />
         <NoDomainNode service={{ id: "s4", name: "worker" }} canAdd />
         <NoDomainNode service={{ id: "s4", name: "worker" }} canAdd={false} />
       </div>

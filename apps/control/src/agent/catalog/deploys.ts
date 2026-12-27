@@ -9,6 +9,7 @@ import {
   stripTerminalCodes,
 } from "@nearzero/shared";
 import { z } from "zod";
+import { unansweredOf } from "../../deploys/answers.ts";
 import { replacementNote } from "../../deploys/health-watch.ts";
 import { readLogText } from "../../deploys/log.ts";
 import { requestRollback, resumePushDeploys } from "../../deploys/rollback.ts";
@@ -257,20 +258,35 @@ export const followDeploymentCapability = defineCapability({
         result: { outcome: "cancelled", message: "The deployment was cancelled." },
       };
     }
-    const addresses = await addressesOf(ctx, service.id).catch(() => ({
-      live: [] as string[],
-      pending: [] as PendingDns[],
-    }));
+    const [addresses, unanswered] = await Promise.all([
+      addressesOf(ctx, service.id).catch(() => ({
+        live: [] as string[],
+        pending: [] as PendingDns[],
+      })),
+      unansweredOf(ctx.services.db, [service.id]),
+    ]);
+    // It runs, but its address shows Bad Gateway (spec 60.10): that isn't live.
+    const silent = unanswered.get(service.id);
     return {
       target: onServer(service),
       refs: serviceRefs(service),
       result: {
         outcome: "succeeded",
         status: DEPLOYMENT_STATUS_LABELS[row.status],
-        liveAt: addresses.live,
+        ...(silent
+          ? {
+              notAnswering: {
+                addresses: addresses.live,
+                sentToPorts: silent.ports,
+                listensOnPorts: silent.listening,
+                listensOnlyInsideItsContainer: silent.inside,
+              },
+            }
+          : { liveAt: addresses.live }),
         pendingDns: addresses.pending,
-        note:
-          addresses.live.length === 0
+        note: silent
+          ? "It's deployed and runs, but it accepts no connections on the port its address uses, so visitors get Bad Gateway. Don't say it's live. Read its runtime logs for what it waits for (often a missing variable or a database), and say so. For a worker or a bot this is expected: it needs no domain."
+          : addresses.live.length === 0
             ? "It has no domain yet, so it isn't reachable from the internet. Offer to add one."
             : addresses.pending.length > 0
               ? "It's deployed. Its address starts working once the DNS record exists."

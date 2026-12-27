@@ -1,5 +1,5 @@
 ---
-import { CAPABILITIES_INTRO, PASSWORD_MAX, PASSWORD_MIN, POLICY_LIMITS } from "@nearzero/shared";
+import { CAPABILITIES_INTRO, NAME_MAX, POLICY_LIMITS } from "@nearzero/shared";
 import type {
   AccessPolicy,
   ProjectTree,
@@ -13,15 +13,17 @@ import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
 import InfoTip from "../ui/InfoTip.astro";
 import LabelTip from "../ui/LabelTip.astro";
-import SecretEye from "../ui/SecretEye.astro";
 import AccessEditor from "./AccessEditor.astro";
 import CapabilityGroups from "./CapabilityGroups.astro";
+import NewPassword from "./NewPassword.astro";
+import PolicyChoices from "./PolicyChoices.astro";
 import RoleChoices from "./RoleChoices.astro";
 
 /**
  * The People tab's dialogs (spec 04 4.7): Add user (invite, or set a password where allowed),
- * Change role, Remove from workspace, Cancel invitation, the invitation link, and a member's
- * access with "From <policy>" marks. client/members.ts drives them.
+ * Change role, Edit name, Reset password (spec 60), Remove from workspace, Cancel invitation, the
+ * invitation link, and a member's access with "From <policy>" marks. client/members.ts drives
+ * them.
  *
  * Add user lists the workspace's access policies to choose from, any number of them, and
  * (for people who may manage policies) "New policy": a name and the grouped capabilities, saved
@@ -42,6 +44,8 @@ interface Props {
   canAddWithPassword: boolean;
   /** Whether "New policy" is offered: only to people who may manage access policies. */
   canManagePolicies?: boolean;
+  /** Edit name and Reset password: for the server's administrators (spec 60.4). */
+  canSetAccounts?: boolean;
   /** An instance administrator on a server that can't send email sets addresses (31a G1-02). */
   canSetEmail?: boolean;
   /** Resetting someone's two-factor asks for the viewer's own password, when they have one. */
@@ -59,6 +63,7 @@ const {
   emailOn,
   canAddWithPassword,
   canManagePolicies = false,
+  canSetAccounts = false,
   canSetEmail = false,
   canResetTwoFactor = false,
   viewerHasPassword = true,
@@ -104,6 +109,21 @@ const POLICY_FORM = "nz-add-user-policy-form";
         data-email="Use a valid email address."
         autofocus
       />
+      {
+        canAddWithPassword && (
+          <div class="nz-form" data-add-password hidden>
+            <Field
+              id="nz-add-user-name"
+              name="name"
+              label="Name"
+              autocomplete="off"
+              maxlength={NAME_MAX}
+              hint="Their full name, like Maya Lopez. Leave it empty and they give it when they first sign in."
+            />
+            <NewPassword id="nz-add-user-password" label="Password" hint="You send it to them yourself. They can change it in Profile." />
+          </div>
+        )
+      }
       <fieldset class="nz-choice-list">
         <legend class="nz-label">Role</legend>
         <RoleChoices
@@ -119,18 +139,11 @@ const POLICY_FORM = "nz-add-user-policy-form";
         <legend class="nz-label">
           <span class="nz-with-tip">
             Access policies
-            <InfoTip label="About access policies" size={12} text="Choose as many as they need. They get everything their policies give." />
+            <InfoTip label="About access policies" size={12} text="What they reach: projects, servers and Git accounts. Choose as many as they need. Without one they see nothing until you give them something." />
           </span>
         </legend>
-        <div class="nz-option-list" data-add-policy-list>
-          {
-            policies.map((policy) => (
-              <label class="nz-check">
-                <input type="checkbox" name="policyIds" value={policy.id} data-json="list" />
-                <span>{policy.name}</span>
-              </label>
-            ))
-          }
+        <div class="nz-choice-list" data-add-policy-list>
+          <PolicyChoices policies={policies} for="add-user" />
         </div>
         <p class="nz-dim" data-add-policy-empty hidden={policies.length > 0}>
           {
@@ -192,40 +205,6 @@ const POLICY_FORM = "nz-add-user-policy-form";
           )
         }
       </fieldset>
-      {
-        canAddWithPassword && (
-          <div class="nz-form" data-add-password hidden>
-            <div data-field>
-              <LabelTip
-                for="nz-add-user-password"
-                hintId="nz-add-user-password-hint"
-                label="Password"
-                hint={`${PASSWORD_MIN} to ${PASSWORD_MAX} characters, no spaces at the start or end. They finish their profile when they first sign in.`}
-              />
-              <div class="nz-input-row">
-                <span class="nz-secret">
-                  <input
-                    id="nz-add-user-password"
-                    name="password"
-                    type="password"
-                    class="nz-input"
-                    placeholder=" "
-                    autocomplete="new-password"
-                    maxlength={PASSWORD_MAX}
-                    aria-describedby="nz-add-user-password-hint nz-add-user-password-error"
-                    data-required="New password is required"
-                    data-minlength={String(PASSWORD_MIN)}
-                    data-minlength-message={`Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}
-                  />
-                  <SecretEye for="nz-add-user-password" what="password" />
-                </span>
-                <Button variant="outline" icon="key" data-password-generate>Generate</Button>
-              </div>
-              <p id="nz-add-user-password-error" class="nz-field-error" data-field-error hidden></p>
-            </div>
-          </div>
-        )
-      }
       <div class="nz-dialog-foot">
         <Button variant="outline" data-dialog-close>Cancel</Button>
         <Button variant="primary" type="submit" data-add-submit>{inviteLabel}</Button>
@@ -265,6 +244,60 @@ const POLICY_FORM = "nz-add-user-policy-form";
     </div>
   </form>
 </Dialog>
+
+{
+  canSetAccounts && (
+    <>
+      <Dialog id="nz-member-name" title="Edit name">
+        <form method="post" class="nz-form" data-api="PUT /workspace/members/{personId}/name" data-validate novalidate>
+          <FormError />
+          <input type="hidden" name="personId" value="" />
+          <p class="nz-dim">For <strong data-fill-text="email" style="color: var(--nz-text)"></strong>.</p>
+          <Field
+            id="nz-member-name-field"
+            name="name"
+            label="Name"
+            autocomplete="off"
+            maxlength={NAME_MAX}
+            hint="Their full name, as everyone in the workspace sees it. They can change it in Profile."
+            data-required="Enter their name."
+            autofocus
+          />
+          <div class="nz-dialog-foot">
+            <Button variant="outline" data-dialog-close>Cancel</Button>
+            <Button variant="primary" type="submit">Save name</Button>
+          </div>
+        </form>
+      </Dialog>
+      <Dialog
+        id="nz-member-password"
+        title="Reset password"
+        info="For someone who forgot theirs. They're signed out everywhere and sign in with the new one, then can change it in Profile. Two-factor sign-in stays as it is."
+      >
+        <div data-reset-password>
+          <form method="post" class="nz-form" data-reset-password-form data-api="PUT /workspace/members/{personId}/password" data-api-manual data-validate novalidate>
+            <FormError />
+            <input type="hidden" name="personId" value="" />
+            <p class="nz-dim">For <strong data-fill-text="name" style="color: var(--nz-text)"></strong>.</p>
+            <NewPassword id="nz-member-password-field" label="New password" />
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="primary" type="submit">Reset password</Button>
+            </div>
+          </form>
+          <div data-reset-password-result hidden>
+            <p class="font-medium" data-result-title></p>
+            <p class="nz-dim mt-1">Send them these sign-in details. The password isn't shown again.</p>
+            <div class="nz-result-fields mt-3" data-result-fields></div>
+            <div class="nz-dialog-foot">
+              <Button variant="primary" data-dialog-close>Done</Button>
+            </div>
+          </div>
+        </div>
+      </Dialog>
+    </>
+  )
+}
 
 {
   canSetEmail && (
@@ -322,12 +355,16 @@ const POLICY_FORM = "nz-add-user-policy-form";
   )
 }
 
-<Dialog id="nz-member-remove" title="Remove from workspace">
+<Dialog
+  id="nz-member-remove"
+  title="Remove from workspace"
+  info="They keep an account of their own, for any other workspace they use. It reaches nothing here."
+>
   <form method="post" class="nz-form" data-api="DELETE /workspace/members/{personId}" data-api-toast="Removed from the workspace">
     <FormError />
     <input type="hidden" name="personId" value="" />
     <p>
-      <strong data-fill-text="name"></strong> will lose access to this workspace. Their account isn't deleted.
+      <strong data-fill-text="name"></strong> loses access to this workspace right away. You can add them again any time with the same email.
     </p>
     <p data-fill-shown="stops" data-fill-text="stops" data-member-stops hidden></p>
     <div class="nz-dialog-foot">
@@ -366,7 +403,6 @@ const POLICY_FORM = "nz-add-user-policy-form";
 <Dialog
   id="nz-member-access"
   title="Access"
-  info="Their access is everything their policies give plus what you tick here. &quot;From&quot; marks what a policy already gives."
   wide
 >
   <form method="post" class="nz-form" data-member-access-form data-api="PUT /workspace/members/{personId}/access" data-api-manual>
@@ -374,33 +410,33 @@ const POLICY_FORM = "nz-add-user-policy-form";
     <FormError />
     <p class="nz-dim" data-access-loading>Loading their access…</p>
     <div class="nz-form" data-access-body hidden>
-      <fieldset class="nz-access-section">
-        <legend class="nz-subtitle">Access policies</legend>
+      <fieldset class="nz-choice-list">
+        <legend class="nz-label">Access policies</legend>
         {
           policies.length === 0 ? (
             <p class="nz-dim">No access policies yet. You can give access directly below.</p>
           ) : (
-            <div class="nz-option-list">
-              {policies.map((policy) => (
-                <label class="nz-check">
-                  <input type="checkbox" data-access-policy value={policy.id} />
-                  <span>{policy.name}</span>
-                  {policy.description && <span class="nz-dim nz-truncate">{policy.description}</span>}
-                </label>
-              ))}
+            <div class="nz-choice-list">
+              <PolicyChoices policies={policies} for="access" />
             </div>
           )
         }
       </fieldset>
-      <AccessEditor
-        id="nz-member-access-editor"
-        projects={projects}
-        servers={servers}
-        gitAccounts={gitAccounts}
-        things={things}
-        capabilitiesTitle="What they can do"
-        holder="member"
-      />
+      <div class="nz-choice-list">
+        <span class="nz-with-tip nz-label-line">
+          <span class="nz-label">Everything they can reach</span>
+          <InfoTip label="About everything they can reach" size={12} text="What their policies give is ticked already and says which policy it's from. Tick anything else to give it to them directly." />
+        </span>
+        <AccessEditor
+          id="nz-member-access-editor"
+          projects={projects}
+          servers={servers}
+          gitAccounts={gitAccounts}
+          things={things}
+          capabilitiesTitle="What they can do"
+          holder="member"
+        />
+      </div>
     </div>
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>

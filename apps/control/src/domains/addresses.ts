@@ -407,7 +407,7 @@ export function wildcardRecord(services: ControlServices, target: TargetInfo) {
  * (deploys/pipeline.ts routeKey), so a route written here when a hostname is added and the one a
  * deploy writes are the same route, and a deploy keeps exactly the routes its providers name.
  */
-export { routeKey as hostnameRouteKey, routePrefix } from "../deploys/pipeline.ts";
+export { routeKey as hostnameRouteKey, routePrefix } from "../deploys/route-keys.ts";
 
 /**
  * The address a hostname's route sends traffic to on the server's private network when no

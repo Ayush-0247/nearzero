@@ -668,7 +668,7 @@ describe("adding people with a password (spec 04 4.7, spec 22.2)", () => {
       password: "whatever-123",
     });
     expect(existing.body.error.message).toStartWith(
-      "owner@example.com already has an account on this server. Send an invitation instead",
+      "owner@example.com is already in this workspace.",
     );
 
     const mia = await addMemberThroughInvitation(h, owner, "mia@example.com");

@@ -1,4 +1,4 @@
-import type { FirewallView } from "@nearzero/shared";
+import type { FirewallView, PublicStatusPage } from "@nearzero/shared";
 import type { ControlAddressView } from "@nearzero/shared/browser";
 import { ApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
@@ -204,6 +204,9 @@ export function operationsData(ctx: DataContext): OperationsData {
     },
     statusPage() {
       return api.get<StatusPageView>("/status-page");
+    },
+    async statusPreview() {
+      return (await api.get<{ page: PublicStatusPage }>("/status-page/preview")).page;
     },
     auditLog(query) {
       return api.get<AuditLogView>(`/audit-events${query ? `?${query}` : ""}`);

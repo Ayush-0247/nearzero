@@ -74,6 +74,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 56 | [56-templates.md](56-templates.md) | After 1.4.11 (2026-12-27): ready apps that deploy in one step as ordinary Compose services, and the public address as a variable in every stack |
 | 57 | [57-first-deployment.md](57-first-deployment.md) | After 1.4.11 (2026-12-27): the card that leads to a first deployment, and one thank you after it |
 | 58 | [58-one-server.md](58-one-server.md) | After 1.4.11 (2026-12-27): apps on Nearzero's own server, for a smaller install with one server, off until an administrator turns it on |
+| 60 | [60-easier-every-day.md](60-easier-every-day.md) | After 1.4.12 (2026-12-28): adding someone who was removed, names, passwords and access given while adding, a simpler status page, Settings in groups with Traefik beside its server, owners reading every Agent chat, variables that are never lost, and an app that isn't answering said as such |
 
 ## Changes from today's product at a glance
 

@@ -97,6 +97,7 @@ export const SERVICE_STATUS: Record<ServiceStatus, { pill: PillStatus; label: st
 /** What became of a running service since, by its containers and its server (spec 5.2). */
 const LIVE_STATUS: Record<ServiceLive, { pill: PillStatus; label: string }> = {
   up: SERVICE_STATUS.running,
+  silent: { pill: "warn", label: "Not answering" },
   starting: { pill: "run", label: "Starting" },
   unhealthy: { pill: "warn", label: "Unhealthy" },
   down: { pill: "fail", label: "Down" },
@@ -112,6 +113,44 @@ export function serviceStatus(service: {
   return service.status === "running" && service.live
     ? LIVE_STATUS[service.live]
     : SERVICE_STATUS[service.status];
+}
+
+/**
+ * What a domain's card says of a hostname whose DNS is right (spec 60.10): "Live" only while its
+ * service answers there. A Compose service is judged by its server and its own status alone, since
+ * one of its containers being down doesn't tell which domain that stops.
+ */
+export function domainStatus(service: {
+  kind?: string | undefined;
+  status: ServiceStatus;
+  live?: ServiceLive | null | undefined;
+}): { pill: PillStatus; label: string } {
+  const stops: (ServiceLive | null | undefined)[] =
+    service.kind === "compose"
+      ? ["restarting", "offline"]
+      : ["silent", "starting", "down", "restarting", "offline"];
+  if (service.status === "running" && stops.includes(service.live)) return serviceStatus(service);
+  if (service.status === "stopped" || service.status === "idle") return serviceStatus(service);
+  return { pill: "ok", label: "Live" };
+}
+
+const portWords = (ports: readonly number[]) =>
+  `${ports.length === 1 ? "port" : "ports"} ${new Intl.ListFormat("en").format(ports.map(String))}`;
+
+/** Why an app that runs shows Bad Gateway, and what puts it right (spec 60.10). */
+export function notAnsweringText(unanswered: {
+  ports: readonly number[];
+  listening: readonly number[];
+  inside: readonly number[];
+}): string {
+  const { ports, listening, inside } = unanswered;
+  if (listening.length > 0) {
+    return `This app listens on ${portWords(listening)}, but its address sends visitors to ${portWords(ports)}, so they get Bad Gateway. Set the service port in Settings to the one that serves its pages, then redeploy.`;
+  }
+  if (inside.length > 0) {
+    return `This app only accepts connections from inside its own container (127.0.0.1, ${portWords(inside)}), so visitors get Bad Gateway. Make it listen on 0.0.0.0, then redeploy.`;
+  }
+  return `This app runs, but nothing in it accepts connections on ${portWords(ports)}, so visitors get Bad Gateway. It may be waiting for a database or a variable it needs: its logs say more.`;
 }
 
 export { isDatabaseKind };
@@ -215,23 +254,29 @@ const BUILD_LABELS: Record<string, string> = {
 };
 
 /**
- * The canvas card's detail row (spec 5.2, 21.10): apps show "Framework" (the detected framework,
- * else the build type, "Docker" for an image, else "Unknown"); other services show "Runtime"
+ * The canvas card's detail row (spec 5.2, 21.10): apps show "Framework" (the framework, or else
+ * the language, their last deploy's build found; else what builds them, "Docker" for an image,
+ * else "Unknown"); other services show "Runtime"
  * with their container's app name.
  */
 export function canvasDetail(
-  service: Pick<ServiceView, "kind" | "settings"> & { appName?: string },
+  service: Pick<ServiceView, "kind" | "settings"> & {
+    appName?: string;
+    deploy?: ServiceView["deploy"];
+  },
 ): {
   label: "Framework" | "Runtime";
   value: string;
 } {
   if (service.kind === "application") {
-    const framework = service.settings.framework;
-    if (typeof framework === "string" && framework) return { label: "Framework", value: framework };
+    const last = service.deploy?.last;
+    if (last?.framework) return { label: "Framework", value: last.framework };
     const build = (service.settings.build as { type?: unknown } | undefined)?.type;
     const buildLabel = typeof build === "string" ? BUILD_LABELS[build] : undefined;
     if (buildLabel) return { label: "Framework", value: buildLabel };
     if (applicationSource(service)) return { label: "Framework", value: "Docker" };
+    const builtWith = last?.builder ? BUILD_LABELS[last.builder] : undefined;
+    if (builtWith) return { label: "Framework", value: builtWith };
     return { label: "Framework", value: "Unknown" };
   }
   if (service.appName) return { label: "Runtime", value: service.appName };

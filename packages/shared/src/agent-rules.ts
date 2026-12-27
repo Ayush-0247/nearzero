@@ -84,6 +84,12 @@ export const AGENT_MESSAGES = {
   sendHint: "Enter to send · Shift+Enter for a new line",
   untitled: "Untitled session",
   noSessions: "No sessions yet. Start one above.",
+  shared: "Shared with workspace",
+  unshared: "Only you can see this session now",
+  unsharedOwners: "Only you and this workspace's owners can see this session now",
+  /** Behind the heading of an owner's list of other people's chats (60.7). */
+  everyChatHint:
+    "Owners can read every chat in this workspace. Only the person who started one can write in it.",
   busy: "The Agent is still working on the last message in this chat. Wait for it to finish, then send this again.",
   disabled: "Nearzero Agent is disabled.",
   secretInput: "Secret input cannot be submitted through Agent chat.",

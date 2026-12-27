@@ -1,19 +1,26 @@
 import { STATUS_PAGE_TEXT } from "@nearzero/shared/browser";
+import type { StatusPageView } from "../lib/data/operations-types.ts";
+import { statusSettingsChecking, statusSettingsSeen } from "../lib/status-settings.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
 import { showToast } from "./toasts.ts";
 
 /**
- * The status page's settings (spec 47.3): the services on it save at once. Up and down move a
- * service, Remove takes it off, a label saves when its field is left, and Add services sends the
- * ticked ones, with a search over the list. Each change sends the whole ordered list
- * (PUT /status-page/services) with the services it was made from, so a page opened before someone
- * else's change can't undo it. Changes made quickly wait for each other, and the page's data
- * reloads in place once the last one is saved, keeping what is typed elsewhere on it. The
- * preview's title follows the Title field as it's typed. While the page's own domain waits for
- * DNS or its certificate, the page asks again every 15 seconds.
+ * The status page's settings (spec 47.3, 60.6): the services on it save at once. A service's menu
+ * moves it, names it and takes it off, and Add services sends the ticked ones, with a search over
+ * the list. Each change sends the whole ordered list (PUT /status-page/services) with the services
+ * it was made from, so a page opened before someone else's change can't undo it. Changes made
+ * quickly wait for each other, and the page's data reloads in place once the last one is saved,
+ * keeping what is typed elsewhere on it.
+ *
+ * The services' status stays current while the page is open: asked for every few seconds while one
+ * waits for its first answer, then twice a minute. While the page's own domain waits for DNS or
+ * its certificate, the page asks again every 15 seconds.
  */
 
 const WATCH_MS = 15_000;
+const STATES_MS = 30_000;
+/** While a service waits for its first answer. */
+const CHECKING_MS = 4_000;
 
 interface Entry {
   serviceId: string;
@@ -44,30 +51,6 @@ let latest: Entry[] | null = null;
 /** The page shows an older list than the one saved. */
 let stale = false;
 
-/** Leaving a label saves it before the click that left it lands: the page isn't redrawn until then. */
-let pressed: Promise<void> | null = null;
-function watchPointer(): void {
-  document.addEventListener(
-    "pointerdown",
-    () => {
-      pressed = new Promise((resolve) => {
-        const done = () => {
-          document.removeEventListener("pointerup", done, true);
-          document.removeEventListener("pointercancel", done, true);
-          // The click comes right after the pointer is up.
-          window.setTimeout(() => {
-            pressed = null;
-            resolve();
-          }, 0);
-        };
-        document.addEventListener("pointerup", done, true);
-        document.addEventListener("pointercancel", done, true);
-      });
-    },
-    true,
-  );
-}
-
 /**
  * Saves the list with one change made to it: `edit` gets the list as it is when its turn comes,
  * and gives null when there's nothing to change any more. Resolves true once saved.
@@ -75,10 +58,11 @@ function watchPointer(): void {
 function change(
   edit: (list: Entry[]) => Entry[] | null,
   message: string,
-  busy?: HTMLElement,
+  form?: HTMLFormElement,
 ): Promise<boolean> {
   waiting += 1;
-  busy?.setAttribute("aria-disabled", "true");
+  const button = form?.querySelector<HTMLElement>('button[type="submit"]');
+  button?.setAttribute("aria-disabled", "true");
   const run = queue.then(async () => {
     let saved = false;
     try {
@@ -98,11 +82,14 @@ function change(
       const problem = asApiError(error);
       showToast(problem.message, { tone: "error" });
       // Someone else changed the list: show it as it is now.
-      if (problem.code === "conflict") stale = true;
+      if (problem.code === "conflict") {
+        latest = null;
+        stale = true;
+      }
     } finally {
-      busy?.removeAttribute("aria-disabled");
+      button?.removeAttribute("aria-disabled");
+      if (saved || stale) form?.closest("dialog")?.close();
     }
-    await pressed;
     waiting -= 1;
     if (waiting === 0 && stale) {
       stale = false;
@@ -122,41 +109,40 @@ function rowOf(target: EventTarget | null): HTMLElement | null {
 
 async function move(button: HTMLElement, direction: "up" | "down"): Promise<void> {
   const row = rowOf(button);
-  if (!row || button.hasAttribute("disabled")) return;
+  if (!row) return;
   const id = row.dataset.spService ?? "";
-  const saved = await change(
-    (current) => {
-      const list = [...current];
-      const at = list.findIndex((item) => item.serviceId === id);
-      const to = direction === "up" ? at - 1 : at + 1;
-      const [item] = at < 0 || to < 0 || to >= list.length ? [] : list.splice(at, 1);
-      if (!item) return null;
-      list.splice(to, 0, item);
-      return list;
-    },
-    STATUS_PAGE_TEXT.servicesSaved,
-    button,
-  );
-  if (saved && waiting === 0) {
-    // Keep the keyboard on the same button of the same service after the reload.
-    const again = document.querySelector<HTMLElement>(
-      `[data-sp-service="${CSS.escape(id)}"] [data-sp-move="${direction}"]`,
-    );
-    if (again && !again.hasAttribute("disabled")) again.focus();
-    else
-      document
-        .querySelector<HTMLElement>(
-          `[data-sp-service="${CSS.escape(id)}"] [data-sp-move]:not([disabled])`,
-        )
-        ?.focus();
-  }
+  button.closest<HTMLElement>("[data-menu]")?.hidePopover();
+  const saved = await change((current) => {
+    const list = [...current];
+    const at = list.findIndex((item) => item.serviceId === id);
+    const to = direction === "up" ? at - 1 : at + 1;
+    const [item] = at < 0 || to < 0 || to >= list.length ? [] : list.splice(at, 1);
+    if (!item) return null;
+    list.splice(to, 0, item);
+    return list;
+  }, STATUS_PAGE_TEXT.servicesSaved);
+  if (saved && waiting === 0) focusMenu(id);
 }
 
-async function remove(button: HTMLElement): Promise<void> {
-  const row = rowOf(button);
-  if (!row) return;
-  const id = row.dataset.spService;
-  const next = row.nextElementSibling ?? row.previousElementSibling;
+/** Keeps the keyboard on a service's menu button after the page redrew itself. */
+function focusMenu(serviceId: string | undefined): void {
+  if (!serviceId) return;
+  document
+    .querySelector<HTMLElement>(
+      `[data-sp-service="${CSS.escape(serviceId)}"] .nz-sp-row-actions > button`,
+    )
+    ?.focus({ preventScroll: true });
+}
+
+function serviceIdOf(form: HTMLFormElement): string {
+  return form.querySelector<HTMLInputElement>('[name="serviceId"]')?.value ?? "";
+}
+
+/** The dialog closes first, so what is behind it redraws itself; a refusal is told in a toast. */
+async function remove(form: HTMLFormElement): Promise<void> {
+  const id = serviceIdOf(form);
+  const row = root()?.querySelector<HTMLElement>(`[data-sp-service="${CSS.escape(id)}"]`);
+  const next = row?.nextElementSibling ?? row?.previousElementSibling;
   const neighbour = next instanceof HTMLElement ? next.dataset.spService : undefined;
   const saved = await change(
     (list) =>
@@ -164,38 +150,30 @@ async function remove(button: HTMLElement): Promise<void> {
         ? list.filter((item) => item.serviceId !== id)
         : null,
     STATUS_PAGE_TEXT.servicesSaved,
-    button,
+    form,
   );
+  // Its button is gone: the keyboard goes on from the service beside it, or from Add services.
   if (!saved || waiting > 0) return;
-  // The button is gone: the keyboard goes on from the next service, or from Add services.
-  const after = neighbour
-    ? document.querySelector<HTMLElement>(
-        `[data-sp-service="${CSS.escape(neighbour)}"] [data-sp-remove]`,
-      )
-    : root()?.querySelector<HTMLElement>('[data-dialog-open="nz-sp-add"]');
-  after?.focus({ preventScroll: true });
+  if (neighbour) focusMenu(neighbour);
+  else root()?.querySelector<HTMLElement>('[data-dialog-open="nz-sp-add"]')?.focus();
 }
 
-async function saveLabel(input: HTMLInputElement): Promise<void> {
-  const row = rowOf(input);
-  if (!row) return;
-  const id = row.dataset.spService;
-  const label = input.value.trim().replace(/\s+/g, " ");
-  // Enter saves it, and leaving the field afterwards has nothing new to save.
-  if (label === (input.dataset.spSending ?? row.dataset.spLabel ?? "")) return;
-  const before = input.defaultValue;
-  input.dataset.spSending = label;
-  // Sent as it is now: only what is typed after this is kept as unsaved.
-  input.defaultValue = input.value;
-  const saved = await change(
+async function saveLabel(form: HTMLFormElement): Promise<void> {
+  const id = serviceIdOf(form);
+  const label = (form.querySelector<HTMLInputElement>('[name="label"]')?.value ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
+  const now = (latest ?? entries()).find((item) => item.serviceId === id);
+  if (!now || (now.label ?? "") === label) {
+    form.closest("dialog")?.close();
+    return;
+  }
+  await change(
     (list) =>
       list.map((item) => (item.serviceId === id ? { ...item, label: label || null } : item)),
     STATUS_PAGE_TEXT.labelSaved,
+    form,
   );
-  if (saved) return;
-  if (input.dataset.spSending === label) delete input.dataset.spSending;
-  if (input.value === input.defaultValue) input.value = row.dataset.spLabel ?? "";
-  input.defaultValue = before;
 }
 
 // ---- Add services
@@ -231,8 +209,7 @@ async function addServices(form: HTMLFormElement): Promise<void> {
     (input) => ({ serviceId: input.value, label: null }),
   );
   if (picked.length === 0) return;
-  const submit = form.querySelector<HTMLElement>("[data-sp-add-submit]") ?? undefined;
-  const saved = await change(
+  await change(
     (list) => {
       const fresh = picked.filter(
         (item) => !list.some((other) => other.serviceId === item.serviceId),
@@ -240,9 +217,45 @@ async function addServices(form: HTMLFormElement): Promise<void> {
       return fresh.length > 0 ? [...list, ...fresh] : null;
     },
     STATUS_PAGE_TEXT.servicesSaved,
-    submit,
+    form,
   );
-  if (saved) form.closest("dialog")?.close();
+}
+
+// ---- The services' status
+
+let states: number | undefined;
+
+/** Something is open or being saved: the page isn't redrawn under it. */
+function occupied(): boolean {
+  return waiting > 0 || document.querySelector("dialog[open], [data-menu]:popover-open") !== null;
+}
+
+function watchStates(afterMs = STATES_MS): void {
+  window.clearTimeout(states);
+  if (root()?.dataset.spSeen) states = window.setTimeout(askStates, afterMs);
+}
+
+async function askStates(): Promise<void> {
+  const shown = root();
+  if (!shown?.dataset.spSeen) return;
+  let next = STATES_MS;
+  if (!document.hidden) {
+    try {
+      const view = await callApi<StatusPageView>("GET", "/status-page");
+      if (!shown.isConnected) return;
+      if (statusSettingsChecking(view)) next = CHECKING_MS;
+      if (statusSettingsSeen(view) !== shown.dataset.spSeen) {
+        if (!occupied()) {
+          await refreshPage({ keepTyped: true });
+          return;
+        }
+        next = CHECKING_MS;
+      }
+    } catch {
+      // A blip: ask again next time.
+    }
+  }
+  if (shown.isConnected) watchStates(next);
 }
 
 // ---- The page's own domain
@@ -274,8 +287,7 @@ async function askAgain(): Promise<void> {
       "/status-page/domain/check",
     );
     if (!section.isConnected) return;
-    const busy = document.querySelector("dialog[open]") !== null || waiting > 0;
-    if ((answer.domain?.state ?? null) !== shown && !busy) {
+    if ((answer.domain?.state ?? null) !== shown && !occupied()) {
       await refreshPage({ keepTyped: true });
       return;
     }
@@ -301,14 +313,6 @@ async function checkDomain(button: HTMLElement): Promise<void> {
 }
 
 export function initStatusPageSettings(): void {
-  watchPointer();
-  // The preview's title follows the Title field as it's typed, before Save.
-  document.addEventListener("input", (event) => {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement) || input.id !== "nz-sp-title") return;
-    const title = root()?.querySelector<HTMLElement>("[data-sp-preview-title]");
-    if (title) title.textContent = input.value.trim() || (title.dataset.saved ?? "");
-  });
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element) || !target.closest("[data-status-settings]")) return;
@@ -318,46 +322,10 @@ export function initStatusPageSettings(): void {
       void move(moveButton, moveButton.dataset.spMove === "down" ? "down" : "up");
       return;
     }
-    const removeButton = target.closest<HTMLElement>("[data-sp-remove]");
-    if (removeButton) {
-      event.preventDefault();
-      void remove(removeButton);
-      return;
-    }
     const check = target.closest<HTMLElement>("[data-sp-domain-check]");
     if (check) {
       event.preventDefault();
       void checkDomain(check);
-    }
-  });
-  // The page's data reloading in place takes the field away while it is being typed in, which the
-  // browser also calls leaving it: that must not save half a word.
-  let redrawing = false;
-  document.addEventListener("astro:before-swap", () => {
-    redrawing = true;
-  });
-  document.addEventListener("astro:after-swap", () => {
-    redrawing = false;
-  });
-  document.addEventListener(
-    "blur",
-    (event) => {
-      const input = event.target;
-      if (redrawing) return;
-      if (input instanceof HTMLInputElement && input.matches("[data-sp-label-input]")) {
-        void saveLabel(input);
-      }
-    },
-    true,
-  );
-  document.addEventListener("keydown", (event) => {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement) || !input.matches("[data-sp-label-input]")) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      void saveLabel(input);
-    } else if (event.key === "Escape") {
-      input.value = rowOf(input)?.dataset.spLabel ?? "";
     }
   });
   document.addEventListener("input", (event) => {
@@ -376,17 +344,31 @@ export function initStatusPageSettings(): void {
   });
   document.addEventListener("submit", (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || !form.matches("[data-sp-add-form]")) return;
+    if (!(form instanceof HTMLFormElement)) return;
+    const save = form.matches("[data-sp-add-form]")
+      ? addServices
+      : form.matches("[data-sp-label-form]")
+        ? saveLabel
+        : form.matches("[data-sp-remove-form]")
+          ? remove
+          : null;
+    if (!save) return;
     event.preventDefault();
-    void addServices(form);
+    void save(form);
   });
-  const onPage = () => watchDomain();
+  const onPage = () => {
+    watchDomain();
+    // Soon after it opens when a service waits for its first answer: the first question says so.
+    watchStates(root()?.querySelector('[data-status="run"]') ? CHECKING_MS : STATES_MS);
+  };
   document.addEventListener("astro:page-load", () => {
     latest = null;
     onPage();
   });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && watched()) void askAgain();
+    if (document.hidden) return;
+    if (watched()) void askAgain();
+    void askStates();
   });
   if (document.readyState !== "loading") onPage();
   else document.addEventListener("DOMContentLoaded", onPage);

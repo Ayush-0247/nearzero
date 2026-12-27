@@ -11,8 +11,8 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 /**
  * The status page in the browser (spec 47), end to end. An owner sets it up in Settings (its old
  * address, from when it was in the main menu, leads there):
- * adds services through the dialog (with its search), labels one, moves one, removes one, and
- * publishes it with a title and an address. The services run on a pretend server whose runner
+ * adds services through the dialog (with its search), names one, moves one, removes one, looks at
+ * its preview, and publishes it with a title and an address (60.6). The services run on a pretend server whose runner
  * reports their containers, so the checks find them up; 20 days of history with one downtime
  * are written in, and the public page shows them as bars and a recent downtime, in Light and
  * Dark at 1440 and 375px, with no cookies. On the page's own domain only the page, its JSON and
@@ -119,6 +119,12 @@ async function rowNames(page: Page): Promise<string[]> {
   return (await page.locator("[data-sp-service] .nz-sp-row-title").allTextContents()).map((name) =>
     name.trim(),
   );
+}
+
+/** Picks something from a service's ⋯ menu. */
+async function rowMenu(page: Page, name: string, item: string): Promise<void> {
+  await page.locator(`[data-sp-service="${services[name]}"] .nz-sp-row-actions > button`).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
 /** A plain request with its own Host header, as a status page's own domain gets it. */
@@ -235,14 +241,9 @@ describe("the status page (spec 47)", () => {
       expect((await item.textContent())?.trim()).toBe(STATUS_PAGE_TEXT.heading);
       expect(await page.locator('nav[aria-label="Main"] a[href$="/status-page"]').count()).toBe(0);
       expect((await page.locator("h1.nz-title").textContent())?.trim()).toBe("Status page");
-      // At a glance: the preview's title follows the Title field as it's typed.
-      const preview = page.locator("[data-sp-preview-title]");
-      const saved = ((await preview.textContent()) ?? "").trim();
-      await page.locator("#nz-sp-title").fill("Typed title");
-      expect((await preview.textContent())?.trim()).toBe("Typed title");
-      await page.locator("#nz-sp-title").fill(saved);
-      await page.locator(".nz-sp-glance", { hasText: "Not published" }).waitFor();
+      // One thing to do before the first service: add some (60.6).
       await page.locator(".nz-empty", { hasText: STATUS_PAGE_TEXT.noServicesTitle }).waitFor();
+      expect(await page.locator("[data-sp-live], .nz-folds").count()).toBe(0);
       await page.screenshot({ path: `${SHOTS}/empty-light-1440.png`, fullPage: true });
 
       // Add services: search narrows the list; three are added.
@@ -275,28 +276,34 @@ describe("the status page (spec 47)", () => {
       // Added in the order the dialog lists them.
       await expect(rowNames(page)).resolves.toEqual(["cache", "checkout-api", "website"]);
 
-      // A label saves when the field is left.
-      const label = page.locator(`[data-sp-service="${services.website}"] [data-sp-label-input]`);
-      await label.fill("Website");
-      await label.press("Tab");
+      // They're checked as they're added: up in the same moment, nobody waits for the next minute.
+      await page
+        .locator(`[data-sp-service="${services.website}"] .nz-sp-row-state`, { hasText: "Up" })
+        .waitFor();
+
+      // The name visitors see, from the service's menu.
+      await rowMenu(page, "website", "Change name");
+      await page.locator("#nz-sp-label-field").fill("Website");
+      await page.getByRole("button", { name: "Save name" }).click();
       await toast(page, STATUS_PAGE_TEXT.labelSaved);
       await page
         .locator(`[data-sp-service="${services.website}"][data-sp-label="Website"]`)
         .waitFor();
 
-      // Move checkout-api up, then remove cache.
-      await page
-        .locator(`[data-sp-service="${services["checkout-api"]}"] [data-sp-move="up"]`)
-        .click();
+      // Move checkout-api up, then remove cache, which asks first.
+      await rowMenu(page, "checkout-api", "Move up");
       await page
         .locator("[data-sp-service]")
         .first()
         .and(page.locator(`[data-sp-service="${services["checkout-api"]}"]`))
         .waitFor();
-      await expect(rowNames(page)).resolves.toEqual(["checkout-api", "cache", "website"]);
-      await page.locator(`[data-sp-service="${services.cache}"] [data-sp-remove]`).click();
+      await expect(rowNames(page)).resolves.toEqual(["checkout-api", "cache", "Website"]);
+      await rowMenu(page, "cache", "Remove from the page");
+      const removal = page.locator("#nz-sp-remove");
+      expect(await removal.textContent()).toContain("stop seeing cache");
+      await removal.getByRole("button", { name: "Remove", exact: true }).click();
       await page.locator(`[data-sp-service="${services.cache}"]`).waitFor({ state: "detached" });
-      await expect(rowNames(page)).resolves.toEqual(["checkout-api", "website"]);
+      await expect(rowNames(page)).resolves.toEqual(["checkout-api", "Website"]);
       // What each one checks.
       expect(
         (
@@ -308,77 +315,113 @@ describe("the status page (spec 47)", () => {
         )?.trim(),
       ).toBe("Checks that its containers run");
 
-      // Publish with a title and an address name.
-      await page.locator("#nz-sp-published").check();
+      // Its title and address name, in the closed part below.
+      const details = page.locator("#nz-sp-fold-page");
+      await details.locator("summary").click();
+      const save = details.getByRole("button", { name: "Save" });
       await page.locator("#nz-sp-title").fill("Acme");
       await page.locator("#nz-sp-slug").fill("acme");
-      await page.locator('form[data-api="PUT /status-page"] button[type="submit"]').click();
+      await save.click();
+      await toast(page, STATUS_PAGE_TEXT.saved);
+      // A bad address name is refused under its field.
+      await page.locator("#nz-sp-slug").fill("Not OK");
+      await save.click();
+      const slugError = page.locator("#nz-sp-slug-error");
+      await slugError.waitFor({ state: "visible" });
+      expect((await slugError.textContent())?.trim()).toBe(STATUS_PAGE_TEXT.slugInvalid);
+      await page.locator("#nz-sp-slug").fill("acme");
+
+      // Before it's public, its address shows it to the owner and says so, and to nobody else.
+      expect(await page.locator('[data-sp-live="private"]').textContent()).toContain(
+        STATUS_PAGE_TEXT.privateLabel,
+      );
+      const [preview] = await Promise.all([
+        context.waitForEvent("page"),
+        page.locator("[data-sp-preview]").click(),
+      ]);
+      await preview.waitForLoadState("load");
+      expect(new URL(preview.url()).pathname).toBe("/status/acme");
+      expect(await preview.locator("[data-status-note]").textContent()).toContain(
+        STATUS_PAGE_TEXT.previewNote,
+      );
+      expect(await preview.locator('meta[name="robots"]').getAttribute("content")).toBe("noindex");
+      expect((await preview.locator("[data-status-title]").textContent())?.trim()).toBe("Acme");
+      expect(await preview.locator("[data-status-note] a").getAttribute("href")).toBe(
+        `/${workspace}/dashboard/settings/status-page`,
+      );
+      await preview.close();
+      const visitor = await browser.newContext();
+      try {
+        const missing = await visitor.newPage();
+        const answer = await missing.goto(`${stack.consoleUrl}/status/acme`);
+        expect(answer?.status()).toBe(404);
+        await missing.getByRole("heading", { name: STATUS_PAGE_TEXT.missingTitle }).waitFor();
+        expect(await missing.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
+          "/sign-in?next=%2Fstatus%2Facme",
+        );
+        // It reads the same as an address that never had a page, and names nothing.
+        const words = async () => (await missing.locator("main").textContent())?.trim() ?? "";
+        const unpublished = await words();
+        expect(unpublished).toContain(STATUS_PAGE_TEXT.missingText);
+        const none = await missing.goto(`${stack.consoleUrl}/status/nobody-here`);
+        expect(none?.status()).toBe(404);
+        expect(await words()).toBe(unpublished);
+        const data = await visitor.request.get(`${stack.consoleUrl}/status/acme.json`);
+        expect(data.status()).toBe(404);
+      } finally {
+        await visitor.close();
+      }
+
+      // One button publishes it.
+      await page.locator("[data-sp-publish] button").click();
       await toast(page, STATUS_PAGE_TEXT.published);
       const open = page.locator("[data-sp-open]");
       await open.waitFor({ state: "visible" });
       expect(await open.getAttribute("href")).toMatch(/\/status\/acme$/);
       expect(await open.getAttribute("target")).toBe("_blank");
-      // A bad address name is refused under its field.
-      await page.locator("#nz-sp-slug").fill("Not OK");
-      await page.locator('form[data-api="PUT /status-page"] button[type="submit"]').click();
-      const slugError = page.locator("#nz-sp-slug-error");
-      await slugError.waitFor({ state: "visible" });
-      expect((await slugError.textContent())?.trim()).toBe(STATUS_PAGE_TEXT.slugInvalid);
-      // Nothing changed: the page keeps its address.
-      expect(await open.getAttribute("href")).toMatch(/\/status\/acme$/);
-      await page.locator("#nz-sp-slug").fill("acme");
+      await page.screenshot({ path: `${SHOTS}/public-light-1440.png`, fullPage: true });
     } finally {
       await context.close();
     }
   }, 180_000);
 
-  test("quick changes all count, and what's typed elsewhere stays", async () => {
+  test("what's typed elsewhere stays, and someone else's change isn't undone", async () => {
     const { context, page } = await consolePage("light", 1440);
-    const row = (name: string) => page.locator(`[data-sp-service="${services[name]}"]`);
     try {
       await settings(page);
+      await page.locator("#nz-sp-fold-page summary").click();
       await page.locator("#nz-sp-title").fill("A title being written");
-      // A label left by clicking a button: both the label and the click count, however long the
-      // button is held while the label saves.
-      await row("checkout-api").locator("[data-sp-label-input]").fill("Checkout  API");
-      await row("checkout-api").locator('[data-sp-move="down"]').click({ delay: 600 });
+      // Moved and renamed one after the other: both count, and the open part stays open.
+      await rowMenu(page, "checkout-api", "Move down");
       await page
         .locator("[data-sp-service]")
         .first()
         .and(page.locator(`[data-sp-service="${services.website}"]`))
         .waitFor();
+      // The keyboard goes on from the menu that was used.
+      await page
+        .locator(
+          `[data-sp-service="${services["checkout-api"]}"] .nz-sp-row-actions > button:focus`,
+        )
+        .waitFor();
+      await rowMenu(page, "checkout-api", "Change name");
+      await page.locator("#nz-sp-label-field").fill("Checkout  API");
+      await page.locator("#nz-sp-label-field").press("Enter");
       await page
         .locator(`[data-sp-service="${services["checkout-api"]}"][data-sp-label="Checkout API"]`)
         .waitFor();
       expect(await page.locator("#nz-sp-title").inputValue()).toBe("A title being written");
-      // Another label is typed while the first is being saved: it stays, with the cursor.
-      await row("checkout-api").locator("[data-sp-label-input]").fill("API");
-      await row("checkout-api").locator("[data-sp-label-input]").press("Enter");
-      // Not with the End key: on a Mac that scrolls the page and leaves the cursor.
-      await row("website")
-        .locator("[data-sp-label-input]")
-        .evaluate((input: HTMLInputElement) => {
-          input.focus();
-          input.setSelectionRange(input.value.length, input.value.length);
-        });
-      await page.keyboard.type(" and shop", { delay: 60 });
+      expect(await page.locator("#nz-sp-title").isVisible()).toBe(true);
+      // Emptied, it's the service's own name again.
+      await rowMenu(page, "checkout-api", "Change name");
+      expect(await page.locator("#nz-sp-label-field").inputValue()).toBe("Checkout API");
+      await page.locator("#nz-sp-label-field").fill("");
+      await page.locator("#nz-sp-label-field").press("Enter");
       await page
-        .locator(`[data-sp-service="${services["checkout-api"]}"][data-sp-label="API"]`)
+        .locator(`[data-sp-service="${services["checkout-api"]}"][data-sp-label=""]`)
         .waitFor();
-      expect(await row("website").locator("[data-sp-label-input]").inputValue()).toBe(
-        "Website and shop",
-      );
-      expect(
-        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.id ?? ""),
-      ).toBe(`nz-sp-label-${services.website}`);
-      // The page redrew itself under the typing, and that saved nothing: the field wasn't left.
-      const [website] = await sql(
-        (db) =>
-          db`select label from status_page_service where service_id = ${services.website ?? ""}`,
-      );
-      expect(website?.label).toBe("Website");
-      await page.keyboard.press("Escape");
       // A page opened before someone else's change can't undo it: it says so and shows the list.
+      await rowMenu(page, "checkout-api", "Remove from the page");
       await api.call("PUT", "/status-page/services", {
         services: [
           { serviceId: services.website, label: "Website" },
@@ -386,16 +429,22 @@ describe("the status page (spec 47)", () => {
           { serviceId: services.cache, label: null },
         ],
       });
-      await row("checkout-api").locator("[data-sp-remove]").click();
+      const removal = page.locator("#nz-sp-remove");
+      await removal.getByRole("button", { name: "Remove", exact: true }).click();
       await toast(page, STATUS_PAGE_TEXT.servicesChanged);
-      await row("cache").waitFor();
-      await expect(rowNames(page)).resolves.toEqual(["website", "checkout-api", "cache"]);
+      await page.locator(`[data-sp-service="${services.cache}"]`).waitFor();
+      await expect(rowNames(page)).resolves.toEqual(["Website", "checkout-api", "cache"]);
       expect(await page.locator("#nz-sp-title").inputValue()).toBe("A title being written");
       // Removed, the keyboard goes on from the service beside it.
-      await row("cache").locator("[data-sp-remove]").click();
-      await row("cache").waitFor({ state: "detached" });
-      await row("checkout-api").locator("[data-sp-remove]:focus").waitFor();
-      await row("checkout-api").locator('[data-sp-move="up"]').click();
+      await rowMenu(page, "cache", "Remove from the page");
+      await removal.getByRole("button", { name: "Remove", exact: true }).click();
+      await page.locator(`[data-sp-service="${services.cache}"]`).waitFor({ state: "detached" });
+      await page
+        .locator(
+          `[data-sp-service="${services["checkout-api"]}"] .nz-sp-row-actions > button:focus`,
+        )
+        .waitFor();
+      await rowMenu(page, "checkout-api", "Move up");
       await page
         .locator("[data-sp-service]")
         .first()
@@ -405,6 +454,28 @@ describe("the status page (spec 47)", () => {
       await context.close();
     }
   }, 180_000);
+
+  test("a service that goes down shows it on the open page by itself (spec 60.6)", async () => {
+    const { context, page } = await consolePage("light", 1440);
+    const row = page.locator(`[data-sp-service="${services.website}"] .nz-sp-row-state`);
+    const set = (state: string, cause: string | null) =>
+      sql(
+        (db) =>
+          db`update status_page_service set state = ${state}, cause = ${cause} where service_id = ${services.website ?? ""}`,
+      );
+    try {
+      await settings(page);
+      await row.filter({ hasText: "Up" }).waitFor();
+      await set("down", "Answered 502");
+      // The page asks when it is looked at again, and twice a minute.
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await row.filter({ hasText: "Answered 502" }).waitFor();
+      expect(await row.locator('[data-status="fail"]').count()).toBe(1);
+    } finally {
+      await set("up", null);
+      await context.close();
+    }
+  }, 120_000);
 
   test("the checks find them up; history shows as bars and recent downtime", async () => {
     // Wait for a check: the runner says the containers run.

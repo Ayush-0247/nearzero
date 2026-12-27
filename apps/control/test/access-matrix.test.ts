@@ -199,6 +199,8 @@ const INSTANCE_ACTIONS: Action[] = [
   "members.add-with-password",
   "members.set-email",
   "members.reset-two-factor",
+  "members.reset-password",
+  "members.set-name",
   "host.use",
   "host.manage",
   "analytics.manage",

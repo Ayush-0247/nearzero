@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   BEFORE_COMMAND_NOT_ON_ROLLBACK,
   BUILDER_LABELS,
@@ -72,6 +71,7 @@ import type { ControlServices } from "../services.ts";
 import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
+import { NOBODY_YET, noteUnanswered, type Unanswered } from "./answers.ts";
 import { applicationApplied, databaseApplied, readApplied, reloadApplied } from "./applied.ts";
 import { BeforeDeployFailure, clearBeforeDeploy, runBeforeDeploy } from "./before-deploy.ts";
 import { fetchGitSource } from "./git-fetch.ts";
@@ -80,6 +80,7 @@ import type { HostnameAnswer } from "./hostnames.ts";
 import { pruneServiceImages } from "./kept-versions.ts";
 import {
   checkListening,
+  notAnsweringLine,
   type PreviousVersion,
   previousFrom,
   unservedLine,
@@ -89,6 +90,7 @@ import { recordApplied } from "./pending.ts";
 import { type DeployOutcome, markBuilding } from "./queue.ts";
 import type { DeploymentRow } from "./records.ts";
 import { rollbackTargetOf } from "./rollback.ts";
+import { routeKey, routePrefix } from "./route-keys.ts";
 import { chooseServicePort, type ServicePortSource } from "./service-port.ts";
 
 /**
@@ -213,16 +215,6 @@ export function describeSource(source: AppSource): Record<string, unknown> {
         uploadId: source.upload?.id ?? null,
       };
   }
-}
-
-/** The route's file name on the server: stable for a service, hostname and path. */
-export function routeKey(serviceId: string, host: string, path: string): string {
-  const digest = createHash("sha256").update(`${host.toLowerCase()}${path}`).digest("hex");
-  return `s-${serviceId}-${digest.slice(0, 8)}`;
-}
-
-export function routePrefix(serviceId: string): string {
-  return `s-${serviceId}-`;
 }
 
 /** Another service on the same server, as a port conflict names it. */
@@ -504,6 +496,30 @@ async function failStart(
     await putBack.stopAndRemove(id, 5).catch(() => {});
   }
   throw new DeployFailure(reason);
+}
+
+/**
+ * What a first version that listens nowhere printed so far (spec 60.10): what it waits for or
+ * what it couldn't do is mostly there. An app that has no variables at all is told so, since that
+ * is the usual reason. Traffic moved already, so a cancel doesn't stop it (32.29a).
+ */
+async function sayWhatItPrinted(
+  ops: ServerOps,
+  log: DeployLog,
+  containerId: string,
+  runtime: Record<string, string>,
+): Promise<void> {
+  if (Object.keys(runtime).length === 0) {
+    log.line(
+      "This app has no variables. If it needs any, a database's address for example, add them on its Variables tab and deploy again.",
+    );
+  }
+  const output = cleanContainerOutput(
+    await ops.lastOutput(containerId, 60).catch(() => ""),
+    Object.values(runtime),
+  );
+  log.line(output.trim() ? "What it printed so far:" : "It has printed nothing so far.");
+  if (output.trim()) log.line(output);
 }
 
 /**
@@ -1167,6 +1183,7 @@ async function deployApplication(
       image: string;
       builder: string;
       framework: string | null;
+      language?: string | null;
       notes: string[];
       exposedPorts?: string[];
     };
@@ -1177,7 +1194,8 @@ async function deployApplication(
     await setFields(db, deployment.id, {
       image,
       builder: built.builder,
-      framework: built.framework,
+      // "Go" or "Node.js" says more than nothing when no framework is known.
+      framework: built.framework ?? built.language ?? null,
     });
     log.line(`Built ${image}`);
   }
@@ -1376,6 +1394,9 @@ async function deployApplication(
   }
 
   let urls: string[];
+  // Live, but nobody answers at its address yet (spec 60.10): where traffic went meanwhile.
+  let unanswered: Unanswered | null = null;
+  const checkedAt = Date.now();
   let finalPort = servicePort;
   let portSource: ServicePortSource = chosen.source;
   try {
@@ -1397,7 +1418,13 @@ async function deployApplication(
       checkCancelled: () => ops.checkCancelled(),
     });
     if (listened.kind === "failed") throw new ListenFailure(listened.reason);
-    if (listened.kind === "skipped") log.line(listened.line);
+    if (listened.kind === "skipped") {
+      log.line(listened.line);
+      // The version before listened nowhere, so this one isn't waited for; it is looked at soon.
+      if (planned.routes.length > 0 && (await askPrevious()).kind === "silent") {
+        unanswered = { ...NOBODY_YET, since: new Date().toISOString() };
+      }
+    }
     if (listened.kind === "moved") {
       log.line(listened.line);
       finalPort = listened.port;
@@ -1411,13 +1438,22 @@ async function deployApplication(
       );
     }
     urls = await writeRoutes(ctx, service, containerName, answer, finalPort);
+    if (unanswered) unanswered.ports = [...new Set(answer.routes.map((route) => route.port))];
     if (listened.kind === "unserved") {
+      unanswered = {
+        ...NOBODY_YET,
+        ports: listened.ports,
+        since: new Date(checkedAt).toISOString(),
+      };
       // A first version that never listens (a worker, a bot) still goes live (32.29a).
       const hosts = answer.routes
         .filter((route) => listened.ports.includes(route.port))
         .map((route) => route.host);
       const line = unservedLine(listened.ports, [...new Set(hosts)]);
-      if (line) log.line(line);
+      if (line) {
+        log.line(line);
+        await sayWhatItPrinted(putBack, log, containerId, runtime);
+      }
     }
   } catch (error) {
     try {
@@ -1479,13 +1515,16 @@ async function deployApplication(
   });
   // A reused image was built with its target's build settings and variables: those groups are
   // carried over from the target, as a Reload carries them from the version it restarts.
+  if (unanswered) await noteUnanswered(db, deployment.id, unanswered).catch(() => {});
   await recordApplied(
     db,
     deployment,
     reuse ? reloadApplied(applied, readApplied(rollback.target.applied)) : applied,
   ).catch(() => {});
 
-  if (urls.length > 0) {
+  if (urls.length > 0 && unanswered) {
+    log.line(notAnsweringLine(urls, unanswered.ports));
+  } else if (urls.length > 0) {
     log.line(`Deployment complete. It's live at: ${urls.join(", ")}`);
   } else {
     log.line(

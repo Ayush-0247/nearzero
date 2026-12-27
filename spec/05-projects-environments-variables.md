@@ -142,7 +142,7 @@ Two levels in 1.0: **shared variables** of an environment and **a service's own 
 - Pasting a whole env file into any box fills the rows: "Added N variables and updated M from the paste.", "Left out lines …: not one-line NAME=value.", "Comments in the paste were left out."
 - Text the form can't hold exactly opens as text with the reason, "so nothing is changed or lost".
 - Names start with a letter or `_`, then letters, digits, `_`, `.` or `-`.
-- Values are taken literally: no escape sequences and no comments after a value. A value may be wrapped in matching single or double quotes; text after the closing quote, and lines starting with `export`, are refused with the line number.
+- Values are taken literally: no escape sequences and no comments after a value. A value may be wrapped in matching single or double quotes; text after the closing quote is refused with the line number. Since [60](60-easier-every-day.md) 60.9, a comment after the closing quote and `export` before a name are accepted and left out.
 - Save is blocked, with the line named, for: a line that is not NAME=value; a name set twice ("X is set twice, on lines A and B. Keep one."); a value over several lines; a value with no name; an invalid name; a value containing all three quote characters.
 
 **How values reach a service**

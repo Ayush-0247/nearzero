@@ -1,97 +1,144 @@
 ---
-import { HOST_DEPLOYS_WARNING, MONITORING_MESSAGES, VERSION } from "@nearzero/shared";
+import {
+  HOST_DEPLOYS_WARNING,
+  MONITORING_MESSAGES,
+  ROUTER_FILE_MESSAGES,
+  VERSION,
+} from "@nearzero/shared";
 import MonitoringPanel from "../../../../components/monitoring/MonitoringPanel.astro";
 import CleanupNowContent from "../../../../components/servers/CleanupNowContent.astro";
+import TraefikFiles from "../../../../components/servers/TraefikFiles.astro";
 import Button from "../../../../components/ui/Button.astro";
 import CopyButton from "../../../../components/ui/CopyButton.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import InfoTip from "../../../../components/ui/InfoTip.astro";
+import LinkTabs from "../../../../components/ui/LinkTabs.astro";
 import Switch from "../../../../components/ui/Switch.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { isApiError } from "../../../../lib/api-error.ts";
 import type { AboutAddress } from "../../../../lib/data/index.ts";
 import { cleanupLastLine } from "../../../../lib/docker-cleanup.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
-import { settingsPath, settingsVisibility, sourceUrl } from "../../../../lib/routes.ts";
+import {
+  ABOUT_VIEWS,
+  type AboutView,
+  aboutPath,
+  settingsPath,
+  settingsVisibility,
+  sourceUrl,
+} from "../../../../lib/routes.ts";
 
-// About Nearzero (spec 18.2, 32.5): the version, the server IP (instance administrators can
-// correct it), the console's public URL (its domain is set up under Settings → Domain), whether
-// apps may run on Nearzero's own server and which workspaces may use it (spec 58.1), the
-// host's daily Docker cleanup (spec 9.4) with "Clean up now" (32.41), and a
-// place for the host's monitoring ([data-host-monitoring-mount]). The first-time setup
-// checklist is gone (spec 32.5).
+// About Nearzero (spec 18.2, 32.5, 60.8): a switcher with one part at a time. Overview is
+// everyone's: the version, the server IP (instance administrators can correct it), the console's
+// public URL (its domain is set up under Settings → Domain) and, for administrators, whether apps
+// may run on Nearzero's own server and which workspaces may use it (spec 58.1). Monitoring,
+// Cleanup (the daily Docker cleanup, spec 9.4, and "Clean up now", 32.41) and Traefik are that
+// server's, for its administrators. Only the part on show is read.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
+const slug = ctx.workspace.slug;
 const admin = ctx.viewer.isInstanceAdmin;
-const [about, health, workspaces, cleanup, host] = await Promise.all([
-  ctx.data.about().catch((): AboutAddress | null => null),
-  ctx.data.health(),
-  admin ? ctx.data.allowedWorkspaces() : Promise.resolve(null),
-  admin ? ctx.data.dockerCleanup("host").catch(() => null) : Promise.resolve(null),
-  admin ? ctx.data.host().catch(() => null) : Promise.resolve(null),
+const asked = Astro.url.searchParams.get("view");
+const view: AboutView =
+  (admin && ABOUT_VIEWS.find((item) => item.key === asked)?.key) || "overview";
+const picked = Astro.url.searchParams.get("file");
+const [about, health, workspaces, cleanup, host, traefik] = await Promise.all([
+  view === "overview"
+    ? ctx.data.about().catch((): AboutAddress | null => null)
+    : Promise.resolve(null),
+  view === "overview" ? ctx.data.health() : Promise.resolve(null),
+  admin && view === "overview" ? ctx.data.allowedWorkspaces() : Promise.resolve(null),
+  view === "cleanup" ? ctx.data.dockerCleanup("host").catch(() => null) : Promise.resolve(null),
+  admin && view === "overview" ? ctx.data.host().catch(() => null) : Promise.resolve(null),
+  view === "traefik"
+    ? ctx.data.routerFiles("host").catch((error: unknown) => {
+        if (!isApiError(error)) throw error;
+        return error;
+      })
+    : Promise.resolve(null),
 ]);
+if (isApiError(traefik) && traefik.code === "control_unreachable")
+  return Astro.rewrite("/unavailable");
 const lastCleanup = cleanupLastLine(cleanup?.last ?? null);
 const cleaning = cleanup?.running === true;
 const serverIp = about?.serverIp.address ?? null;
+const appsHere = host?.takesServices === true;
 // The console's domain is set up under Settings → Domain, by the people who see that entry.
-const domainPage = settingsVisibility(ctx.access).domain
-  ? settingsPath(ctx.workspace.slug, "domain")
-  : null;
+const domainPage = settingsVisibility(ctx.access).domain ? settingsPath(slug, "domain") : null;
 ---
 
 <SettingsLayout ctx={ctx} current="about">
-  <section class="nz-card nz-about-card nz-about-facts" id="nz-about-address" aria-label="This install">
-    <div class="nz-about-fact">
-      <p class="nz-eyebrow">Version</p>
-      <p class="nz-about-fact-value">{health?.version ?? VERSION}</p>
-    </div>
-    <div class="nz-about-fact">
-      <p class="nz-eyebrow">Server IP</p>
-      <div class="nz-about-fact-value">
-        {serverIp ? (
-          <>
-            <span class="nz-code">{serverIp}</span>
-            <CopyButton text={serverIp} what="server IP" />
-          </>
-        ) : (
-          <span class="nz-dim">Not detected</span>
-        )}
-        {about?.serverIp.canCorrect && (
-          <Button variant="ghost" data-dialog-open="nz-server-ip" data-dialog-fill={JSON.stringify({ ip: serverIp ?? "" })}>
-            {serverIp ? "Change" : "Set"}
-          </Button>
-        )}
-      </div>
-      {about?.serverIp.corrected && <p class="nz-small nz-dim">Set by an administrator{about.serverIp.detected ? ` (detected ${about.serverIp.detected})` : ""}</p>}
-    </div>
-    <div class="nz-about-fact nz-about-fact--wide">
-      <p class="nz-eyebrow">Public URL</p>
-      <div class="nz-about-fact-value">
-        {about?.publicDomain.hostname ? (
-          <span class="nz-code">{about.publicDomain.hostname}</span>
-        ) : about?.consoleUrl ? (
-          <UrlRow url={about.consoleUrl} />
-        ) : (
-          <span>Not configured</span>
-        )}
-        {domainPage && (
-          <Button variant="outline" href={domainPage}>
-            Configure domain
-          </Button>
-        )}
-      </div>
-    </div>
-    <div class="nz-about-fact">
-      <p class="nz-eyebrow">License</p>
-      <p class="nz-about-fact-value">
-        <a class="nz-text-link" href={sourceUrl(health?.version ?? VERSION)} target="_blank" rel="noopener noreferrer">
-          AGPL 3.0
-        </a>
-      </p>
-    </div>
-  </section>
+  {
+    admin && (
+      <LinkTabs
+        label="About Nearzero"
+        class="nz-segmented nz-about-views"
+        items={ABOUT_VIEWS.map((item) => ({
+          label: item.label,
+          href: aboutPath(slug, item.key),
+          current: item.key === view,
+        }))}
+      />
+    )
+  }
+
+  {
+    view === "overview" && (
+      <section class="nz-card nz-about-card nz-about-facts" id="nz-about-address" aria-label="This install">
+        <div class="nz-about-fact">
+          <p class="nz-eyebrow">Version</p>
+          <p class="nz-about-fact-value">{health?.version ?? VERSION}</p>
+        </div>
+        <div class="nz-about-fact">
+          <p class="nz-eyebrow">Server IP</p>
+          <div class="nz-about-fact-value">
+            {serverIp ? (
+              <>
+                <span class="nz-code">{serverIp}</span>
+                <CopyButton text={serverIp} what="server IP" />
+              </>
+            ) : (
+              <span class="nz-dim">Not detected</span>
+            )}
+            {about?.serverIp.canCorrect && (
+              <Button variant="ghost" data-dialog-open="nz-server-ip" data-dialog-fill={JSON.stringify({ ip: serverIp ?? "" })}>
+                {serverIp ? "Change" : "Set"}
+              </Button>
+            )}
+          </div>
+          {about?.serverIp.corrected && <p class="nz-small nz-dim">Set by an administrator{about.serverIp.detected ? ` (detected ${about.serverIp.detected})` : ""}</p>}
+        </div>
+        <div class="nz-about-fact nz-about-fact--wide">
+          <p class="nz-eyebrow">Public URL</p>
+          <div class="nz-about-fact-value">
+            {about?.publicDomain.hostname ? (
+              <span class="nz-code">{about.publicDomain.hostname}</span>
+            ) : about?.consoleUrl ? (
+              <UrlRow url={about.consoleUrl} />
+            ) : (
+              <span>Not configured</span>
+            )}
+            {domainPage && (
+              <Button variant="outline" href={domainPage}>
+                Configure domain
+              </Button>
+            )}
+          </div>
+        </div>
+        <div class="nz-about-fact">
+          <p class="nz-eyebrow">License</p>
+          <p class="nz-about-fact-value">
+            <a class="nz-text-link" href={sourceUrl(health?.version ?? VERSION)} target="_blank" rel="noopener noreferrer">
+              AGPL 3.0
+            </a>
+          </p>
+        </div>
+      </section>
+    )
+  }
 
   {
     admin && workspaces && (
@@ -99,66 +146,53 @@ const domainPage = settingsVisibility(ctx.access).domain
         <div class="nz-section-head">
           <span class="nz-with-tip">
             <h2 class="nz-about-heading" id="nz-about-host">Apps on this server</h2>
-            <InfoTip label="About apps on this server" size={12} text="Nearzero runs on this server. Apps can share it, so one server is enough to start. The switches under the first one say which workspaces may use it. Its containers, logs and router files stay with instance administrators." />
+            <InfoTip label="About apps on this server" size={12} text={`Nearzero runs on this server, and apps can share it, so one server is enough to start. ${HOST_DEPLOYS_WARNING} Its containers, logs and Traefik files stay with instance administrators.`} />
           </span>
         </div>
-        <div class="nz-stack-sm nz-switch-list">
-          <Switch
-            id="nz-host-deploys-switch"
-            label="Run apps on this server"
-            description={host ? `${HOST_DEPLOYS_WARNING} Turned off, the apps already here keep running and deploying.` : "Whether this is on couldn't be read. Refresh the page."}
-            checked={host?.takesServices === true}
-            disabled={host === null}
-            data-host-deploys
-          />
-          {workspaces.map((workspace) => (
-            <Switch
-              id={`nz-host-allow-${workspace.workspaceId}`}
-              label={workspace.name}
-              description={`${workspace.owner ? `Owned by ${workspace.owner}` : "No owner"} · /${workspace.slug}. ${workspace.first ? "The first workspace always may." : workspace.allowed ? "May deploy to this server." : "Can't deploy to this server."}`}
-              checked={workspace.first || workspace.allowed}
-              disabled={workspace.first}
-              data-host-allow={workspace.workspaceId}
-            />
-          ))}
-        </div>
-      </section>
-    )
-  }
-
-  {
-    admin && cleanup && (
-      <section class="nz-card nz-about-card" aria-labelledby="nz-about-cleanup">
-        <div class="nz-section-head">
-          <h2 class="nz-about-heading" id="nz-about-cleanup">The Nearzero host</h2>
-        </div>
-        <div class="nz-stack-sm nz-switch-list">
-          <Switch
-            id="nz-host-cleanup"
-            label="Daily Docker cleanup"
-            description={cleanup.description}
-            checked={cleanup.enabled}
-            data-docker-cleanup="host"
-          />
-          <p class="nz-small nz-dim" data-host-cleanup-last hidden={!lastCleanup}>{lastCleanup}</p>
-          <div class="nz-host-cleanup" data-host-cleanup data-running={cleaning ? "true" : "false"}>
-            <Button
-              variant="outline"
-              data-dialog-open="nz-host-cleanup-now"
-              data-host-cleanup-open
-              disabled={cleaning}
-              aria-busy={cleaning ? "true" : undefined}
-            >
-              {cleaning ? "Cleaning up…" : "Clean up now"}
-            </Button>
+        {host === null ? (
+          <p class="nz-dim">Whether apps may run here couldn't be read. Refresh the page.</p>
+        ) : (
+          <fieldset class="nz-choice-list" aria-labelledby="nz-about-host" data-host-deploys data-on={appsHere ? "true" : "false"}>
+            <label class="nz-choice">
+              <input type="radio" name="hostDeploys" value="on" aria-label="Apps can run here" checked={appsHere} />
+              <span class="nz-with-tip">
+                Apps can run here
+                <InfoTip label="About running apps here" size={12} text="New apps, databases and Compose stacks can be put on this server." />
+              </span>
+            </label>
+            <label class="nz-choice">
+              <input type="radio" name="hostDeploys" value="off" aria-label="Only Nearzero runs here" checked={!appsHere} />
+              <span class="nz-with-tip">
+                Only Nearzero runs here
+                <InfoTip label="About only Nearzero here" size={12} text="New apps go on your other servers. Apps already here keep running and deploying." />
+              </span>
+            </label>
+          </fieldset>
+        )}
+        {appsHere && workspaces.length > 1 && (
+          <div class="nz-stack-sm nz-switch-list nz-about-workspaces">
+            <span class="nz-with-tip">
+              <h3 class="nz-label" id="nz-about-workspaces">Workspaces that can use it</h3>
+              <InfoTip label="About workspaces that can use it" size={12} text="Only these workspaces can put their apps on this server. The first workspace always can." />
+            </span>
+            {workspaces.map((workspace) => (
+              <Switch
+                id={`nz-host-allow-${workspace.workspaceId}`}
+                label={workspace.name}
+                description={`${workspace.owner ? `Owned by ${workspace.owner}` : "No owner"} · /${workspace.slug}${workspace.first ? ". The first workspace, so it always can." : ""}`}
+                checked={workspace.first || workspace.allowed}
+                disabled={workspace.first}
+                data-host-allow={workspace.workspaceId}
+              />
+            ))}
           </div>
-        </div>
+        )}
       </section>
     )
   }
 
   {
-    admin && (
+    view === "monitoring" && (
       <section class="nz-card nz-about-card" aria-labelledby="nz-about-monitoring" data-host-monitoring-mount>
         <div class="nz-section-head">
           <span class="nz-with-tip">
@@ -171,9 +205,72 @@ const domainPage = settingsVisibility(ctx.access).domain
     )
   }
 
+  {
+    view === "cleanup" && (
+      <section class="nz-card nz-about-card" aria-labelledby="nz-about-cleanup">
+        <div class="nz-section-head">
+          <span class="nz-with-tip">
+            <h2 class="nz-about-heading" id="nz-about-cleanup">Docker cleanup</h2>
+            <InfoTip label="About Docker cleanup" size={12} text="Frees disk space on the server Nearzero runs on. Nothing in use is touched." />
+          </span>
+          {cleanup && (
+            <div class="nz-host-cleanup" data-host-cleanup data-running={cleaning ? "true" : "false"}>
+              <Button
+                variant="outline"
+                data-dialog-open="nz-host-cleanup-now"
+                data-host-cleanup-open
+                disabled={cleaning}
+                aria-busy={cleaning ? "true" : undefined}
+              >
+                {cleaning ? "Cleaning up…" : "Clean up now"}
+              </Button>
+            </div>
+          )}
+        </div>
+        {cleanup ? (
+          <>
+            <fieldset class="nz-choice-list" aria-labelledby="nz-about-cleanup" data-docker-cleanup="host">
+              <label class="nz-choice">
+                <input type="radio" name="dockerCleanup" value="on" aria-label="Every day" checked={cleanup.enabled} />
+                <span class="nz-with-tip">
+                  Every day
+                  <InfoTip label="About cleaning up every day" size={12} text={cleanup.description} />
+                </span>
+              </label>
+              <label class="nz-choice">
+                <input type="radio" name="dockerCleanup" value="off" checked={!cleanup.enabled} />
+                <span class="nz-with-tip">Only when I press Clean up now</span>
+              </label>
+            </fieldset>
+            <p class="nz-small nz-dim nz-about-last" data-host-cleanup-last hidden={!lastCleanup}>{lastCleanup}</p>
+          </>
+        ) : (
+          <p class="nz-dim">The cleanup settings couldn't be read. Refresh the page.</p>
+        )}
+      </section>
+    )
+  }
+
+  {
+    view === "traefik" && (
+      <section aria-labelledby="nz-about-traefik">
+        <span class="nz-with-tip nz-about-part">
+          <h2 class="nz-about-heading" id="nz-about-traefik">Traefik on the Nearzero host</h2>
+          <InfoTip label="About Traefik" size={12} text={ROUTER_FILE_MESSAGES.about} />
+        </span>
+        <TraefikFiles
+          target="host"
+          list={traefik}
+          picked={picked}
+          hrefFor={(name) => aboutPath(slug, "traefik", name)}
+        />
+      </section>
+    )
+  }
+
   <Fragment slot="dialogs">
     {
-      admin && cleanup && (
+      cleanup && (
         <Dialog
           id="nz-host-cleanup-now"
           title="Clean up the Nearzero host now?"

@@ -335,22 +335,21 @@ describe("Add user with policies (spec 32.6)", () => {
     await openAddUser(page);
     const dialog = page.locator("#nz-add-user");
     // The workspace's policies, any number of them.
-    expect(await dialog.locator("[data-add-policy-list] label").allTextContents()).toEqual([
-      "Developers",
-      "Support",
-    ]);
+    expect(
+      await dialog.locator("[data-add-policy-list] .nz-choice-name").allTextContents(),
+    ).toEqual(["Developers", "Support"]);
     await dialog.getByRole("checkbox", { name: "Developers" }).check();
     await dialog.getByRole("checkbox", { name: "Support" }).check();
 
     // New policy: the same groups, capabilities and one-line explanations as Access policies.
     await dialog.getByRole("button", { name: "New policy" }).click();
     const form = dialog.locator("[data-inline-policy]");
-    const rows = form.locator(".nz-check--hinted");
+    const rows = form.locator(".nz-role-right");
     expect(await rows.count()).toBe(CAPABILITY_KEYS.length);
     for (const [index, key] of CAPABILITY_KEYS.entries()) {
       const row = rows.nth(index);
-      expect(await row.locator(".nz-check-hint").textContent()).toBe(CAPABILITIES[key].hint);
-      expect((await row.locator(".nz-check-body > span").first().textContent())?.trim()).toBe(
+      expect(await row.locator("[data-infotip-bubble]").textContent()).toBe(CAPABILITIES[key].hint);
+      expect((await row.locator("label > span").textContent())?.trim()).toBe(
         CAPABILITIES[key].label,
       );
     }
@@ -379,11 +378,9 @@ describe("Add user with policies (spec 32.6)", () => {
 
     await newPolicy(page, "Release managers", ["Delete projects", "Delete services"]);
     // Saved, chosen for this person, and the rest of the dialog as it was.
-    expect(await dialog.locator("[data-add-policy-list] label").allTextContents()).toEqual([
-      "Developers",
-      "Release managers",
-      "Support",
-    ]);
+    expect(
+      await dialog.locator("[data-add-policy-list] .nz-choice-name").allTextContents(),
+    ).toEqual(["Developers", "Release managers", "Support"]);
     expect(await dialog.locator("[data-add-policy-list] input:checked").count()).toBe(3);
     expect(await dialog.locator("#nz-add-user-email").inputValue()).toBe(MIA.email);
     await shot(page, "add-user-new-policy-desktop-light");

@@ -332,6 +332,8 @@ export interface Member {
   /** Whether the account uses two-factor; null when the viewer may not see it (spec 49.3). */
   twoFactor?: boolean | null;
   access: { everything: boolean; policies: { id: string; name: string }[]; direct: boolean };
+  /** What the viewer may change about their account (spec 60.4). */
+  can?: { name: boolean; password: boolean; email: boolean; twoFactor: boolean };
   /**
    * The channels and shared-volume schedules that run for them and stop if they're removed
    * (spec 32.28f); listed for people who may remove members, else empty.
@@ -488,7 +490,14 @@ export type ServiceKind =
 /** idle: never deployed (every new copy starts there). */
 export type ServiceStatus = "idle" | "deploying" | "running" | "stopped" | "failed";
 /** What became of a running service since: down, unhealthy, its server away… (spec 5.2). */
-export type ServiceLive = "up" | "starting" | "unhealthy" | "down" | "restarting" | "offline";
+export type ServiceLive =
+  | "up"
+  | "silent"
+  | "starting"
+  | "unhealthy"
+  | "down"
+  | "restarting"
+  | "offline";
 
 export interface EnvironmentBrief {
   id: string;
@@ -602,6 +611,12 @@ export interface ServiceDetail extends ServiceView {
    * deploying, when its variables can't be read, and for Compose; absent from older answers.
    */
   pendingChanges?: PendingChanges | null;
+  /**
+   * Why an app that runs answers nobody (spec 60.10): the ports its address sends visitors to
+   * where nothing listens, those it does listen on, and those it listens on only inside its own
+   * container; null unless `live` is "silent".
+   */
+  unanswered?: { ports: number[]; listening: number[]; inside: number[] } | null;
   /**
    * Push deploys paused by a rollback (spec 33.2a): the rollback, the commit it went back to and
    * when it went live; null while pushes deploy. Absent from older answers.

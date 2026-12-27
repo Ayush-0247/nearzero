@@ -115,6 +115,11 @@ function setState(viewer: Viewer, status: string, statusLabel: string): void {
   }
 }
 
+function tellStatus(viewer: Viewer, data: { status: string; statusLabel: string }): void {
+  setState(viewer, data.status, data.statusLabel);
+  viewer.root.dispatchEvent(new CustomEvent("nz:deploy-status", { detail: data, bubbles: true }));
+}
+
 function stop(viewer: Viewer): void {
   viewer.source?.close();
   viewer.source = null;
@@ -140,10 +145,7 @@ function follow(viewer: Viewer, lastEventId: string | null): void {
         status: string;
         statusLabel: string;
       };
-      setState(viewer, data.status, data.statusLabel);
-      viewer.root.dispatchEvent(
-        new CustomEvent("nz:deploy-status", { detail: data, bubbles: true }),
-      );
+      tellStatus(viewer, data);
     } catch {
       // Ignore a status that doesn't parse; the end event settles it.
     }
@@ -182,6 +184,10 @@ async function load(viewer: Viewer, all: boolean): Promise<void> {
   viewer.firstLine = Math.max(1, log.shownFrom || 1);
   viewer.failureLine = null;
   renderAll(viewer);
+  // The live stream only tells of changes: a deploy already waiting its turn says so from here.
+  if (log.status === "queued" || log.status === "building") {
+    tellStatus(viewer, { status: log.status, statusLabel: log.statusLabel });
+  }
   const more = viewer.root.querySelector<HTMLElement>("[data-log-all]");
   if (more) more.hidden = !log.truncated && viewer.firstLine <= 1;
   if (log.failure) markFailure(viewer, log.failure.line, log.failure.text, log.failure.message);

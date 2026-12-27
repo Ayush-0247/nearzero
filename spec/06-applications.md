@@ -22,7 +22,7 @@ An application is one container built from a Git repository, an uploaded archive
 - "Environment variables": rows with Show and remove, "+ Add variable", "Paste .env format". Secret-looking names with a public prefix (NEXT_PUBLIC_, VITE_, PUBLIC_, REACT_APP_, NUXT_PUBLIC_) block creation with a warning naming them.
 - Builds start in automatic mode: a Dockerfile at the build path is used; otherwise the language is detected (Railpack for known frameworks, else Nixpacks). The builder can be changed afterwards (6.4).
 - Buttons: **Create & deploy** (people who can deploy) or **Create application**.
-  - Create & deploy switches to a build panel: Queued → Building → "Deployment complete. It's live at: <url>" with Copy and Visit, and the build log with Copy. The panel's title follows the state.
+  - Create & deploy switches to a build panel: Queued → Building → "Deployment complete. It's live at: <url>" with Copy and Visit (or "Deployed, not answering yet" when nothing in the app accepts connections, [60](60-easier-every-day.md) 60.10), and the build log with Copy. The panel's title follows the state.
   - If setup fails after the app was created: "…The application was created, but setup did not finish. Open the service to repair it."
 - The other environments' copies are reported (see [05](05-projects-environments-variables.md) 5.4).
 

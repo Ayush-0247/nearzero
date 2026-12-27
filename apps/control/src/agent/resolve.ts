@@ -276,7 +276,9 @@ export interface ServiceRef extends Named {
 
 const LIVE_WORDS: Record<ServiceLive, string> = {
   up: "running",
-  starting: "running, its health check hasn't passed yet",
+  silent:
+    "running, but it accepts no connections on the port its address uses, so visitors get Bad Gateway",
+  starting: "running, and still starting",
   unhealthy: "running, but failing its health check",
   down: "down: its containers stopped",
   restarting: "its server is restarting",

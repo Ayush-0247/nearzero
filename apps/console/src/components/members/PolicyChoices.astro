@@ -1,0 +1,49 @@
+---
+import {
+  capabilitySummary,
+  gitScopeSummary,
+  projectScopeSummary,
+  serverScopeSummary,
+  thingsScopeSummary,
+} from "../../lib/access-text.ts";
+import type { AccessPolicy } from "../../lib/data/index.ts";
+import InfoFacts from "../ui/InfoFacts.astro";
+import InfoTip from "../ui/InfoTip.astro";
+
+/**
+ * The workspace's access policies to pick from, any number of them, each with what it gives
+ * behind its ⓘ (spec 60.1). Add user sends them as `policyIds`; a member's access reads the
+ * [data-access-policy] ones (client/members.ts).
+ */
+interface Props {
+  policies: AccessPolicy[];
+  for: "add-user" | "access";
+}
+
+const { policies, for: use } = Astro.props;
+const attributes =
+  use === "add-user" ? { name: "policyIds", "data-json": "list" } : { "data-access-policy": true };
+---
+
+{
+  policies.map((policy) => (
+    <label class="nz-choice">
+      <input type="checkbox" value={policy.id} aria-label={policy.name} {...attributes} />
+      <span class="nz-with-tip">
+        <span class="nz-choice-name font-medium">{policy.name}</span>
+        <InfoTip label={`About ${policy.name}`} size={12}>
+          <InfoFacts
+            facts={[
+              ["For", policy.description],
+              ["Can", capabilitySummary(policy.capabilities)],
+              ["Projects", projectScopeSummary(policy.scope)],
+              ["Servers", serverScopeSummary(policy.scope)],
+              ["Git", gitScopeSummary(policy.scope)],
+              ["Also", thingsScopeSummary(policy.scope)],
+            ]}
+          />
+        </InfoTip>
+      </span>
+    </label>
+  ))
+}

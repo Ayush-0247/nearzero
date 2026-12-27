@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { type IconName, iconInner } from "../../lib/icons.ts";
 import type { AgentState, AgentStore } from "./store.ts";
 
@@ -29,6 +29,34 @@ export function useNow(): Date {
     return () => window.clearInterval(timer);
   }, []);
   return now;
+}
+
+/** The ⓘ of components/ui/InfoTip.astro for these parts: client/infotip.ts opens and places it. */
+export function Tip({ label, text }: { label: string; text: string }) {
+  const id = useId();
+  return (
+    <span className="nz-infotip" data-infotip="">
+      <button
+        type="button"
+        className="nz-infotip-button"
+        aria-label={label}
+        aria-describedby={id}
+        aria-expanded="false"
+        data-infotip-button=""
+      >
+        <Icon name="info" size={12} />
+      </button>
+      <span
+        className="nz-infotip-bubble"
+        id={id}
+        role="tooltip"
+        popover="manual"
+        data-infotip-bubble=""
+      >
+        {text}
+      </span>
+    </span>
+  );
 }
 
 export function Icon({

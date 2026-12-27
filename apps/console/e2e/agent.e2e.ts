@@ -6,6 +6,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from "playwrig
 import { generateKeyPair } from "../../control/src/ssh-keys/format.ts";
 import { phoneProblems } from "../sweep/phone.ts";
 import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts";
+import { ApiSession } from "../test-support/stack.ts";
 
 /**
  * The Agent chat end to end (spec 19.3–19.9) against a real control plane and the scripted
@@ -969,6 +970,68 @@ describe("the Agent chat", () => {
       }
     }
   }, 400_000);
+
+  test("an owner reads everyone's sessions, page by page; a member sees only their own (spec 60.7)", async () => {
+    const email = "mia@example.com";
+    const password = "member-password-1";
+    const added = await agent.owner.call<{ member: { person: { id: string } } }>(
+      "POST",
+      "/workspace/members",
+      { email, name: "Mia Moreno", role: "member", policyIds: [], password },
+    );
+    const mia = await ApiSession.signIn(base, email, password);
+    const sent = await mia.call<{ session: { id: string } }>("POST", "/agent/messages", {
+      text: "hello from Mia",
+    });
+    // Older ones, more than the list holds at once.
+    const url = new URL(ADMIN_URL);
+    url.pathname = `/${agent.stack.databaseName}`;
+    const db = new SQL(url.toString());
+    try {
+      await db`insert into agent_session (workspace_id, author_id, title, title_source, last_message_at, position)
+        select id, ${added.member.person.id}, 'Older question ' || n, 'person', now() - n * interval '1 day', -n
+        from workspace, generate_series(1, 55) n where slug = ${agent.workspace}`;
+    } finally {
+      await db.close();
+    }
+    const mine = await newPage(1440, "light");
+    const theirs = await newPage(1440, "light");
+    try {
+      await open(mine.page);
+      // The same list is in the phone's slide-over too; this is the one beside the chat.
+      const beside = mine.page.locator(".nz-secondary--sessions");
+      const everyone = beside.getByRole("list", { name: "Everyone else's sessions" });
+      await everyone.waitFor();
+      expect(await everyone.locator(".nz-session").count()).toBe(50);
+      const row = everyone.locator(`[data-session="${sent.session.id}"]`);
+      expect((await row.locator(".nz-session-author").textContent())?.trim()).toBe("Mia Moreno");
+      // Read only: nothing to rename, move, share or delete it with.
+      expect(await row.locator(".nz-session-more, .nz-session-grip").count()).toBe(0);
+      await row.locator(".nz-session-link").click();
+      await mine.page.locator(".nz-turn").first().waitFor();
+      expect(await mine.page.locator(".nz-thread-note").first().textContent()).toContain(
+        "This is Mia Moreno's session.",
+      );
+      expect(await mine.page.locator("#nz-composer-input").isDisabled()).toBe(true);
+      await beside.getByRole("button", { name: "Show more" }).click();
+      await everyone.locator(".nz-session").nth(55).waitFor();
+      expect(await everyone.locator(".nz-session").count()).toBe(56);
+      expect(await beside.getByRole("button", { name: "Show more" }).count()).toBe(0);
+      await mine.page.screenshot({ path: resolve(SHOTS, "e2e-everyone.png") });
+
+      await theirs.context.addCookies([
+        { name: "nz_session", value: mia.sessionToken(), url: base },
+      ]);
+      await open(theirs.page);
+      await theirs.page
+        .locator(`.nz-secondary--sessions [data-session="${sent.session.id}"]`)
+        .waitFor();
+      expect(await theirs.page.locator(".nz-sessions-heading").count()).toBe(0);
+    } finally {
+      await mine.context.close();
+      await theirs.context.close();
+    }
+  }, 300_000);
 
   test("no script or console errors along the way", () => {
     if (serverFailures.length > 0) {

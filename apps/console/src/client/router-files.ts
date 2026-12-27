@@ -1,9 +1,9 @@
 import { sendForm } from "./api.ts";
 
 /**
- * Settings → Router files (spec 18.3): a file opens read-only; Edit mode makes it editable and
- * enables Save, which sends the text exactly as typed (no trimming: whitespace is YAML's
- * structure). The control plane refuses invalid YAML or configuration with the line and reason,
+ * Traefik's files (spec 18.3, 60.8): a file opens read-only; Edit makes it editable, shows what
+ * can go wrong and enables Save, which sends the text exactly as typed (no trimming: whitespace
+ * is YAML's structure). The control plane refuses invalid YAML or configuration with the line and reason,
  * shown under the editor; a saved file shows "Router config updated" and the page reloads.
  */
 
@@ -11,6 +11,7 @@ function partsOf(form: HTMLFormElement) {
   return {
     text: form.querySelector<HTMLTextAreaElement>("[data-router-file-text]"),
     save: form.querySelector<HTMLButtonElement>("[data-router-save]"),
+    warning: form.querySelector<HTMLElement>("[data-router-warning]"),
   };
 }
 
@@ -21,12 +22,13 @@ export function initRouterFiles(): void {
       return;
     const form = toggle.closest<HTMLFormElement>("[data-router-file-form]");
     if (!form) return;
-    const { text, save } = partsOf(form);
+    const { text, save, warning } = partsOf(form);
     if (text) {
       text.readOnly = !toggle.checked;
       if (toggle.checked) text.focus();
     }
     if (save) save.disabled = !toggle.checked;
+    if (warning) warning.hidden = !toggle.checked;
   });
 
   document.addEventListener("submit", (event) => {

@@ -1,5 +1,5 @@
 import type { ServiceLive, ServiceStatus } from "@nearzero/shared/browser";
-import { serviceStatus } from "../lib/projects.ts";
+import { domainStatus, serviceStatus } from "../lib/projects.ts";
 import { refreshPage } from "./api.ts";
 import { whenNoDialog } from "./dialogs.ts";
 import { dropPrefetched } from "./prefetch.ts";
@@ -7,8 +7,9 @@ import { dropPrefetched } from "./prefetch.ts";
 /**
  * The status of the services a page shows, kept current while it is open (spec 5.2): one that
  * goes down says Down within seconds, on its card, in the list and on its own page, with no
- * reload. Everything that shows one carries `data-service-status` and the service's id; its Start
- * button for when it is down carries `data-when-down`.
+ * reload. Everything that shows one carries `data-service-status` and the service's id; a domain's
+ * card carries `data-domain-status` (spec 60.10), and its Start button for when it is down
+ * `data-when-down`.
  *
  * The page asks every 15 seconds while it is in view, more often while something is on its way,
  * and shortly after it was drawn or anything changed from it. A deploy or a Stop from somewhere
@@ -35,16 +36,20 @@ let timer: number | undefined;
 let due = 0;
 /** Moves on with every page, change and look, so an answer from before it is never painted. */
 let turn = 0;
-/** What this page was drawn again for, "id status": once each, whatever comes of it. */
+/** What this page was drawn again for (`drawnAs`): once each, whatever comes of it. */
 const drawnFor = new Set<string>();
 let drawnPage = "";
 
 function shown(): string[] {
   const ids = new Set<string>();
   for (const element of document.querySelectorAll<HTMLElement>(
-    "[data-service-status], [data-when-down]",
+    "[data-service-status], [data-when-down], [data-domain-status], [data-answers]",
   )) {
-    const id = element.dataset.serviceStatus ?? element.dataset.whenDown;
+    const id =
+      element.dataset.serviceStatus ??
+      element.dataset.whenDown ??
+      element.dataset.domainStatus ??
+      element.dataset.answers;
     if (id) ids.add(id);
   }
   return [...ids];
@@ -59,6 +64,17 @@ function paint(service: StatusNow): boolean {
     element.textContent = label;
     element.dataset.status = pill;
     changed = true;
+  }
+  for (const element of document.querySelectorAll<HTMLElement>(`[data-domain-status="${id}"]`)) {
+    const domain = domainStatus({ ...service, kind: element.dataset.domainKind });
+    if (element.textContent?.trim() === domain.label) continue;
+    element.textContent = domain.label;
+    element.dataset.status = domain.pill;
+    changed = true;
+  }
+  // Why it answers nobody goes away once it does, and comes back if it stops again.
+  for (const notice of document.querySelectorAll<HTMLElement>(`[data-not-answering="${id}"]`)) {
+    notice.hidden = service.live !== "silent";
   }
   const down = service.status === "running" && service.live === "down";
   for (const element of document.querySelectorAll<HTMLElement>(`[data-when-down="${id}"]`)) {
@@ -75,16 +91,24 @@ function paint(service: StatusNow): boolean {
   return changed;
 }
 
+/** What a page is drawn for: a service's own page also says why it answers nobody. */
+const drawnAs = (service: StatusNow) =>
+  `${service.id} ${service.status}${service.live === "silent" ? " silent" : ""}`;
+
 /** Whether the page shows a service as it was before a deploy or a Stop made somewhere else. */
 function outdated(services: readonly StatusNow[]): boolean {
   const old = services.filter((service) => {
+    const id = CSS.escape(service.id);
     const drawn = document.querySelector<HTMLElement>(
-      `[data-service-status="${CSS.escape(service.id)}"][data-service-was]`,
+      `[data-service-status="${id}"][data-service-was]`,
     );
+    // Drawn while it still answered, so the page has no words for why it doesn't.
+    const unsaid =
+      service.live === "silent" &&
+      document.querySelector(`[data-answers="${id}"][data-answers-was="true"]`) !== null;
     return (
-      drawn !== null &&
-      drawn.dataset.serviceWas !== service.status &&
-      !drawnFor.has(`${service.id} ${service.status}`)
+      ((drawn !== null && drawn.dataset.serviceWas !== service.status) || unsaid) &&
+      !drawnFor.has(drawnAs(service))
     );
   });
   // Not under an open menu or a list being picked from: the next look tries again.
@@ -94,7 +118,7 @@ function outdated(services: readonly StatusNow[]): boolean {
   ) {
     return false;
   }
-  for (const service of old) drawnFor.add(`${service.id} ${service.status}`);
+  for (const service of old) drawnFor.add(drawnAs(service));
   return true;
 }
 

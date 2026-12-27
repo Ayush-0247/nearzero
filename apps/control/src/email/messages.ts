@@ -103,6 +103,15 @@ export function emailChangedNotice(input: { to: string; newEmail: string }): Out
   ]);
 }
 
+/** After an administrator gave someone a new password (spec 60.3). */
+export function passwordResetNotice(input: { to: string; by: string }): OutgoingEmail {
+  return render(input.to, "Your Nearzero password was reset", [
+    `${input.by}, a Nearzero administrator, gave your account a new password and signed you out everywhere.`,
+    "Ask them for the new password, sign in with it, then choose your own in Profile.",
+    "If you didn't ask for this, tell your Nearzero administrator right away.",
+  ]);
+}
+
 /** After an administrator turned someone's two-factor sign-in off (spec 49.3). */
 export function twoFactorResetNotice(input: { to: string; by: string }): OutgoingEmail {
   return render(input.to, "Your Nearzero two-factor sign-in was reset", [

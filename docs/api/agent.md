@@ -11,7 +11,7 @@ The guided flows of spec 19.7 (M11c) run before the model and use the same event
 | Action | Needs |
 | --- | --- |
 | Use the Agent, create sessions, send messages | any member (`agent.use`) |
-| See a session | its author; anyone in the workspace once the author shared it |
+| See a session | its author; the workspace's owners, shared or not (spec 60.7); anyone in the workspace once the author shared it |
 | Send, rename, reorder, share, delete, stop, answer a form | the session's author |
 | Allow a policy from the permission card | owner or admin (never production) |
 
@@ -77,11 +77,12 @@ interface TurnView {
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /agent/sessions` | | `{ sessions: SessionView[] (yours, up to 50, by position, top first), shared: SessionView[] (others' shared sessions, up to 50, newest message first), limit: 50 }` |
+| `GET /agent/sessions` | | `{ sessions: SessionView[] (yours, up to 50, by position, top first), shared: SessionView[] (others' shared sessions, up to 50, newest message first; for an owner every one of others' with a message in it), moreShared: boolean, everyChat: boolean (the viewer is an owner), limit: 50 }` |
+| `GET /agent/sessions/others?after=<session id>` | | `{ shared: SessionView[], more }`: the ones after that session, 50 at a time (spec 60.7) |
 | `POST /agent/sessions` | `{}` | 201 `{ session }`: an empty chat |
 | `GET /agent/sessions/:id?before=<turnId>` | | `{ session, turns: TurnView[] (the newest 30, oldest first), more: boolean }`; `before` pages back |
 | `PATCH /agent/sessions/:id` | `{ title }` | `{ session }`. 1 to 80 characters on one line: "Enter a name for the session." / "Session names can be up to 80 characters." A title set here is never replaced by a generated one. |
-| `POST /agent/sessions/:id/share` | `{ shared: boolean }` | `{ session, message: "Shared with workspace" \| "Only you can see this session now" }` |
+| `POST /agent/sessions/:id/share` | `{ shared: boolean }` | `{ session, message: "Shared with workspace" \| "Only you can see this session now" \| "Only you and this workspace's owners can see this session now" }` |
 | `PUT /agent/sessions/order` | `{ seen: { id, position }[], order: string[] }` | `{ sessions }` (as the list). `seen` is the rows as the page has them, `order` the same ids in their new order (Move up, Move down, or a drag). The positions those rows hold are given out again in the new order, so a new session still lands on top and sessions beyond the 50 shown keep theirs. If any row's position changed meanwhile, or a row is gone or not yours: 409 "The sessions changed while you were moving them. Try again." |
 | `DELETE /agent/sessions/:id` | | `{ deleted: true }`; messages and files go with it. A session that is already gone also answers `{ deleted: true }`. While a turn works: 409 "This session is still working. Stop it, then delete it." |
 

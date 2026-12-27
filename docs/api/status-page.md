@@ -11,6 +11,7 @@ Conventions (errors, JSON bodies, the session cookie, `Cache-Control: no-store`)
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /status-page` | | `StatusPageView` (below). The first call makes the page: the workspace's name as its title, its slug as the address name (`-2`, `-3`… when taken), unpublished. |
+| `GET /status-page/preview` | | `{ page: PublicStatusPage }`: the page as visitors will get it, published or not, for the people who may publish it (spec 60.6) |
 | `PUT /status-page` | `{ title?, slug?, published? }` | `StatusPageView` with `message`: "Status page saved", "Status page published" or "Status page unpublished". Field errors: `title` ("Enter a title for the status page.", "Keep the title to 60 characters."), `slug` (3 to 40 lowercase letters, digits and hyphens; "Another status page already uses the address name <name>. Pick another."). Audited `status-page.changed`. |
 | `PUT /status-page/services` | `{ services: [{ serviceId, label }], known? }`, the full list in order; `known` is the ids the page had when it was read, in any order | `StatusPageView`. 409 "The services on the status page changed since this page was opened. Here they are now: make your change again." when `known` isn't what it has now; without `known` the list is written as it is. Services not in the list leave the page with their history. At most 50; a label at most 60 characters (empty is the service's own name); previews and other workspaces' services are refused. Audited `status-page.services-changed` with `services`, `added`, `removed`. |
 | `PUT /status-page/domain` | `{ hostname }` | `StatusPageView` with `message`. Writes the route `status-page-<workspace id>` on the Nearzero host, to the console, with a Let's Encrypt certificate and no access log. Refused (409, field `hostname`) for the console's own hostnames and for a hostname an app or another status page uses. Audited `status-page.domain-changed`. |
@@ -47,7 +48,8 @@ interface StatusPageView {
     environmentName: string;
     checks: string;           // "Checks https://shop.example.com", "Checks that its containers run"
     state: "up" | "down" | "nodata";
-    stateText: string;
+    stateText: string;        // with no status, why: "Checking", "Not deployed yet", "Its server isn't connected", "No data"
+    waiting: "checking" | "not_deployed" | "server_offline" | "no_data" | null;
     cause: string | null;     // while down
     uptime: number | null;    // percent over 90 days, rounded down to 2 decimals
     uptimeText: string;

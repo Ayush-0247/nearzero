@@ -26,6 +26,7 @@ import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import type { ServiceTable } from "../db/schema.ts";
+import { unansweredOf } from "../deploys/answers.ts";
 import { pendingChanges } from "../deploys/pending.ts";
 import {
   deploySummaries,
@@ -881,6 +882,11 @@ export interface ServiceDetail extends ServiceView {
    * when; null when pushes deploy as usual.
    */
   pushDeploysPaused: PushDeploysPausedView | null;
+  /**
+   * Why an app that runs answers nobody (spec 60.10): the ports its address sends visitors to
+   * where nothing listens, and the ones it does listen on; null unless `live` is "silent".
+   */
+  unanswered: { ports: number[]; listening: number[]; inside: number[] } | null;
 }
 
 export async function getService(
@@ -906,18 +912,23 @@ export async function getService(
       .executeTakeFirstOrThrow(),
     copiesOf(db, row),
   ]);
-  const [live, deploys, pending, paused, screenshot] = await Promise.all([
+  const [live, deploys, pending, paused, screenshot, unanswered] = await Promise.all([
     liveOf(services, [row]),
     deploySummaries(db, [row.id]),
     pendingChanges(services, row),
     pushDeploysPausedView(db, row.id),
     screenshotOf(db, row.id),
+    unansweredOf(db, [row.id]),
   ]);
+  const silent = live.get(row.id) === "silent" ? unanswered.get(row.id) : undefined;
   return {
     ...serviceView(row, actor.access, screenshot, live.get(row.id) ?? null),
     deploy: deploys.get(row.id) ?? { last: null, inProgress: null },
     pendingChanges: pending,
     pushDeploysPaused: paused,
+    unanswered: silent
+      ? { ports: silent.ports, listening: silent.listening, inside: silent.inside }
+      : null,
     environment: { ...environment, isProduction: isProductionEnvironment(environment.name) },
     project,
     copies: copies

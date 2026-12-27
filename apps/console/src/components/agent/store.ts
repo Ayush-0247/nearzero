@@ -119,6 +119,10 @@ export interface AgentState {
   greeting: [string, string | null];
   sessions: SessionView[];
   shared: SessionView[];
+  moreShared: boolean;
+  /** An owner's: the list above holds everyone's chats, not only the shared ones. */
+  everyChat: boolean;
+  loadingShared: boolean;
   listError: string | null;
   chat: Conversation;
   composer: {
@@ -193,6 +197,9 @@ export class AgentStore {
       greeting: greetingFor(initial.home, initial.hour, initial.greetingVariant),
       sessions: initial.list.sessions,
       shared: initial.list.shared,
+      moreShared: initial.list.moreShared,
+      everyChat: initial.list.everyChat,
+      loadingShared: false,
       listError: initial.detailError,
       chat: {
         id: detail?.session.id ?? null,
@@ -476,9 +483,42 @@ export class AgentStore {
               state: live.state === "waiting" ? ("waiting" as const) : ("working" as const),
             }
           : session;
-      this.#set({ sessions: list.sessions.map(fix), shared: list.shared.map(fix) });
+      // What "Show more" added stays below the newest ones just read.
+      const read = new Set(list.shared.map((session) => session.id));
+      const older =
+        list.moreShared && this.state.shared.length > list.shared.length
+          ? this.state.shared.slice(list.shared.length).filter((session) => !read.has(session.id))
+          : [];
+      this.#set({
+        sessions: list.sessions.map(fix),
+        shared: [...list.shared, ...older].map(fix),
+        moreShared: older.length > 0 ? this.state.moreShared : list.moreShared,
+        everyChat: list.everyChat,
+      });
     } catch (error) {
       if (!quiet) this.showListError(failureWords(error));
+    }
+  }
+
+  /** The next of other people's chats, below the ones shown. */
+  async loadMoreShared(): Promise<void> {
+    const last = this.state.shared.at(-1);
+    if (!last || this.state.loadingShared) return;
+    this.#set({ loadingShared: true });
+    try {
+      const next = await agentApi<{ shared: SessionView[]; more: boolean }>(
+        "GET",
+        `/agent/sessions/others?after=${encodeURIComponent(last.id)}`,
+      );
+      const shown = new Set(this.state.shared.map((session) => session.id));
+      this.#set({
+        shared: [...this.state.shared, ...next.shared.filter((session) => !shown.has(session.id))],
+        moreShared: next.more,
+      });
+    } catch (error) {
+      this.showListError(failureWords(error));
+    } finally {
+      this.#set({ loadingShared: false });
     }
   }
 

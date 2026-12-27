@@ -665,7 +665,7 @@
 
   .nz-var-edit-row {
     display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) 26px;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) auto;
     gap: 6px;
     align-items: center;
   }
@@ -708,7 +708,7 @@
 
   @media (max-width: 639.98px) {
     .nz-var-edit-row {
-      grid-template-columns: minmax(0, 1fr) 26px;
+      grid-template-columns: minmax(0, 1fr) auto;
     }
 
     .nz-var-edit-row .nz-var-value-input {

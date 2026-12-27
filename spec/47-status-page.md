@@ -19,7 +19,7 @@ A page of its own, in Nearzero's look, light or dark as the visitor's device pre
 - **Footer**: "Checked every minute. Last checked 20 seconds ago." and "Powered by Nearzero" (linking to nearzero.dev).
 - Times are in the visitor's own time zone. The page updates itself every minute without reloading.
 - On phones it is one column, with 30 bars for the last 30 days, and the uptime still over 90.
-- A page that isn't published, or an address that names none, answers Nearzero's plain 404.
+- A page that isn't published, or an address that names none, answers 404 with a page that says so in words ([60](60-easier-every-day.md) 60.6).
 
 ## 47.2 Its addresses
 
@@ -35,7 +35,7 @@ A page of its own, in Nearzero's look, light or dark as the visitor's device pre
 
 ## 47.3 Setting it up
 
-**Settings → Status page** (moved from the main menu on 2026-12-24, with an overview card on top: [48](48-model-providers-and-console-polish.md) 48.3), for the workspace's owners and admins.
+**Settings → Status page** (moved from the main menu on 2026-12-24, with an overview card on top: [48](48-model-providers-and-console-polish.md) 48.3), for the workspace's owners and admins. Redesigned on 2026-12-28 as one card, a list and two folds, with Preview and a Publish button instead of the switch ([60](60-easier-every-day.md) 60.6); what each part does below still holds.
 - **Heading** "Status page" with **Open status page** (a new tab) once it is published.
 - **The page group:**
   - Switch **Publish the status page**, with "Anyone with its address can see it. It shows only the services below, their status and their downtime."

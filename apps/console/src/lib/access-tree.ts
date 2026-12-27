@@ -84,6 +84,24 @@ export function toggleNode(
   return next;
 }
 
+/**
+ * Takes the parents of an unticked node out of the set, from the nearest up, while `may` allows it
+ * and nothing under them is ticked any more (spec 60.5).
+ */
+export function dropEmptyParents(
+  shape: TreeShape,
+  ticked: ReadonlySet<TreeKey>,
+  key: TreeKey,
+  may: (parent: TreeKey) => boolean,
+): Set<TreeKey> {
+  const next = new Set(ticked);
+  for (const up of ancestors(shape, key)) {
+    if (!may(up) || (shape.children.get(up) ?? []).some((child) => next.has(child))) break;
+    next.delete(up);
+  }
+  return next;
+}
+
 /** The scope's project part as ticked keys (ids not in the tree are kept as they are). */
 export function tickedFromScope(
   scope: Pick<AccessScope, "projectIds" | "environmentIds" | "serviceIds">,
@@ -138,7 +156,8 @@ export function emptyScope(): AccessScope {
  * What each attached policy already grants, for the member access dialog's "From <policy>"
  * marks: item keys ("capability:projects.create", "project:prj_1", "server:srv_1", "git:acc_1",
  * "backup_destination:bkd_1", "all:projects", "all:servers", "all:git", "all:dns_zone"…) → the
- * names of the policies that grant them.
+ * names of the policies that grant them. With the tree's `shape`, a project or environment given
+ * whole (nothing under it named) also marks everything under it.
  */
 export function grantSources(
   policies: readonly {
@@ -148,6 +167,7 @@ export function grantSources(
     scope: AccessScope;
   }[],
   attached: ReadonlySet<string>,
+  shape?: TreeShape,
 ): Map<string, string[]> {
   const sources = new Map<string, string[]>();
   const add = (key: string, name: string) => {
@@ -160,7 +180,12 @@ export function grantSources(
     for (const capability of policy.capabilities) add(`capability:${capability}`, policy.name);
     const { scope } = policy;
     if (scope.allProjects) add("all:projects", policy.name);
-    for (const key of tickedFromScope(scope)) add(key, policy.name);
+    const named = tickedFromScope(scope);
+    for (const key of named) {
+      add(key, policy.name);
+      if (!shape || (shape.children.get(key) ?? []).some((child) => named.has(child))) continue;
+      for (const under of descendants(shape, key)) add(under, policy.name);
+    }
     if (scope.allServers) add("all:servers", policy.name);
     for (const id of scope.serverIds) add(`server:${id}`, policy.name);
     if (scope.allGitAccounts) add("all:git", policy.name);

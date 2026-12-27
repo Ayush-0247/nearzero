@@ -266,7 +266,7 @@ describe("the check", () => {
 
 describe("what the version being replaced listened on (32.29a)", () => {
   const SILENT_LINE =
-    "The running version accepts no connections, so the new one isn't checked for a listening port.";
+    "The running version accepts no connections, so this one goes live without waiting for it to listen.";
 
   test("a running version that accepts no connections: skipped at once, without waiting or reading", async () => {
     const result = await run([[]], { previous: { kind: "silent" } });

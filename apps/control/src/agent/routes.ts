@@ -39,6 +39,8 @@ import {
   eventViewFor,
   hiddenStepsFor,
   listSessions,
+  mayReadChat,
+  othersSessions,
   renameSession,
   reorderSessions,
   sessionDetail,
@@ -196,6 +198,13 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json(await listSessions(services, actor));
   });
 
+  // Other people's chats, beyond the first ones the list holds (60.7).
+  app.get("/agent/sessions/others", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    await actor.access.require("agent.use");
+    return c.json(await othersSessions(services, actor, c.req.query("after")));
+  });
+
   app.post("/agent/sessions", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json({ session: await createSession(services, actor) }, 201);
@@ -308,7 +317,7 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
           .where("t.workspace_id", "=", actor.workspace.id)
           .executeTakeFirst()
       : undefined;
-    if (!turn || (turn.author_id !== actor.personId && !turn.shared))
+    if (!turn || !mayReadChat(actor, turn))
       throw new AppError("not_found", "This turn doesn't exist.");
     if (turn.author_id !== actor.personId)
       throw new AppError("forbidden", "Only the person who started this session can stop it.");

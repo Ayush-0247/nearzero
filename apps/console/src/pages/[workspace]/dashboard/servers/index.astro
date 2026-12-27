@@ -19,7 +19,12 @@ import { isApiError } from "../../../../lib/api-error.ts";
 import type { ServerRecord } from "../../../../lib/data/index.ts";
 import { dashboardContext, isManager } from "../../../../lib/page.ts";
 import { offersHost } from "../../../../lib/projects.ts";
-import { dashboardPath, settingsPath } from "../../../../lib/routes.ts";
+import {
+  dashboardPath,
+  seesTraefikFiles,
+  settingsPath,
+  traefikPath,
+} from "../../../../lib/routes.ts";
 import { SERVER_STATUS_FILTERS } from "../../../../lib/servers.ts";
 
 // Servers (spec 9.1, 9.2, 9.6, 9.7, 32.2): server cards with search and a status filter, and the
@@ -41,10 +46,7 @@ const holds = (capability: string) =>
 const canManageServers = holds("servers.manage");
 const canSeeKeys = holds("ssh-keys.use") || holds("ssh-keys.manage");
 const canManageKeys = holds("ssh-keys.manage");
-const canSeeRouterFiles =
-  ctx.access.isInstanceAdmin ||
-  canManageServers ||
-  ctx.access.capabilities.includes("router-files.read");
+const canSeeTraefik = seesTraefikFiles(ctx.access);
 const tab = canSeeKeys && Astro.url.searchParams.get("tab") === "ssh-keys" ? "ssh-keys" : "servers";
 const title = tab === "ssh-keys" ? "SSH keys" : "Servers";
 const q = (Astro.url.searchParams.get("q") ?? "").slice(0, 200);
@@ -159,7 +161,7 @@ const tabs = [
             ) : (
               <div class="nz-server-grid">
                 {servers.map((server) => (
-                  <ServerCard server={server} canManage={canManageServers} canSeeRouterFiles={canSeeRouterFiles} />
+                  <ServerCard server={server} canManage={canManageServers} traefik={canSeeTraefik ? traefikPath(slug, server.id) : null} />
                 ))}
                 {host && <HostCard host={host} settings={ctx.viewer.isInstanceAdmin ? settingsPath(slug, "about") : null} />}
               </div>

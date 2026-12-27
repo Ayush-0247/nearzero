@@ -135,6 +135,28 @@
     overflow-wrap: anywhere;
   }
 
+  /* Copy in the log's own corner (spec 60.11): the lines end before it, so it covers none. */
+  .nz-log-box {
+    position: relative;
+    min-width: 0;
+  }
+
+  .nz-log-box[data-corner] .nz-log {
+    padding-right: 44px;
+  }
+
+  .nz-log-corner.nz-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-log-corner.nz-btn:hover,
+  .nz-log-corner.nz-btn:focus-visible {
+    color: var(--nz-text);
+  }
+
   .nz-log--tall {
     max-height: 32rem;
     min-height: 12rem;
@@ -526,6 +548,10 @@
   }
 
   .nz-deploy-live summary .nz-subtitle,
+  .nz-build-panel .nz-deploy-log {
+    margin-top: 8px;
+  }
+
   .nz-build-panel .nz-subtitle {
     display: inline-flex;
     align-items: center;
@@ -1781,6 +1807,32 @@
     padding: 0 8px;
   }
 
+  /* The parts of About Nearzero (spec 60.8), as wide as their words like Analytics' views. */
+  .nz-tabs.nz-segmented.nz-about-views {
+    margin-bottom: 16px;
+  }
+
+  .nz-about-views > .nz-tab {
+    justify-content: center;
+  }
+
+  .nz-about-part {
+    display: flex;
+    margin-bottom: 12px;
+  }
+
+  .nz-about-card .nz-choice-list {
+    max-width: 28rem;
+  }
+
+  .nz-about-workspaces {
+    margin-top: 16px;
+  }
+
+  .nz-about-last {
+    margin-top: 12px;
+  }
+
   .nz-eyebrow + .nz-about-heading {
     margin-top: 2px;
   }
@@ -2617,9 +2669,9 @@
     display: none;
   }
 
-  /* ---------- Settings → Router files, titled Traefik (spec 18.3, 21.10) ---------- */
-  /* An amber warning, then a two-pane browser filling the window: FILES with the folder tree on
-     the left, the open file (or "No file selected") in a bordered panel on the right. */
+  /* ---------- Traefik: a server's files (spec 18.3, 21.10, 60.8) ---------- */
+  /* A two-pane browser filling the window: Files with the folder tree on the left, the open file
+     (or "No file open") in a bordered panel on the right. */
   .nz-router-files {
     display: flex;
     flex-direction: column;
@@ -2656,10 +2708,6 @@
   .nz-router-tree-head {
     padding: 8px 8px 7px;
     border-bottom: 1px solid var(--nz-line);
-  }
-
-  .nz-router-picker {
-    padding: 8px 8px 0;
   }
 
   .nz-router-folder {
@@ -2770,6 +2818,10 @@
   }
 
   @media (max-width: 639.98px) {
+    .nz-router-files {
+      min-height: 0;
+    }
+
     .nz-file-browser.nz-router-editor {
       grid-template-columns: minmax(0, 1fr);
     }

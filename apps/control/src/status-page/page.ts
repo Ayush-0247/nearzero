@@ -13,7 +13,9 @@ import {
   STATUS_PAGE_TEXT,
   STATUS_SERVICES_MAX,
   STATUS_TITLE_MAX,
+  STATUS_WAITING_TEXT,
   type StatusState,
+  type StatusWaiting,
   stateText,
   statusUptimeText,
   uptimePercent,
@@ -32,7 +34,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
-import { checkTargets, checkText } from "./checks.ts";
+import { type CheckTarget, checkTargets, checkText, runFirstChecks } from "./checks.ts";
 import "./tables.ts";
 
 /**
@@ -215,6 +217,22 @@ interface OnPage {
   cause: string | null;
   first_checked_at: Date | null;
   last_checked_at: Date | null;
+  down_streak: number;
+}
+
+/** Why a service on the page has no status; null while it's up or down (60.6). */
+function waitingFor(
+  services: ControlServices,
+  row: OnPage,
+  target: CheckTarget | undefined,
+): StatusWaiting | null {
+  if (row.state !== "nodata") return null;
+  if (!target || target.kind === "none") return "not_deployed";
+  if (target.kind === "runner" && !services.runners.isOnline(target.server)) {
+    return "server_offline";
+  }
+  // Never checked, or found down once: the next check, a minute later, says which it is.
+  return row.last_checked_at === null || row.down_streak > 0 ? "checking" : "no_data";
 }
 
 async function onPage(db: Db, workspaceId: string): Promise<OnPage[]> {
@@ -229,6 +247,7 @@ async function onPage(db: Db, workspaceId: string): Promise<OnPage[]> {
       "sps.cause",
       "sps.first_checked_at",
       "sps.last_checked_at",
+      "sps.down_streak",
     ])
     .where("sps.workspace_id", "=", workspaceId)
     .where("s.deleting_run_id", "is", null)
@@ -309,6 +328,7 @@ export async function statusPageView(
         gaps: gaps.get(row.service_id) ?? [],
       };
       const uptime = uptimePercent(history, now);
+      const waiting = waitingFor(services, row, targets.get(service.id));
       return [
         {
           serviceId: service.id,
@@ -320,8 +340,9 @@ export async function statusPageView(
           environmentName: service.environment_name,
           checks: checkText(targets.get(service.id)),
           state: row.state,
-          stateText:
-            row.state === "nodata" && row.first_checked_at ? "No data" : stateText(row.state),
+          stateText: waiting ? STATUS_WAITING_TEXT[waiting] : stateText(row.state),
+          /** Why there is no status: checking, not_deployed, server_offline or no_data. */
+          waiting,
           cause: row.state === "down" ? row.cause : null,
           uptime,
           uptimeText: statusUptimeText(uptime),
@@ -497,6 +518,10 @@ export async function setStatusServices(
       ...(removed.length > 0 ? { removed: removed.map((row) => row.service_id) } : {}),
     },
   });
+  await runFirstChecks(
+    services,
+    added.map((item) => item.serviceId),
+  );
   return statusPageView(services, actor);
 }
 
@@ -692,6 +717,18 @@ async function publicView(
       gaps: gaps.get(row.service_id) ?? [],
     })),
   };
+}
+
+/**
+ * GET /status-page/preview: the page as visitors will get it, published or not, for the people
+ * who may publish it (60.6).
+ */
+export async function statusPreview(
+  services: ControlServices,
+  actor: WorkspaceActor,
+): Promise<PublicStatusPage> {
+  await actor.access.require("status-page.manage");
+  return publicView(services, await ensurePage(services, actor));
 }
 
 /** GET /public/status/:name: a published page by its address name; null otherwise. */

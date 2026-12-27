@@ -8,6 +8,7 @@ import { type Logger, silentLogger } from "../log.ts";
 import { emitDeployEvent } from "../notifications/emit.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
+import { watchAnswers } from "./answers.ts";
 import { requestDeploy } from "./queue.ts";
 
 /**
@@ -265,7 +266,7 @@ export function healthWatchJob(services: ControlServices) {
     lane: "schedule",
     async run(_payload, { db, log }) {
       try {
-        const result = await watchHealth(services);
+        const [result] = await Promise.all([watchHealth(services), watchAnswers(services)]);
         if (result.replaced.length > 0 || result.reported.length > 0) {
           log.info("health watch", result);
         }

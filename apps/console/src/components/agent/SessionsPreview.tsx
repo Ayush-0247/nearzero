@@ -64,7 +64,7 @@ export default function SessionsPreview({
       viewerId: "preview",
       viewerName: "Maya Lopez",
       home: SAMPLE_HOME,
-      list: { sessions: views, shared: [], limit: 50 },
+      list: { sessions: views, shared: [], moreShared: false, everyChat: false, limit: 50 },
       detail: null,
       detailError: null,
       hour: 9,

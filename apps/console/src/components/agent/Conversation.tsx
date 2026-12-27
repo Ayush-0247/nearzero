@@ -935,8 +935,9 @@ export function Conversation({
           )}
           {session && !session.mine && (
             <p className="nz-inline-note nz-thread-note">
-              {session.author.name} shared this session with the workspace. Only they can send
-              messages in it.
+              {session.shared
+                ? `${session.author.name} shared this session with the workspace. Only they can send messages in it.`
+                : `This is ${session.author.name}'s session. You can read it as an owner of this workspace, and only they can send messages in it.`}
             </p>
           )}
           {session && !session.mine && session.hiddenNotice && (

@@ -1,7 +1,7 @@
 ---
 import type { Role } from "@nearzero/shared";
 import { stopsOnRemovalText } from "@nearzero/shared/browser";
-import { accessNote, invitationStatus, roleLabel } from "../../lib/access-text.ts";
+import { accessCell, accessNote, invitationStatus, roleLabel } from "../../lib/access-text.ts";
 import type { Member, WorkspaceInvitation } from "../../lib/data/index.ts";
 import Avatar from "../ui/Avatar.astro";
 import Button from "../ui/Button.astro";
@@ -13,27 +13,17 @@ import TableWrap from "../ui/TableWrap.astro";
 import Time from "../ui/Time.astro";
 
 /**
- * Members & access → People (spec 04 4.7): the filter, Add user, the members table with row
- * menus, and the invitations table. What a role reaches opens on the role itself (50.16).
+ * Members & access → People (spec 04 4.7, 60.2): the filter, Add user, the members table with
+ * what each person reaches and a menu per row, and the invitations table.
  */
 interface Props {
   members: Member[];
   invitations: WorkspaceInvitation[];
   /** The signed-in person's role here: owners and admins differ in what they may change. */
   viewerRole: Role;
-  /** An instance administrator on a server that can't send email sets addresses (31a G1-02). */
-  canSetEmail?: boolean;
-  /** Whether the viewer may turn someone's two-factor off when their phone is gone (49.3). */
-  canResetTwoFactor?: boolean;
 }
 
-const {
-  members,
-  invitations,
-  viewerRole,
-  canSetEmail = false,
-  canResetTwoFactor = false,
-} = Astro.props;
+const { members, invitations, viewerRole } = Astro.props;
 const now = new Date();
 
 function actionsFor(member: Member) {
@@ -42,19 +32,21 @@ function actionsFor(member: Member) {
     member.role !== "owner" &&
     (viewerRole === "owner" || (viewerRole === "admin" && member.role === "member"));
   const access = !member.isYou && member.role === "member";
-  // The same people a role change reaches, never the owner (31a G1-02).
-  const email =
-    canSetEmail &&
-    !member.isYou &&
-    member.role !== "owner" &&
-    (viewerRole === "owner" || (viewerRole === "admin" && member.role === "member"));
-  const twoFactor = canResetTwoFactor && member.twoFactor === true && changeRole;
-  const remove =
-    !member.isYou &&
-    member.role !== "owner" &&
-    (viewerRole === "owner" || (viewerRole === "admin" && member.role === "member"));
-  return { changeRole, access, email, twoFactor, remove };
+  // What of their account the viewer may change is the server's answer (spec 60.4).
+  const { name = false, password = false, email = false, twoFactor = false } = member.can ?? {};
+  return {
+    changeRole,
+    access,
+    name,
+    email,
+    password,
+    twoFactor: twoFactor && member.twoFactor === true,
+    // The same people a role change reaches, never the owner (31a G1-02).
+    remove: changeRole,
+  };
 }
+/** Someone who hasn't given a name yet is listed by their address. */
+const named = (member: Member) => member.person.name !== member.person.email;
 const fill = (member: Member) =>
   JSON.stringify({
     personId: member.person.id,
@@ -81,6 +73,7 @@ const fill = (member: Member) =>
       <tr>
         <th>Name</th>
         <th>Role</th>
+        <th class="nz-col-optional">Access</th>
         <th class="nz-col-optional">Joined</th>
         <th class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
       </tr>
@@ -89,7 +82,9 @@ const fill = (member: Member) =>
       {
         members.map((member) => {
           const actions = actionsFor(member);
-          const any = actions.changeRole || actions.access || actions.email || actions.twoFactor || actions.remove;
+          const account = actions.name || actions.email || actions.password || actions.twoFactor;
+          const any = actions.changeRole || actions.access || account;
+          const reaches = accessCell(member);
           const menuId = `nz-member-menu-${member.person.id}`;
           return (
             <tr data-people-row data-search={`${member.person.name} ${member.person.email}`.toLowerCase()}>
@@ -101,9 +96,7 @@ const fill = (member: Member) =>
                       {member.person.name}
                       {member.isYou && <span class="nz-pill nz-you">You</span>}
                     </p>
-                    {member.person.name !== member.person.email && (
-                      <p class="nz-truncate nz-dim">{member.person.email}</p>
-                    )}
+                    {named(member) && <p class="nz-truncate nz-dim">{member.person.email}</p>}
                     {member.emailConfirmed === false && (
                       <p class="nz-dim nz-small" data-member-unconfirmed>Email not confirmed</p>
                     )}
@@ -114,6 +107,17 @@ const fill = (member: Member) =>
                 <InfoTip class="nz-access-note" text={`${accessNote(member)}.${member.twoFactor ? " Two-factor sign-in is on." : ""}`}>
                   <span slot="trigger" class="nz-pill">{roleLabel(member.role, member.customRole?.name)}</span>
                 </InfoTip>
+              </td>
+              <td class="nz-col-optional" data-member-reaches>
+                {reaches ? (
+                  <span class="nz-dim nz-member-reaches" title={accessNote(member)}>{reaches}</span>
+                ) : actions.access ? (
+                  <Button variant="outline" data-member-access={member.person.id} data-member-name={member.person.name}>
+                    Give access
+                  </Button>
+                ) : (
+                  <span class="nz-dim">Nothing yet</span>
+                )}
               </td>
               <td class="nz-col-optional">
                 <Time date={member.joinedAt} now={now} class="nz-dim" />
@@ -140,8 +144,27 @@ const fill = (member: Member) =>
                           Access
                         </MenuItem>
                       )}
+                      {account && (actions.changeRole || actions.access) && <hr class="nz-menu-sep" />}
+                      {actions.name && (
+                        <MenuItem
+                          icon="edit"
+                          data-dialog-open="nz-member-name"
+                          data-dialog-fill={JSON.stringify({
+                            personId: member.person.id,
+                            name: named(member) ? member.person.name : "",
+                            email: member.person.email,
+                          })}
+                        >
+                          {named(member) ? "Edit name" : "Add name"}
+                        </MenuItem>
+                      )}
+                      {actions.password && (
+                        <MenuItem icon="lock" data-dialog-open="nz-member-password" data-dialog-fill={fill(member)}>
+                          Reset password
+                        </MenuItem>
+                      )}
                       {actions.email && (
-                        <MenuItem icon="edit" data-dialog-open="nz-member-email" data-dialog-fill={fill(member)}>
+                        <MenuItem icon="mail" data-dialog-open="nz-member-email" data-dialog-fill={fill(member)}>
                           {member.emailConfirmed === false ? "Change or confirm email" : "Change email"}
                         </MenuItem>
                       )}

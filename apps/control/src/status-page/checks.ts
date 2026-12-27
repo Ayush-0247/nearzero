@@ -41,6 +41,8 @@ export const statusChecks = {
   concurrency: 16,
   /** No check for this long is a gap with no data (the control plane was down). */
   missedMs: 3 * STATUS_CHECK_EVERY_MS,
+  /** How long adding a service waits for its first check; 0 leaves it to the next minute. */
+  firstMs: 2_500,
 };
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -559,6 +561,73 @@ async function sendNotices(
   }
 }
 
+const CHECKED_COLUMNS = [
+  "sps.service_id",
+  "sps.workspace_id",
+  "sps.label",
+  "sps.state",
+  "sps.cause",
+  "sps.down_streak",
+  "sps.first_down_at",
+  "sps.first_down_cause",
+  "sps.open_downtime_id",
+  "sps.first_checked_at",
+  "sps.last_checked_at",
+  "sps.gap_from",
+  "s.kind",
+  "s.server_id",
+  "s.status",
+] as const;
+
+/**
+ * The first check of services just put on a page, so they show their status right away and not
+ * after the next minute (60.6). Only an answer that finds one up is recorded: anything else waits
+ * for the regular checks, whose two downs in a row are a minute apart. Waits at most
+ * `statusChecks.firstMs`.
+ */
+export async function runFirstChecks(
+  services: Pick<ControlServices, "db" | "runners" | "log" | "secrets">,
+  serviceIds: readonly string[],
+  options: { probe?: (url: string) => Promise<ProbeOutcome> } = {},
+): Promise<void> {
+  const waitMs = statusChecks.firstMs;
+  if (waitMs <= 0 || serviceIds.length === 0) return;
+  const work = async () => {
+    const rows = await services.db
+      .selectFrom("status_page_service as sps")
+      .innerJoin("service as s", "s.id", "sps.service_id")
+      .select(CHECKED_COLUMNS)
+      .where("sps.service_id", "in", [...serviceIds])
+      .where("sps.last_checked_at", "is", null)
+      .where("s.deleting_run_id", "is", null)
+      .execute();
+    if (rows.length === 0) return;
+    const { results } = await checkAll(
+      services,
+      rows.map((row) => ({
+        id: row.service_id,
+        kind: row.kind,
+        server_id: row.server_id,
+        status: row.status,
+      })),
+      {
+        probe:
+          options.probe ??
+          ((url) => probe(url, statusCheckMark(services, new URL(url).hostname), waitMs)),
+      },
+    );
+    const now = new Date();
+    for (const row of rows) {
+      const result = results.get(row.service_id);
+      if (result?.state === "up") await recordResult(services.db, row as CheckedRow, result, now);
+    }
+  };
+  const done = work().catch((error) =>
+    services.log.warn("couldn't check services just added to a status page", { error }),
+  );
+  await Promise.race([done, Bun.sleep(waitMs)]);
+}
+
 /** One minute's checks, recorded. */
 export async function runStatusChecks(
   services: Pick<ControlServices, "db" | "runners" | "log" | "secrets" | "consoleUrl">,
@@ -568,23 +637,7 @@ export async function runStatusChecks(
   const rows = await db
     .selectFrom("status_page_service as sps")
     .innerJoin("service as s", "s.id", "sps.service_id")
-    .select([
-      "sps.service_id",
-      "sps.workspace_id",
-      "sps.label",
-      "sps.state",
-      "sps.cause",
-      "sps.down_streak",
-      "sps.first_down_at",
-      "sps.first_down_cause",
-      "sps.open_downtime_id",
-      "sps.first_checked_at",
-      "sps.last_checked_at",
-      "sps.gap_from",
-      "s.kind",
-      "s.server_id",
-      "s.status",
-    ])
+    .select(CHECKED_COLUMNS)
     .where("s.deleting_run_id", "is", null)
     .execute();
   const outcome = await checkAll(

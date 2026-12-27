@@ -1,10 +1,4 @@
-import {
-  mergePaste,
-  NEW_APP_HOSTNAME_NO_SERVER,
-  publicSecretWarnings,
-  suggestAppNameBase,
-} from "@nearzero/shared/browser";
-import { iconSvg } from "../lib/icons.ts";
+import { NEW_APP_HOSTNAME_NO_SERVER, suggestAppNameBase } from "@nearzero/shared/browser";
 import {
   isPublicGitUrl,
   mayBeConnectedRepository,
@@ -16,12 +10,13 @@ import {
 } from "../lib/new-application.ts";
 import { asApiError, callApi } from "./api.ts";
 import { loadRepositoryDetails, setBuildPaths } from "./git-repository.ts";
+import { initNewAppVariables } from "./new-app-variables.ts";
 
 /**
  * The new-application page (spec 06 6.1): "Create without Git" swaps in the image form (sent by
  * client/create-service.ts); otherwise the Provider → Repository → Configure steps, with the
- * public repository URL check, the app name that follows the display name, and the variable rows
- * with Show, remove, "+ Add variable" and "Paste .env format".
+ * public repository URL check and the app name that follows the display name. The variables are
+ * client/new-app-variables.ts.
  */
 
 type Step = "provider" | "repository" | "configure";
@@ -223,79 +218,6 @@ function fieldError(input: HTMLInputElement, message: string | null): void {
   }
 }
 
-function envRow(name = "", value = ""): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "nz-var-edit-row";
-  row.dataset.envRow = "";
-  const nameInput = document.createElement("input");
-  nameInput.className = "nz-input";
-  nameInput.placeholder = "NAME";
-  nameInput.value = name;
-  nameInput.setAttribute("aria-label", "Variable name");
-  nameInput.dataset.envName = "";
-  const valueInput = document.createElement("input");
-  valueInput.className = "nz-input nz-masked";
-  valueInput.placeholder = "value";
-  valueInput.value = value;
-  valueInput.setAttribute("aria-label", "Variable value");
-  valueInput.dataset.envValue = "";
-  for (const input of [nameInput, valueInput]) {
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.setAttribute("data-1p-ignore", "");
-    input.setAttribute("data-lpignore", "true");
-  }
-  const tools = document.createElement("span");
-  tools.className = "flex gap-1";
-  const show = document.createElement("button");
-  show.type = "button";
-  show.className = "nz-btn nz-btn--icon";
-  show.innerHTML = iconSvg("eye");
-  show.setAttribute("aria-label", "Show value");
-  show.dataset.envShow = "";
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "nz-btn nz-btn--icon";
-  remove.innerHTML = iconSvg("trash");
-  remove.setAttribute("aria-label", "Remove variable");
-  remove.dataset.envRemove = "";
-  tools.append(show, remove);
-  row.append(nameInput, valueInput, tools);
-  return row;
-}
-
-function rows(page: HTMLElement): { name: string; value: string }[] {
-  return Array.from(page.querySelectorAll<HTMLElement>("[data-env-row]")).map((row) => ({
-    name: row.querySelector<HTMLInputElement>("[data-env-name]")?.value.trim() ?? "",
-    value: row.querySelector<HTMLInputElement>("[data-env-value]")?.value ?? "",
-  }));
-}
-
-function notes(page: HTMLElement, messages: string[], tone: "info" | "warn" = "info"): void {
-  const slot = page.querySelector<HTMLElement>("[data-app-env-notes]");
-  if (!slot) return;
-  const warnings = publicSecretWarnings(rows(page).map((row) => row.name)).map(
-    (warning) => `${warning.message} It must be renamed before the app is created.`,
-  );
-  slot.replaceChildren(
-    ...[
-      ...messages.map((text) => ({ text, tone })),
-      ...warnings.map((text) => ({ text, tone: "warn" as const })),
-    ].map((item) => {
-      const element = document.createElement("p");
-      element.className = item.tone === "warn" ? "nz-inline-note nz-warn-note" : "nz-inline-note";
-      element.textContent = item.text;
-      return element;
-    }),
-  );
-}
-
-function setRows(page: HTMLElement, list: { name: string; value: string }[]): void {
-  page
-    .querySelector<HTMLElement>("[data-app-env-rows]")
-    ?.replaceChildren(...list.map((row) => envRow(row.name, row.value)));
-}
-
 function syncAppName(form: HTMLElement, projectName: string): void {
   const appName = form.querySelector<HTMLInputElement>("[data-app-name]");
   if (!appName || appName.dataset.edited === "true") return;
@@ -304,6 +226,7 @@ function syncAppName(form: HTMLElement, projectName: string): void {
 }
 
 export function initNewApplication(): void {
+  initNewAppVariables();
   document.addEventListener("change", (event) => {
     const target = event.target as HTMLInputElement | null;
     const page = root(target);
@@ -343,7 +266,6 @@ export function initNewApplication(): void {
     }
     if (target.matches("[data-port]"))
       fieldError(target, target.value ? portProblem(target.value) : null);
-    if (target.matches("[data-env-name]")) notes(page, []);
   });
 
   document.addEventListener("click", (event) => {
@@ -354,44 +276,6 @@ export function initNewApplication(): void {
     if (go) {
       showStep(page, go.dataset.stepGo as Step);
       return;
-    }
-    if (target?.closest("[data-app-env-add]")) {
-      const row = envRow();
-      page.querySelector("[data-app-env-rows]")?.append(row);
-      row.querySelector<HTMLInputElement>("[data-env-name]")?.focus();
-      return;
-    }
-    const show = target?.closest<HTMLElement>("[data-env-show]");
-    if (show) {
-      const value = show
-        .closest("[data-env-row]")
-        ?.querySelector<HTMLInputElement>("[data-env-value]");
-      const masked = value?.classList.toggle("nz-masked") ?? true;
-      show.setAttribute("aria-label", masked ? "Show value" : "Hide value");
-      return;
-    }
-    const remove = target?.closest<HTMLElement>("[data-env-remove]");
-    if (remove) {
-      remove.closest("[data-env-row]")?.remove();
-      notes(page, []);
-      return;
-    }
-    if (target?.closest("[data-app-env-paste-toggle]")) {
-      const box = page.querySelector<HTMLElement>("[data-app-env-paste]");
-      if (box) box.hidden = !box.hidden;
-      box?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
-      return;
-    }
-    if (target?.closest("[data-app-env-paste-apply]")) {
-      const area = page.querySelector<HTMLTextAreaElement>("[data-app-env-paste-text]");
-      if (!area?.value.trim()) return;
-      const current = rows(page).filter((row) => row.name || row.value);
-      const merged = mergePaste(current, area.value);
-      setRows(page, merged.rows);
-      area.value = "";
-      const box = page.querySelector<HTMLElement>("[data-app-env-paste]");
-      if (box) box.hidden = true;
-      notes(page, merged.messages);
     }
   });
 }

@@ -89,7 +89,10 @@
   }
 
   .nz-sessions-heading {
-    margin: 12px 8px 4px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 12px 8px 4px 18px;
     color: var(--nz-text-faint);
     font-size: 11px;
   }
@@ -182,6 +185,11 @@
     margin-top: calc((1lh - 6px) / 2);
   }
 
+  /* Someone else's has no grip to drag it by: its title starts where one's own do. */
+  .nz-session-row > .nz-session-link:first-child {
+    padding-left: 18px;
+  }
+
   .nz-session-link:focus-visible {
     outline: none;
   }
@@ -201,14 +209,32 @@
     white-space: nowrap;
   }
 
+  /* Whose it is, under the title of someone else's (60.7). */
+  .nz-session-author {
+    display: block;
+    overflow: hidden;
+    color: var(--nz-text-faint);
+    text-overflow: ellipsis;
+  }
+
+  :root[data-tone="dark"] .nz-session-author {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-sessions-more {
+    margin-top: 4px;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .nz-session-row:hover .nz-session-title[data-long],
     .nz-session-row:has(.nz-session-link:focus-visible) .nz-session-title[data-long] {
       text-overflow: clip;
     }
 
-    .nz-session-row:hover .nz-session-title[data-long] > span,
-    .nz-session-row:has(.nz-session-link:focus-visible) .nz-session-title[data-long] > span {
+    .nz-session-row:hover .nz-session-title[data-long] > span:first-child,
+    .nz-session-row:has(.nz-session-link:focus-visible)
+      .nz-session-title[data-long]
+      > span:first-child {
       display: inline-block;
       animation: nz-glide var(--glide-time, 4s) linear 300ms infinite;
     }

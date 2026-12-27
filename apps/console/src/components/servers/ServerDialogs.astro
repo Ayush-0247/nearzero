@@ -161,17 +161,6 @@ const authorizeCommands = Object.fromEntries(
   </form>
 </Dialog>
 
-<Dialog id="nz-router-files" title="Router files" info="The router's configuration on this server, read-only." wide>
-  <p class="nz-small nz-dim" data-router-files-status aria-live="polite"></p>
-  <div class="nz-file-browser">
-    <ul class="nz-file-tree" data-router-files-tree aria-label="Files"></ul>
-    <pre class="nz-log nz-file-view" data-router-files-view tabindex="0" aria-label="File contents"></pre>
-  </div>
-  <div class="nz-dialog-foot">
-    <Button variant="outline" data-dialog-close>Close</Button>
-  </div>
-</Dialog>
-
 <Dialog id="nz-server-connect" title="Connect this server" description="Run this once on the server to install and join its runner." wide>
   <p class="nz-dim" data-server-connect-status>Asking for a join command…</p>
   <div class="nz-secret-row" data-server-connect-row hidden>

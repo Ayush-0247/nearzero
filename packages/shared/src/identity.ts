@@ -334,6 +334,13 @@ export const adminSetPasswordField = newPasswordField.refine(
 
 export const addMemberWithPasswordRequestSchema = z
   .object({
+    /** Their full name; left out or empty, they give it when they first sign in. */
+    name: z
+      .string()
+      .transform((value) => value.trim().replace(/\s+/g, " "))
+      .pipe(z.string().max(NAME_MAX, `Use at most ${NAME_MAX} characters.`))
+      .optional()
+      .transform((value) => value || null),
     email: emailField,
     role: roleField,
     customRoleId: customRoleIdField,
@@ -341,6 +348,10 @@ export const addMemberWithPasswordRequestSchema = z
     password: adminSetPasswordField,
   })
   .refine(customRoleRule.check, customRoleRule.options);
+
+/** A new password for a member, and their full name (spec 60). */
+export const resetMemberPasswordRequestSchema = z.object({ password: adminSetPasswordField });
+export const setMemberNameRequestSchema = z.object({ name: nameField("Enter their name.") });
 
 export const changeRoleRequestSchema = z
   .object({

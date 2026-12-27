@@ -1,0 +1,30 @@
+---
+import { SESSION_COOKIE, STATUS_PAGE_TEXT } from "@nearzero/shared";
+import AuthFrame from "../components/auth/AuthFrame.astro";
+import Button from "../components/ui/Button.astro";
+import { wayBack } from "../lib/error-page.ts";
+import FocusLayout from "./FocusLayout.astro";
+
+/**
+ * A status page's address with nothing public at it (spec 60.6). It reads the same whether the
+ * page isn't published or doesn't exist, and tells the page's own people what to do: signing in
+ * leads back here, where they see its preview.
+ */
+interface Props {
+  path: string;
+}
+
+const { path } = Astro.props;
+const back = await wayBack(Astro, { lookup: true });
+const signedIn = Astro.cookies.has(SESSION_COOKIE) && back.label !== "Sign in";
+const href = signedIn ? back.href : `/sign-in?next=${encodeURIComponent(path)}`;
+---
+
+<FocusLayout title={STATUS_PAGE_TEXT.missingTitle} description="There's nothing public at this status page's address.">
+  <AuthFrame heading={STATUS_PAGE_TEXT.missingTitle} mark>
+    <p slot="note">{signedIn ? STATUS_PAGE_TEXT.missingSignedIn : STATUS_PAGE_TEXT.missingText}</p>
+    <div class="nz-gate-actions nz-gate-actions--block">
+      <Button variant="primary" href={href} data-astro-reload>{back.label}</Button>
+    </div>
+  </AuthFrame>
+</FocusLayout>

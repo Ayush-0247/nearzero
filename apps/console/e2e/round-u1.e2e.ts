@@ -477,7 +477,7 @@ describe("spec 32.1: the server dialog", () => {
       "View",
       "Terminal",
       "Edit",
-      "Router files",
+      "Traefik",
       "Delete",
     ]);
     await page.keyboard.press("Escape");
@@ -517,7 +517,7 @@ describe("spec 32.1: the server dialog", () => {
       "Run setup again",
       "Terminal",
       "Edit",
-      "Router files",
+      "Traefik",
       "Delete",
     ]);
     await page.keyboard.press("Escape");
@@ -575,7 +575,7 @@ describe("spec 32.1: the server dialog", () => {
         "View",
         "Terminal",
         "Edit",
-        "Router files",
+        "Traefik",
         "Delete",
       ]);
       await page.keyboard.press("Escape");

@@ -11,7 +11,7 @@ import { savedConsoleHostname } from "../domains/addresses.ts";
 import { consoleHostnameFixed } from "../domains/certificates.ts";
 import { setVouchedEmail } from "../identity/email-confirmation.ts";
 import { createPerson, findPersonByEmail } from "../identity/people.ts";
-import { endOtherSessions } from "../identity/sessions.ts";
+import { replacePassword } from "../identity/replace-password.ts";
 import { disableTwoFactor, twoFactorStatus } from "../identity/two-factor.ts";
 import {
   MIGRATION_USAGE,
@@ -293,23 +293,7 @@ async function resetPassword(
   );
   if (password === null || password === "invalid") return 1;
   const hash = await services.passwords.hash(password);
-  await services.db
-    .updateTable("person")
-    .set({ password_hash: hash, password_changed_at: sql<Date>`now()`, updated_at: new Date() })
-    .where("id", "=", person.id)
-    .execute();
-  await endOtherSessions(services.db, person.id, null);
-  // A locked-out person can sign in again at once.
-  await services.db
-    .deleteFrom("attempt_record")
-    .where((eb) =>
-      eb.or([
-        eb.and([eb("bucket", "=", "sign-in"), eb("subject", "like", `${person.email}|%`)]),
-        eb.and([eb("bucket", "=", "sign-in-email"), eb("subject", "=", person.email)]),
-        eb.and([eb("bucket", "=", "password-check"), eb("subject", "=", person.id)]),
-      ]),
-    )
-    .execute();
+  await services.db.transaction().execute((trx) => replacePassword(trx, person, hash));
   await recordAudit(
     services.db,
     services.log,

@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { $ } from "bun";
 import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
-import { routeKey } from "../../apps/control/src/deploys/pipeline.ts";
+import { routeKey } from "../../apps/control/src/deploys/route-keys.ts";
 import { runCheckCycle } from "../../apps/control/src/domains/background.ts";
 import { publicDnsLookup } from "../../apps/control/src/domains/settings.ts";
 import { checkZoneHealth } from "../../apps/control/src/domains/zones.ts";

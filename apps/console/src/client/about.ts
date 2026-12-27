@@ -107,7 +107,7 @@ const CLEANUP_PATH = "/servers/host/docker-cleanup";
 const CLEANUP_POLL_MS = 3_000;
 let following: number | undefined;
 
-/** The button says whether a cleanup is going on; the line under the switch, when one ran. */
+/** The button says whether a cleanup is going on; the line under the choice, when one ran. */
 function showCleanup(root: HTMLElement, cleanup: DockerCleanup): void {
   const running = cleanup.running === true;
   root.dataset.running = running ? "true" : "false";
@@ -229,27 +229,30 @@ export function initAbout(): void {
   // The host's daily Docker cleanup (spec 9.4, 18.2), for instance administrators.
   document.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement | null;
-    if (!input?.matches?.("[data-docker-cleanup]")) return;
-    const enabled = input.checked;
-    input.disabled = true;
+    const choice = input?.closest<HTMLFieldSetElement>("[data-docker-cleanup]");
+    if (!input || !choice) return;
+    const enabled = input.value === "on";
+    choice.disabled = true;
     void callApi(
       "PUT",
-      `/servers/${encodeURIComponent(input.dataset.dockerCleanup ?? "")}/docker-cleanup`,
+      `/servers/${encodeURIComponent(choice.dataset.dockerCleanup ?? "")}/docker-cleanup`,
       {
         enabled,
       },
     )
       .then(() =>
-        showToast(enabled ? "Daily Docker cleanup is on" : "Daily Docker cleanup is off", {
+        showToast(enabled ? "Docker is cleaned up every day" : "Daily Docker cleanup is off", {
           tone: "success",
         }),
       )
       .catch((error) => {
-        input.checked = !enabled;
+        // As it was: the other of the two.
+        for (const other of choice.querySelectorAll("input")) other.checked = other !== input;
         showToast(asApiError(error).message, { tone: "error", persist: true });
       })
       .finally(() => {
-        input.disabled = false;
+        choice.disabled = false;
+        input.focus({ preventScroll: true });
       });
   });
 

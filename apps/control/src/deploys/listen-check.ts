@@ -23,8 +23,8 @@ import type { ListeningAnswer, ListeningSocket } from "@nearzero/shared";
  * Every app gets a hostname, so workers, bots and UDP servers have routes too, though they never
  * listen on TCP (32.29a). Nothing listening fails a deploy only when the version being replaced
  * accepted TCP connections on some port, which keeps the check for a web app whose new version is
- * stuck. When the version being replaced listens on no TCP port, nothing is checked and nobody
- * waits. With no previous version running (a first deploy, or one that stopped), the check waits
+ * stuck. When the version being replaced listens on no TCP port, nobody waits: the new one goes
+ * live at once, and answers.ts looks at it from then on (spec 60.10). With no previous version running (a first deploy, or one that stopped), the check waits
  * as before, and if nothing listens after the wait, traffic moves anyway and the log says which
  * hostnames answer Bad Gateway. A typed port, a hostname's own port or a loopback-only listener
  * fails whatever ran before, since those are always mistakes.
@@ -80,7 +80,12 @@ export const NOT_CHECKED = "Couldn't check which ports the app listens on.";
 
 /** The skip's line when the version being replaced accepts no connections (32.29a). */
 export const PREVIOUS_SILENT =
-  "The running version accepts no connections, so the new one isn't checked for a listening port.";
+  "The running version accepts no connections, so this one goes live without waiting for it to listen.";
+
+/** A deploy's last line when nobody answers at the app's addresses yet (spec 60.10). */
+export function notAnsweringLine(urls: readonly string[], ports: readonly number[]): string {
+  return `Deployment complete. ${listWords(urls)} ${urls.length === 1 ? "answers" : "answer"} as soon as the app accepts connections on ${portWords(ports)}.`;
+}
 
 function notChecked(reason: string): string {
   const trimmed = reason.trim();

@@ -12,7 +12,7 @@ import {
   ruleRowHtml,
 } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
-import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
+import { seesTraefikFiles, traefikPath } from "../../../../lib/routes.ts";
 
 // Firewall → Rules: the chosen server's rules in the order they run (the draft, when there is
 // one), each with what it does in a sentence, the status code it answers with, what it stopped
@@ -57,9 +57,10 @@ const data: FirewallClientData | null =
         addressesHref: page.href("addresses"),
       }
     : null;
-const routerFiles = settingsVisibility(page.ctx.access)["router-files"]
-  ? settingsPath(page.ctx.workspace.slug, "router-files")
-  : null;
+const routerFiles =
+  server && seesTraefikFiles(page.ctx.access)
+    ? traefikPath(page.ctx.workspace.slug, server.id)
+    : null;
 // Safe inside <script>: no "<" survives as-is.
 const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
 ---
@@ -105,10 +106,10 @@ const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
                     it comes back.{" "}
                     {routerFiles ? (
                       <>
-                        <a class="nz-text-link" href={routerFiles}>Settings → Traefik</a> shows the file, read only.
+                        <a class="nz-text-link" href={routerFiles}>The server's Traefik files</a> show it, read only.
                       </>
                     ) : (
-                      "Settings → Traefik shows the file, read only."
+                      "The server's Traefik files show it, read only."
                     )}
                   </span>
                 </li>

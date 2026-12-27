@@ -47,7 +47,11 @@ export interface SessionView {
 
 export interface SessionList {
   sessions: SessionView[];
+  /** Other people's chats: the shared ones, or every one for an owner (spec 60.7). */
   shared: SessionView[];
+  /** There are more of them than these. */
+  moreShared: boolean;
+  everyChat: boolean;
   limit: number;
 }
 

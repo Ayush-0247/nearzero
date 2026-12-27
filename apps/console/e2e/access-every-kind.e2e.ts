@@ -108,24 +108,33 @@ async function sideways(page: Page, selector: string): Promise<string[]> {
   }, selector);
 }
 
-/** Each section's legend and its [data-covers] sentences, in order. */
+/** Opens every part of an access editor: they start closed (spec 60.5). */
+async function openParts(page: Page, editor: string): Promise<void> {
+  const closed = page.locator(`${editor} details[data-access-part]:not([open])`);
+  // On the title: on a phone the middle of the row is its ⓘ, which opens its own bubble.
+  for (let left = await closed.count(); left > 0; left -= 1)
+    await closed.first().locator(".nz-fold-title").click();
+  expect(await closed.count()).toBe(0);
+}
+
+/** Each part's title and what its ⓘ says it covers, in order. */
 async function sections(page: Page, editor: string): Promise<[string, string[]][]> {
   return page.evaluate((root) => {
     const found: [string, string[]][] = [];
-    for (const set of document.querySelectorAll<HTMLElement>(
-      `${root} fieldset.nz-access-section`,
-    )) {
-      const legend = set.querySelector("legend")?.textContent?.trim() ?? "";
-      const covers = Array.from(set.querySelectorAll<HTMLElement>("[data-covers]")).map(
-        (item) => item.textContent?.trim() ?? "",
-      );
-      found.push([legend, covers]);
+    for (const set of document.querySelectorAll<HTMLElement>(`${root} details[data-access-part]`)) {
+      const title = set.querySelector(".nz-fold-title")?.textContent?.trim() ?? "";
+      const covers = Array.from(
+        set.querySelectorAll<HTMLElement>(":scope > summary [data-infotip-bubble]"),
+      ).map((item) => item.textContent?.trim() ?? "");
+      found.push([title, covers]);
     }
     return found;
   }, editor);
 }
 
 async function checkSections(page: Page, editor: string): Promise<void> {
+  // Every part starts closed.
+  expect(await page.locator(`${editor} details[data-access-part][open]`).count()).toBe(0);
   const shown = await sections(page, editor);
   // The capabilities come first; then one section per kind, each with exactly one sentence.
   expect(shown.slice(1)).toEqual(SECTIONS.map(([title, covers]) => [title, [covers]]));
@@ -137,6 +146,7 @@ async function checkSections(page: Page, editor: string): Promise<void> {
     ).toContain(item);
     expect(await page.locator(`${editor} input[data-all="${kind}"]`).count()).toBe(1);
   }
+  await openParts(page, editor);
 }
 
 beforeAll(async () => {
@@ -268,6 +278,7 @@ describe("the access dialog gives every kind one by one (spec 32.13)", () => {
             saved = true;
             await page.locator("[data-member-access]").first().dispatchEvent("click");
             await dialog.locator("[data-access-body]").waitFor({ state: "visible" });
+            await openParts(page, editor);
           }
           // What was saved shows ticked.
           for (const { kind } of NEW_KINDS) {

@@ -3,9 +3,11 @@ import {
   EVERYDAY_RIGHT_KEYS,
   type RolePermission,
 } from "@nearzero/shared/browser";
+import { joinNames } from "../lib/access-text.ts";
 import { emptyScope, grantSources } from "../lib/access-tree.ts";
 import {
   chosenCount,
+  everydayCount,
   FINISH_POLICY_FIRST,
   keptPoliciesNote,
   POLICY_NAME_REQUIRED,
@@ -15,7 +17,8 @@ import {
 import { browserCopyEnvironment, COPIED_MESSAGE, copyText } from "../lib/copy-text.ts";
 import type { AccessScope, MemberAccess } from "../lib/data/types.ts";
 import { generatePassword } from "../lib/passwords.ts";
-import { fillEditor, readEditor, showSources } from "./access-editor.ts";
+import { roleStart } from "../lib/role-starts.ts";
+import { fillEditor, readEditor, showSources, treeShape } from "./access-editor.ts";
 import {
   asApiError,
   callApi,
@@ -179,16 +182,24 @@ function syncAddUser(root: HTMLElement): void {
       mode === "password" ? "Add user" : (root.dataset.inviteLabel ?? "Send invitation");
 }
 
-function resultField(label: string, value: string, secret = false): HTMLElement {
+/** One line of a result; `plain` is something to read rather than to copy and send. */
+function resultField(label: string, value: string, kind?: "secret" | "plain"): HTMLElement {
   const row = document.createElement("div");
   row.className = "nz-result-field";
   const name = document.createElement("span");
   name.className = "nz-dim";
   name.textContent = label;
+  if (kind === "plain") {
+    const said = document.createElement("span");
+    said.className = "nz-result-plain";
+    said.textContent = value;
+    row.append(name, said);
+    return row;
+  }
   const text = document.createElement("code");
   text.className = "nz-url-text";
   text.textContent = value;
-  if (secret) text.dataset.secret = "";
+  if (kind === "secret") text.dataset.secret = "";
   const copy = document.createElement("button");
   copy.type = "button";
   copy.className = "nz-btn nz-btn--outline";
@@ -251,8 +262,9 @@ function updateChosenCount(fold: HTMLElement): void {
   const count = fold.querySelectorAll("[data-capability]:checked").length;
   const badge = fold.querySelector<HTMLElement>("[data-capability-count]");
   if (!badge) return;
-  badge.textContent = chosenCount(count);
-  badge.hidden = count === 0;
+  const none = badge.dataset.none ?? "";
+  badge.textContent = count > 0 ? chosenCount(count) : none;
+  badge.hidden = badge.textContent === "";
 }
 
 function clearInlineErrors(box: HTMLElement): void {
@@ -335,6 +347,24 @@ function closeInlinePolicy(root: HTMLElement, focusButton: boolean): void {
   if (focusButton) button?.focus();
 }
 
+/** The names of what is picked in Add user's lists. */
+function pickedNames(root: HTMLElement, selector: string): string[] {
+  return Array.from(root.querySelectorAll<HTMLInputElement>(selector))
+    .filter((input) => input.checked)
+    .map((input) => input.getAttribute("aria-label") ?? "")
+    .filter(Boolean);
+}
+
+/** What Add user gave them, for its result: "Member, with Developers". */
+function givenText(root: HTMLElement, role: string): string {
+  const [name = ""] = pickedNames(root, "[data-role-choice]");
+  if (role === "admin") return `${name}, reaches everything`;
+  const given = pickedNames(root, '[name="policyIds"]');
+  return given.length > 0
+    ? `${name}, with ${joinNames(given)}`
+    : `${name}. Nothing given yet: open their menu and choose Access.`;
+}
+
 /** Adds a just-made policy to the list, ticked, where the server would list it. */
 function addPolicyChoice(
   root: HTMLElement,
@@ -347,14 +377,18 @@ function addPolicyChoice(
   input.value = policy.id;
   input.dataset.json = "list";
   input.checked = true;
+  input.setAttribute("aria-label", policy.name);
   const label = document.createElement("label");
-  label.className = "nz-check";
+  label.className = "nz-choice";
   const name = document.createElement("span");
+  name.className = "nz-choice-name font-medium";
   name.textContent = policy.name;
   label.append(input, name);
   if (list) {
     const rows = Array.from(list.querySelectorAll<HTMLElement>(":scope > label"));
-    const names = rows.map((row) => row.textContent?.trim() ?? "");
+    const names = rows.map(
+      (row) => row.querySelector(".nz-choice-name")?.textContent?.trim() ?? "",
+    );
     list.insertBefore(label, rows[policyIndex(names, policy.name)] ?? null);
   }
   const empty = root.querySelector<HTMLElement>("[data-add-policy-empty]");
@@ -433,6 +467,7 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
     customRoleId?: string | null;
     policyIds?: string[];
     password?: string;
+    name?: string;
   };
   const mode = body.mode === "password" ? "password" : "invite";
   const payload: Record<string, unknown> = {
@@ -445,18 +480,20 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
   try {
     if (mode === "password") {
       payload.password = body.password ?? "";
+      if (body.name) payload.name = body.name;
       const answer = await callApi<{ signIn: { address: string; email: string } }>(
         "POST",
         "/workspace/members",
         payload,
       );
       showAddResult(root, {
-        title: `${answer.signIn.email} can sign in now`,
-        text: "Send them these sign-in details. They finish their profile when they first sign in.",
+        title: `${body.name || answer.signIn.email} can sign in now`,
+        text: "Send them these sign-in details. The password isn't shown again.",
         fields: [
           resultField("Address", answer.signIn.address),
           resultField("Email", answer.signIn.email),
-          resultField("Password", String(payload.password), true),
+          resultField("Password", String(payload.password), "secret"),
+          resultField("Access", givenText(root, body.role), "plain"),
         ],
       });
       return;
@@ -470,7 +507,10 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
       text: delivery.emailed
         ? "They can also use this link. It works only for their address and lasts 7 days."
         : (delivery.reason ?? "Not emailed: email isn't set up for this workspace or this server."),
-      fields: [resultField("Link", delivery.link)],
+      fields: [
+        resultField("Link", delivery.link),
+        resultField("Access", givenText(root, body.role), "plain"),
+      ],
     });
   } catch (error) {
     showErrors(form, asApiError(error));
@@ -481,6 +521,57 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
     for (const button of form.querySelectorAll('button[type="submit"]'))
       button.removeAttribute("aria-disabled");
   }
+}
+
+// ---------- Reset password (spec 60.3)
+
+async function submitResetPassword(form: HTMLFormElement): Promise<void> {
+  const root = form.closest<HTMLElement>("[data-reset-password]");
+  const result = root?.querySelector<HTMLElement>("[data-reset-password-result]");
+  if (!root || !result) return;
+  const { personId = "", password = "" } = formBody(form) as {
+    personId?: string;
+    password?: string;
+  };
+  form.setAttribute("data-busy", "");
+  try {
+    const answer = await callApi<{ name: string; signIn: { address: string; email: string } }>(
+      "PUT",
+      `/workspace/members/${encodeURIComponent(personId)}/password`,
+      { password },
+    );
+    form.hidden = true;
+    result.hidden = false;
+    const title = result.querySelector<HTMLElement>("[data-result-title]");
+    if (title) title.textContent = `${answer.name} has a new password`;
+    result
+      .querySelector<HTMLElement>("[data-result-fields]")
+      ?.replaceChildren(
+        resultField("Address", answer.signIn.address),
+        resultField("Email", answer.signIn.email),
+        resultField("Password", password, "secret"),
+      );
+    result.querySelector<HTMLElement>("[data-dialog-close]")?.focus();
+  } catch (error) {
+    showErrors(form, asApiError(error));
+  } finally {
+    form.removeAttribute("data-busy");
+    for (const button of form.querySelectorAll('button[type="submit"]'))
+      button.removeAttribute("aria-disabled");
+  }
+}
+
+/** The dialog starts empty each time, and never keeps the password it showed. */
+function clearResetPassword(box: HTMLElement): void {
+  const form = box.querySelector<HTMLFormElement>("[data-reset-password-form]");
+  const result = box.querySelector<HTMLElement>("[data-reset-password-result]");
+  if (form) {
+    form.reset();
+    clearErrors(form);
+    form.hidden = false;
+  }
+  if (result) result.hidden = true;
+  result?.querySelector("[data-result-fields]")?.replaceChildren();
 }
 
 // ---------- A member's access
@@ -511,7 +602,7 @@ function updateSources(form: HTMLFormElement): void {
       ]
     : policies();
   if (role) attached.add(role.id);
-  if (editor) showSources(editor, grantSources(given, attached));
+  if (editor) showSources(editor, grantSources(given, attached, treeShape(editor)));
 }
 
 async function openMemberAccess(trigger: HTMLElement): Promise<void> {
@@ -662,10 +753,32 @@ function rolePermissions(form: HTMLFormElement): HTMLInputElement[] {
   );
 }
 
-/** Says so when nothing is ticked: a read only role, not a mistake. */
+/**
+ * What each row allows, the starting point these ticks match, and the note when nothing is
+ * ticked: a read only role, not a mistake.
+ */
 function syncRole(form: HTMLFormElement): void {
+  const ticked = rolePermissions(form)
+    .filter((input) => input.checked)
+    .map((input) => input.value);
   const note = form.querySelector<HTMLElement>("[data-role-readonly]");
-  if (note) note.hidden = rolePermissions(form).some((input) => input.checked);
+  if (note) note.hidden = ticked.length > 0;
+  const everyday = form.querySelectorAll<HTMLInputElement>("[data-role-permission]");
+  const allowed = Array.from(everyday).filter((input) => input.checked).length;
+  const count = form.querySelector<HTMLElement>("[data-role-everyday-count]");
+  if (count) count.textContent = everydayCount(allowed, everyday.length);
+  const start = roleStart(ticked);
+  for (const input of form.querySelectorAll<HTMLInputElement>("[data-role-start]"))
+    input.checked = input.value === start;
+}
+
+/** A starting point sets every tick, which can then be changed one by one. */
+function startRole(form: HTMLFormElement, start: HTMLInputElement): void {
+  const wanted = new Set((start.dataset.roleStart ?? "").split(" "));
+  for (const input of rolePermissions(form)) input.checked = wanted.has(input.value);
+  for (const fold of form.querySelectorAll<HTMLElement>("[data-capability-fold]"))
+    updateChosenCount(fold);
+  syncRole(form);
 }
 
 function openRole(trigger: HTMLElement, role: Omit<RoleData, "id"> & { id?: string }): void {
@@ -688,6 +801,9 @@ function openRole(trigger: HTMLElement, role: Omit<RoleData, "id"> & { id?: stri
     fold.open = false;
     updateChosenCount(fold);
   }
+  // What the dialog is mostly for starts open; the rest opens on a click.
+  const everyday = form.querySelector<HTMLDetailsElement>("[data-role-everyday]");
+  if (everyday) everyday.open = true;
   syncRole(form);
   openDialog(box, trigger);
 }
@@ -750,6 +866,9 @@ export function initMembers(): void {
       if (fold) updateChosenCount(fold);
       const role = input.closest<HTMLFormElement>("[data-role-form]");
       if (role) syncRole(role);
+    } else if (input.matches("[data-role-start]")) {
+      const role = input.closest<HTMLFormElement>("[data-role-form]");
+      if (role) startRole(role, input);
     } else if (input.matches("[data-role-permission]")) {
       const role = input.closest<HTMLFormElement>("[data-role-form]");
       if (role) syncRole(role);
@@ -785,8 +904,9 @@ export function initMembers(): void {
     }
     const generate = target.closest<HTMLElement>("[data-password-generate]");
     if (generate) {
-      const root = generate.closest<HTMLElement>("[data-add-user]") ?? document;
-      const input = root.querySelector<HTMLInputElement>("#nz-add-user-password");
+      const input = generate
+        .closest<HTMLElement>("[data-field]")
+        ?.querySelector<HTMLInputElement>('[name="password"]');
       if (input) {
         input.value = generatePassword((count) => crypto.getRandomValues(new Uint8Array(count)));
         showSecret(input, true);
@@ -860,6 +980,9 @@ export function initMembers(): void {
       event.preventDefault();
       const root = addRoot();
       if (root && !form.hasAttribute("data-busy")) void saveInlinePolicy(root, form);
+    } else if (form.matches("[data-reset-password-form]")) {
+      event.preventDefault();
+      if (!form.hasAttribute("data-busy")) void submitResetPassword(form);
     } else if (form.matches("[data-member-access-form]")) {
       event.preventDefault();
       if (!form.hasAttribute("data-busy")) void saveMemberAccess(form);
@@ -909,6 +1032,7 @@ export function initMembers(): void {
       const box = event.target;
       if (!(box instanceof HTMLDialogElement)) return;
       if (box.id === "nz-member-access") accessTarget = null;
+      if (box.id === "nz-member-password") clearResetPassword(box);
       if (box.id === "nz-add-user") {
         const root = addRoot();
         if (root) resetAddUser(root);

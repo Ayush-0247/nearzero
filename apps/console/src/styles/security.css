@@ -232,6 +232,11 @@
     min-height: 36px;
   }
 
+  .nz-sec-address {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .nz-sec-fact dt {
     color: var(--nz-text-dim);
     overflow-wrap: anywhere;

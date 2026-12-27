@@ -1275,12 +1275,15 @@ describe("building from Git (spec 6.4, 6.5)", () => {
     await eventually("the build", async () => (await deployment(first.id)).status === "building");
     // Logs of a building or queued deployment are never "complete": clients follow the stream.
     const building = await owner.get(`/deployments/${first.id}/log`);
-    expect(building.body.complete).toBe(false);
+    expect(building.body).toMatchObject({ complete: false, status: "building" });
+    expect(building.body.statusLabel).toBe("Building");
     const second = await owner.post(`/services/${service.id}/deployments`, {});
     const third = await owner.post(`/services/${service.id}/deployments`, {});
     expect(second.body.waiting).toBe(true);
     const queued = await owner.get(`/deployments/${second.body.deployment.id}/log`);
     expect(queued.body).toMatchObject({ complete: false, text: "" });
+    // The panel after Create & deploy says which it is (spec 60.11).
+    expect(queued.body).toMatchObject({ status: "queued", statusLabel: "Queued" });
     expect(third.body.replaced).toBe(true);
     expect(third.body.deployment.id).toBe(second.body.deployment.id);
     runner.releaseBuilds();

@@ -4,8 +4,10 @@ import {
   changeRoleRequestSchema,
   createInvitationRequestSchema,
   memberAccessRequestSchema,
+  resetMemberPasswordRequestSchema,
   resetTwoFactorRequestSchema,
   setMemberEmailRequestSchema,
+  setMemberNameRequestSchema,
   workspaceRoleRequestSchema,
 } from "@nearzero/shared";
 import { Hono } from "hono";
@@ -35,8 +37,10 @@ import {
   changeRole,
   listMembers,
   removeMember,
+  resetMemberPassword,
   resetMemberTwoFactor,
   setMemberEmail,
+  setMemberName,
   stoppedNotices,
 } from "./members.ts";
 import { deleteRole, listRoles, saveRole } from "./roles.ts";
@@ -84,6 +88,26 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
         ? `Email changed to ${result.member.person.email}. Their sessions were signed out.`
         : `${result.member.person.email} is confirmed.`,
     });
+  });
+
+  app.put("/workspace/members/:personId/name", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = await readBody(c, setMemberNameRequestSchema);
+    const { name } = await setMemberName(services, actor, c.req.param("personId"), input.name);
+    return c.json({ name, message: `Saved. They're ${name} now.` });
+  });
+
+  // For someone who forgot theirs (spec 60.3). The new one is in the request, never in the reply.
+  app.put("/workspace/members/:personId/password", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = await readBody(c, resetMemberPasswordRequestSchema);
+    const { address, email, name, sessionsEnded } = await resetMemberPassword(
+      services,
+      actor,
+      c.req.param("personId"),
+      input.password,
+    );
+    return c.json({ name, sessionsEnded, signIn: { address, email } });
   });
 
   app.post("/workspace/members/:personId/reset-two-factor", async (c) => {

@@ -77,6 +77,7 @@ const EXCEPTIONS: Record<string, AuditArea> = {
   "person.two-factor-enabled": "security",
   "person.two-factor-disabled": "security",
   "person.two-factor-reset": "security",
+  "person.password-reset": "security",
   "person.backup-codes-regenerated": "security",
   "person.password-changed": "security",
   "command.reset-password": "security",
@@ -230,6 +231,10 @@ export const AUDIT_LINES: Record<string, Line> = {
     (d) =>
       `Changed the email address from ${str(d.from) ?? "the old one"} to ${str(d.to) ?? "a new one"}`,
   ],
+  "person.name-set": [
+    "Name changed",
+    (d, t) => `Named ${str(d.email) ?? t ?? "someone"} ${str(d.to) ?? "again"}`,
+  ],
   "person.email-set": ["Email set", (_d, t) => `Set ${t ?? "someone"}'s email address`],
   "person.email-confirmed": ["Email confirmed", (_d, t) => `Confirmed ${t ?? "an"} email address`],
   "role.created": ["Role added", named("Added the role")],
@@ -262,6 +267,10 @@ export const AUDIT_LINES: Record<string, Line> = {
   "person.two-factor-reset": [
     "Two-factor reset",
     (_d, t) => `Reset ${t ?? "someone"}'s two-factor sign-in`,
+  ],
+  "person.password-reset": [
+    "Password reset",
+    (_d, t) => `Gave ${t ?? "someone"} a new password and signed them out`,
   ],
   "person.backup-codes-regenerated": ["New backup codes", () => "Made new two-factor backup codes"],
   "person.password-changed": ["Password changed", () => "Changed their password"],

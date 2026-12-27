@@ -91,7 +91,7 @@ const link = (centre: number) =>
           </div>
           <div class="nz-canvas-domains" style={`--nz-x: ${DOMAIN_X}px`}>
             {row.own.length > 0 ? (
-              row.own.map((hostname) => <DomainNode hostname={hostname} />)
+              row.own.map((hostname) => <DomainNode hostname={hostname} service={row.service} />)
             ) : (
               <NoDomainNode service={row.service} canAdd={row.service.can.hostnames ?? row.service.can.deploy} />
             )}

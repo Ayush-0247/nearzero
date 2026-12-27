@@ -28,7 +28,10 @@ import { isOurId, serviceTarget } from "../projects/objects.ts";
  * A deployment's columns as views read them; what it applied stays with "changes waiting", and
  * the Compose files it ran with Compose rollbacks (compose-runtime/rollback.ts).
  */
-export type DeploymentRow = Omit<Selectable<DeploymentTable>, "applied" | "compose_files">;
+export type DeploymentRow = Omit<
+  Selectable<DeploymentTable>,
+  "applied" | "compose_files" | "unanswered"
+>;
 
 export interface DeploymentView {
   id: string;
@@ -320,6 +323,10 @@ export interface ServiceDeploySummary {
     shortCommit: string | null;
     /** The branch its code came from, or null (an image, an upload). */
     branch: string | null;
+    /** The framework, or else the language, its build found; null for an image. */
+    framework: string | null;
+    /** What built it ("dockerfile", "railpack"…), "image" for an image that was pulled. */
+    builder: string | null;
     finishedAt: string | null;
   } | null;
   /** The deployment queued or building now, if any: what it deploys and since when. */
@@ -349,7 +356,17 @@ export async function deploySummaries(
   const finished = await db
     .selectFrom("deployment")
     .distinctOn("service_id")
-    .select(["id", "service_id", "status", "title", "commit_hash", "source", "finished_at"])
+    .select([
+      "id",
+      "service_id",
+      "status",
+      "title",
+      "commit_hash",
+      "source",
+      "framework",
+      "builder",
+      "finished_at",
+    ])
     .where("service_id", "in", [...serviceIds])
     .where("status", "not in", ["queued", "building", "cancelled", "removed"])
     .orderBy("service_id")
@@ -367,6 +384,8 @@ export async function deploySummaries(
       commit: row.commit_hash,
       shortCommit: shortCommit(row.commit_hash),
       branch: branchOfSource(row.source),
+      framework: row.framework,
+      builder: row.builder,
       finishedAt: row.finished_at?.toISOString() ?? null,
     };
   }

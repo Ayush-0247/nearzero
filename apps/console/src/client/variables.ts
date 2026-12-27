@@ -1,9 +1,10 @@
-import type { EnvProblem } from "@nearzero/shared/browser";
+import { type EnvProblem, envTextNotes } from "@nearzero/shared/browser";
 import type { RevealedVariables } from "../lib/data/types.ts";
 import { iconSvg } from "../lib/icons.ts";
 import {
   apiProblems,
   type EditorRow,
+  envNames,
   envTextParts,
   FORM_COMMENTS_NOTE,
   formProblems,
@@ -110,7 +111,8 @@ function render(editor: Editor): void {
       if (comments.length > 0) {
         const block = document.createElement("pre");
         block.className = "nz-var-comment";
-        block.textContent = comments.join("\n");
+        block.dataset.varComment = "";
+        drawText(block, comments.join("\n"), !editor.showValues);
         list.append(block);
       }
       const line = document.createElement("div");
@@ -228,8 +230,18 @@ function drawHiddenValues(area: HTMLTextAreaElement): void {
     drawn.replaceChildren();
     return;
   }
-  drawn.replaceChildren(
-    ...envTextParts(area.value).map((part) => {
+  drawText(drawn, area.value, true);
+  followScroll(area);
+}
+
+/** Writes .env text into an element, its values as bars while they are hidden. */
+function drawText(element: HTMLElement, text: string, hide: boolean): void {
+  if (!hide) {
+    element.replaceChildren(text);
+    return;
+  }
+  element.replaceChildren(
+    ...envTextParts(text).map((part) => {
       if (!part.value) return document.createTextNode(part.text);
       const bar = document.createElement("span");
       bar.className = "nz-env-hidden";
@@ -237,7 +249,6 @@ function drawHiddenValues(area: HTMLTextAreaElement): void {
       return bar;
     }),
   );
-  followScroll(area);
 }
 
 function followScroll(area: HTMLTextAreaElement): void {
@@ -250,6 +261,8 @@ function showEditorValues(editor: Editor, showing: boolean): void {
   editor.showValues = showing;
   for (const input of editor.host.querySelectorAll<HTMLElement>("[data-row-value]"))
     input.classList.toggle("nz-masked", !showing);
+  for (const block of editor.host.querySelectorAll<HTMLElement>("[data-var-comment]"))
+    drawText(block, block.textContent ?? "", !showing);
   const area = editor.host.querySelector<HTMLTextAreaElement>("[data-vars-text]");
   if (area) hideTextValues(area, !showing);
   const toggle = editor.host.querySelector<HTMLElement>("[data-vars-toggle-values]");
@@ -280,11 +293,9 @@ function renderStatus(editor: Editor): void {
     item.textContent = message;
     items.push(item);
   }
-  const names =
-    editor.mode === "form"
-      ? editor.rows.map((row) => row.name)
-      : editor.text.split(/\r?\n/).map((line) => line.split("=")[0] ?? "");
-  for (const message of warningsFor(names)) {
+  const form = editor.mode === "form";
+  const names = form ? editor.rows.map((row) => row.name) : envNames(editor.text);
+  for (const message of [...(form ? [] : envTextNotes(editor.text)), ...warningsFor(names)]) {
     const item = document.createElement("p");
     item.className = "nz-inline-note nz-warn-note";
     item.textContent = message;

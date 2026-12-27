@@ -13,6 +13,7 @@ import {
   setStatusDomain,
   setStatusServices,
   statusPageView,
+  statusPreview,
   updateStatusPage,
 } from "./page.ts";
 
@@ -55,6 +56,11 @@ export function statusPageRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/status-page", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json(await statusPageView(services, actor));
+  });
+
+  app.get("/status-page/preview", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ page: await statusPreview(services, actor) });
   });
 
   app.put("/status-page", async (c) => {

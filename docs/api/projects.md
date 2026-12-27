@@ -69,7 +69,7 @@ interface ServiceView {
   kind: ServiceKind; kindLabel: string; name: string;
   appName: string;               // internal name: chosen part + "-" + 6 random characters
   description: string; status: ServiceStatus;
-  live: "up" | "starting" | "unhealthy" | "down" | "restarting" | "offline" | null;
+  live: "up" | "silent" | "starting" | "unhealthy" | "down" | "restarting" | "offline" | null;
                                  // how a running one does right now (below); null when status says it all
   serverId: string; onHost: boolean;   // serverId "host" for the Nearzero host
   settings: object;              // only what the kind lists as public (below); never secrets
@@ -90,11 +90,14 @@ interface ServiceView {
 | `live` | When |
 | --- | --- |
 | `up` | Its containers run |
-| `starting` | A health check hasn't passed yet, or its server is back from a restart and it isn't up yet |
+| `silent` | An app with an address that runs, but accepts no connections on the port the address sends visitors to, so they get Bad Gateway (spec 60.10). `unanswered` on the service says more, below |
+| `starting` | A health check hasn't passed yet, its server is back from a restart and it isn't up yet, or it went live less than a minute ago and nothing in it accepts connections yet |
 | `unhealthy` | A container fails its health check |
 | `down` | Nothing of it runs, or a container of a Compose service crashed. One that somebody stopped by itself doesn't count |
 | `restarting` | Its server is being restarted (spec 46.7) |
 | `offline` | Its server has been away for more than a minute |
+
+**`unanswered`** on `GET /services/:id` (`apps/control/src/deploys/answers.ts`) is null, or for an app that isn't answering `{ ports: number[], listening: number[], inside: number[], since, fromDeploy }`: the ports its addresses send visitors to, the ports it does listen on, those it listens on only at 127.0.0.1, since when, and whether it has never answered since its deploy. `deploy.last` also names what the build found: `framework` ("Express") and `builder`, each null when unknown.
 
 Public settings per kind (`apps/control/src/services/kinds/`):
 
@@ -282,10 +285,10 @@ type SaveVariables =
 ```
 
 - Text is stored sealed, exactly as sent: a round trip in text mode is byte for byte. Form saves keep comments and every unchanged line exactly; changed and new rows are written fresh; comments above a removed row stay above the next one. `keep: true` keeps a row's saved value without sending it.
-- Blocking errors, each with its line (`checkEnvText`, `checkRows`): a line that isn't NAME=value; a name set twice ("X is set twice, on lines A and B. Keep one."); a value over several lines; a value with no name; an invalid name (a letter or `_`, then letters, digits, `_`, `.` or `-`); a value with all three quote characters; text after a closing quote; `export`. At most 256 KB per service and per environment.
+- Blocking errors, each with its line (`checkEnvText`, `checkRows`): a line that isn't NAME=value; a name set twice ("X is set twice, on lines A and B. Keep one."); a value over several lines; a value with no name; an invalid name (a letter or `_`, then letters, digits, `_`, `.` or `-`); a value with all three quote characters; text other than a comment after a closing quote. At most 256 KB per service and per environment.
 - `baseVersion` older than the saved version: 409, so two editors never overwrite each other.
-- Grammar: `NAME=value`, split at the first `=`, spaces around both ignored; a value wrapped in matching `"`, `'` or `` ` `` is the text between, literally (no escapes); otherwise the value is as written, `#` included.
-- Editor helpers in shared: `parseEnv`, `formFromText`, `textFromRows`, `mergePaste` ("Added N variables and updated M from the paste.", "Left out lines …: not one-line NAME=value.", "Comments in the paste were left out."), `looksLikeEnvFile`, `publicSecretWarnings`, `blankValues`.
+- Grammar: `NAME=value`, split at the first `=`, spaces around both ignored; a value wrapped in matching `"`, `'` or `` ` `` is the text between, literally (no escapes); otherwise the value is as written, `#` included. `export ` before a name is left out, and so is a comment after a closing quote (spec 60.9).
+- Editor helpers in shared: `parseEnv`, `formFromText`, `textFromRows`, `envTextNotes` (what reading some text left out), `mergePaste` ("Added N variables and updated M from the paste.", "Left out lines …: not one-line NAME=value.", "Comments in the paste were left out.", and `leftOver`, the lines it couldn't read), `looksLikeEnvFile`, `publicSecretWarnings`, `blankValues`.
 
 **At deploy** (for later milestones): `variablesForDeploy(db, secrets, serviceId, "runtime" | "build")` in `apps/control/src/variables/deploy.ts` calls the pure `resolveVariables` from shared: shared variables, then the service's own (its own win); `${{environment.NAME}}` is a shared variable and `${{NAME}}` the service's own; `${{project.NAME}}`, from 0.1.x, is the shared `NAME` (unless the service has a variable literally called `project.NAME`); an unknown reference in a service's own value fails with its name, a loop fails; inside a shared value a reference that can't be worked out stays exactly as written, as 0.1.x passed shared values on; a value may grow to 256 KB once its references are filled in and a service's variables to 1 MB in all, beyond which the deploy (and Compose Preview) fails naming the variable; builds get only names of letters, digits and `_`; Compose services never take `DOCKER_*`, `COMPOSE_*`, `PATH` or `HOME` from shared variables.
 

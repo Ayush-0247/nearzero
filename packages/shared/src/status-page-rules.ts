@@ -27,10 +27,21 @@ const DAY_MS = 24 * 60 * 60_000;
 
 export const STATUS_PAGE_TEXT = {
   heading: "Status page",
-  open: "Open status page",
-  publish: "Publish the status page",
-  publishHint:
-    "Anyone with its address can see it. It shows only the services you add, their status and their downtime.",
+  open: "Open the status page",
+  /** What the page is for, behind the ⓘ beside its title. */
+  about:
+    "One page for the people who use your apps. It shows only the services you add, whether they're up, and their downtime over the last 90 days.",
+  publicLabel: "Public",
+  privateLabel: "Not public yet",
+  publicHint: "Anyone with the address can see it.",
+  privateHint:
+    "Only this workspace's owners and admins can see it. Publish it when it looks right.",
+  publish: "Publish",
+  preview: "Preview",
+  unpublish: "Unpublish",
+  unpublishTitle: "Unpublish the status page?",
+  unpublishText:
+    "Visitors stop seeing it at once. Nearzero goes on checking the services, so its history is there when you publish it again.",
   saved: "Status page saved",
   published: "Status page published",
   unpublished: "Status page unpublished",
@@ -44,12 +55,16 @@ export const STATUS_PAGE_TEXT = {
   tooMany: `A status page shows up to ${STATUS_SERVICES_MAX} services.`,
   unknownService: "That service isn't in this workspace any more. Reload the page and try again.",
   previewRefused: "Pull request previews can't go on the status page.",
-  noServicesTitle: "No services on the status page yet",
-  noServicesBody: "Add the services your users rely on. Nearzero checks each one every minute.",
+  noServicesTitle: "Show people whether your apps are up",
+  noServicesBody:
+    "Add the services they rely on. Nearzero checks each one every minute, and you publish the page when it looks right.",
+  nothingToAdd:
+    "This workspace has no apps, databases or Compose services yet. Create one, then add it here.",
   servicesChanged:
     "The services on the status page changed since this page was opened. Here they are now: make your change again.",
   servicesSaved: "Services saved",
-  labelSaved: "Label saved",
+  labelSaved: "Name saved",
+  labelHint: "What visitors see. Leave it empty to use the service's own name.",
   domainSaved: (host: string) =>
     `Saved. Add the record below for ${host}; HTTPS starts once it points here.`,
   domainRemoved: (host: string) =>
@@ -59,11 +74,29 @@ export const STATUS_PAGE_TEXT = {
   usedByStatusPage: (host: string) =>
     `${host} is a status page's own domain. Pick another hostname.`,
   notFound: "There's no status page here.",
+  missingTitle: "This status page isn't here",
+  missingText:
+    "It isn't public yet, or its address has changed. If it's yours, sign in to see it, and publish it under Settings, Status page.",
+  missingSignedIn:
+    "It isn't public yet, or its address has changed. If it belongs to another of your workspaces, switch to that one first.",
+  previewNote:
+    "Preview: this page isn't public yet. Only this workspace's owners and admins see it.",
+  previewLink: "Go to its settings",
   poweredBy: "Powered by Nearzero",
   subtitle: "Status",
 } as const;
 
 export type StatusState = "up" | "down" | "nodata";
+
+/** Why a service on the page has no status, for the people who set it up (60.6). */
+export type StatusWaiting = "checking" | "not_deployed" | "server_offline" | "no_data";
+
+export const STATUS_WAITING_TEXT: Record<StatusWaiting, string> = {
+  checking: "Checking",
+  not_deployed: "Not deployed yet",
+  server_offline: "Its server isn't connected",
+  no_data: "No data",
+};
 
 /** Why a check found a service down (47.4), in the words the page shows. */
 export const STATUS_CAUSES = {

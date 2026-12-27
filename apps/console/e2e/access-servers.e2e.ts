@@ -66,9 +66,18 @@ async function membersPage(page: Page, tab: "people" | "policies"): Promise<void
   expect(response?.status()).toBe(200);
 }
 
-/** The server rows an access editor shows, by name. */
+/** Opens every part of an access editor: they start closed (spec 60.5). */
+async function openParts(page: Page, editor: string): Promise<void> {
+  const closed = page.locator(`${editor} details[data-access-part]:not([open])`);
+  // On the title: on a phone the middle of the row is its ⓘ, which opens its own bubble.
+  for (let left = await closed.count(); left > 0; left -= 1)
+    await closed.first().locator(".nz-fold-title").click();
+  expect(await closed.count()).toBe(0);
+}
+
+/** The server rows an access editor shows, by name, after "All servers". */
 async function serverRows(page: Page, editor: string): Promise<string[]> {
-  const rows = page.locator(`${editor} [data-servers] label`);
+  const rows = page.locator(`${editor} [data-servers] label:has(input[data-server])`);
   const names: string[] = [];
   for (let index = 0; index < (await rows.count()); index++) {
     names.push(((await rows.nth(index).locator("span").first().textContent()) ?? "").trim());
@@ -167,6 +176,7 @@ describe("the access dialog lists the servers (spec 32.11)", () => {
           await dialog.waitFor({ state: "visible" });
           await dialog.locator("[data-access-body]").waitFor({ state: "visible" });
           const editor = "#nz-member-access-editor";
+          await openParts(page, editor);
           expect(await serverRows(page, editor)).toEqual(LISTED);
           expect(await page.locator(`${editor} >> text=No servers yet`).count()).toBe(0);
           const tick = page.locator(`${editor} input[data-server][value="${norwood}"]`);
@@ -184,6 +194,7 @@ describe("the access dialog lists the servers (spec 32.11)", () => {
               .waitFor({ state: "attached" });
             await page.locator("[data-member-access]").first().dispatchEvent("click");
             await dialog.locator("[data-access-body]").waitFor({ state: "visible" });
+            await openParts(page, editor);
           }
           // What was saved shows ticked, and only that.
           await page
@@ -212,6 +223,7 @@ describe("the access dialog lists the servers (spec 32.11)", () => {
           const dialog = page.locator("#nz-policy");
           await dialog.waitFor({ state: "visible" });
           const editor = "#nz-policy-editor";
+          await openParts(page, editor);
           expect(await serverRows(page, editor)).toEqual(LISTED);
           expect(await page.locator(`${editor} >> text=No servers yet`).count()).toBe(0);
           await page.locator(`${editor} [data-servers]`).scrollIntoViewIfNeeded();

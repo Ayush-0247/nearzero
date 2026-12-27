@@ -26,9 +26,10 @@ import type { ModelInputs } from "./provider/provider.ts";
 import "./tables.ts";
 
 /**
- * Agent sessions (spec 19.5, 25 D4): private to their author unless shared with the workspace,
- * listed by position (new on top, moves swap positions), renamed by their author, deleted with
- * their messages and files. Viewers of a shared session see only the steps they may see (G6).
+ * Agent sessions (spec 19.5, 25 D4, 60.7): read by their author and the workspace's owners, and
+ * by everyone in the workspace once shared; only their author writes in them. Listed by position
+ * (new on top, moves swap positions), renamed by their author, deleted with their messages and
+ * files. Viewers of someone else's session see only the steps they may see (G6).
  */
 
 export interface SessionView {
@@ -69,6 +70,19 @@ const isId = (value: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
 export const SESSION_NOT_FOUND = "This session doesn't exist, or you can't open it.";
+
+/** Owners read every chat of their workspace, shared or not (60.7). */
+export function readsEveryChat(actor: Pick<WorkspaceActor, "role">): boolean {
+  return actor.role === "owner";
+}
+
+/** Whether someone may read a chat: their own, a shared one, or any as an owner. */
+export function mayReadChat(
+  actor: Pick<WorkspaceActor, "role" | "personId">,
+  chat: { author_id: string; shared: boolean },
+): boolean {
+  return chat.author_id === actor.personId || chat.shared || readsEveryChat(actor);
+}
 
 function sessionQuery(services: ControlServices) {
   return services.db
@@ -157,27 +171,66 @@ export async function listSessions(services: ControlServices, actor: WorkspaceAc
     .orderBy("s.position", "desc")
     .limit(AGENT_LIMITS.sessionsListed)
     .execute()) as SessionRow[];
-  const shared = (await sessionQuery(services)
-    .where("s.workspace_id", "=", actor.workspace.id)
-    .where("s.author_id", "!=", actor.personId)
-    .where("s.shared", "=", true)
-    .orderBy(sql`s.last_message_at desc nulls last`)
-    .limit(AGENT_LIMITS.sessionsListed)
-    .execute()) as SessionRow[];
   const open = await openTurns(
     services,
-    [...mine, ...shared].map((row) => row.id),
+    mine.map((row) => row.id),
   );
-  // Someone else's title was written from their message: it follows the viewer too (32.23a).
-  const redact = shared.length > 0 ? await othersRedactor(actor) : null;
+  const others = await othersSessions(services, actor);
   return {
     sessions: mine.map((row) => view(row, actor, open.get(row.id))),
-    shared: shared.map((row) => view(row, actor, open.get(row.id), redact)),
+    shared: others.shared,
+    moreShared: others.more,
+    /** An owner's list of other people's chats holds all of them, not only the shared ones. */
+    everyChat: readsEveryChat(actor),
     limit: AGENT_LIMITS.sessionsListed,
   };
 }
 
-/** A session the person may see: theirs, or one shared with the workspace. */
+/**
+ * Other people's chats this person may read, newest message first: the shared ones, or every one
+ * with a message in it for an owner (60.7). `after` is the last chat already shown: the next ones
+ * follow it.
+ */
+export async function othersSessions(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  after?: string,
+): Promise<{ shared: SessionView[]; more: boolean }> {
+  if (after !== undefined && !isId(after)) return { shared: [], more: false };
+  const newest = sql`coalesce(s.last_message_at, s.created_at)`;
+  let query = sessionQuery(services)
+    .where("s.workspace_id", "=", actor.workspace.id)
+    .where("s.author_id", "!=", actor.personId);
+  query = readsEveryChat(actor)
+    ? query.where((eb) =>
+        eb.or([eb("s.shared", "=", true), eb("s.last_message_at", "is not", null)]),
+      )
+    : query.where("s.shared", "=", true);
+  if (after !== undefined) {
+    query = query.where(
+      sql<boolean>`(${newest}, s.id) < (select coalesce(l.last_message_at, l.created_at), l.id
+        from agent_session l where l.id = ${after} and l.workspace_id = ${actor.workspace.id})`,
+    );
+  }
+  const rows = (await query
+    .orderBy(sql`${newest} desc`)
+    .orderBy("s.id", "desc")
+    .limit(AGENT_LIMITS.sessionsListed + 1)
+    .execute()) as SessionRow[];
+  const shown = rows.slice(0, AGENT_LIMITS.sessionsListed);
+  const open = await openTurns(
+    services,
+    shown.map((row) => row.id),
+  );
+  // Someone else's title was written from their message: it follows the viewer too (32.23a).
+  const redact = shown.length > 0 ? await othersRedactor(actor) : null;
+  return {
+    shared: shown.map((row) => view(row, actor, open.get(row.id), redact)),
+    more: rows.length > shown.length,
+  };
+}
+
+/** A session the person may read: theirs, one shared with the workspace, or any as an owner. */
 export async function visibleSession(
   services: ControlServices,
   actor: WorkspaceActor,
@@ -189,9 +242,7 @@ export async function visibleSession(
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.id", "=", id)
     .executeTakeFirst()) as SessionRow | undefined;
-  if (!row || (row.author_id !== actor.personId && !row.shared)) {
-    throw new AppError("not_found", SESSION_NOT_FOUND);
-  }
+  if (!row || !mayReadChat(actor, row)) throw new AppError("not_found", SESSION_NOT_FOUND);
   if (options.own && row.author_id !== actor.personId) {
     throw new AppError("forbidden", "Only the person who started this session can do that.");
   }
@@ -257,8 +308,21 @@ export async function shareSession(
   }
   return {
     session: await sessionViewOf(services, actor, id),
-    message: shared ? "Shared with workspace" : "Only you can see this session now",
+    message: shared ? AGENT_MESSAGES.shared : await notSharedMessage(services, actor),
   };
+}
+
+/** Who can still read a chat that isn't shared: its author, and the workspace's owners (60.7). */
+async function notSharedMessage(services: ControlServices, actor: WorkspaceActor): Promise<string> {
+  const owner = await services.db
+    .selectFrom("membership")
+    .select("person_id")
+    .where("workspace_id", "=", actor.workspace.id)
+    .where("role", "=", "owner")
+    .where("person_id", "!=", actor.personId)
+    .limit(1)
+    .executeTakeFirst();
+  return owner ? AGENT_MESSAGES.unsharedOwners : AGENT_MESSAGES.unshared;
 }
 
 /** Moves swap the positions sessions already hold; a changed list is refused (spec 19.5). */
@@ -314,7 +378,7 @@ export async function deleteSession(
     .where("id", "=", id)
     .executeTakeFirst();
   // Already gone counts as success (spec 19.5); someone else's private session looks gone too.
-  if (!row || (row.author_id !== actor.personId && !row.shared)) return;
+  if (!row || !mayReadChat(actor, row)) return;
   if (row.author_id !== actor.personId) {
     throw new AppError("forbidden", "Only the person who started this session can delete it.");
   }

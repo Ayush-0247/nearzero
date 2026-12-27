@@ -5,6 +5,7 @@ import { runBackupJob } from "../backups/job.ts";
 import { runTestJob } from "../backups/restore-tests.ts";
 import { backupTickJob } from "../backups/scheduler.ts";
 import { removeServicesJob } from "../deletion/job.ts";
+import { answersJob } from "../deploys/answers.ts";
 import { healthWatchJob } from "../deploys/health-watch.ts";
 import { runDeployJob } from "../deploys/job.ts";
 import { whenDeployEndsOutsideJob } from "../deploys/queue.ts";
@@ -55,6 +56,8 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     pruneDeploymentsJob,
     // Apps whose health check fails after their deploy get a fresh container (31b G2-06).
     healthWatchJob(services),
+    // Apps that went live and don't answer yet are looked at again soon (spec 60.10).
+    answersJob(services),
     // The status page's checks, every minute (spec 47.4).
     statusChecksJob(services),
     // Copies of the audit log, about every five minutes (spec 52.3).

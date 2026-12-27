@@ -10,6 +10,7 @@ import LinkTabs from "../ui/LinkTabs.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
 import LiveAt from "./LiveAt.astro";
+import NotAnswering from "./NotAnswering.astro";
 import PendingChanges from "./PendingChanges.astro";
 
 /**
@@ -186,6 +187,7 @@ const moreLabel = `More actions for ${service.name}${waiting ? " (changes waitin
     </div>
   )
 }
+{service.kind === "application" && <NotAnswering service={service} tabs={tabs} />}
 <PendingChanges service={service} />
 {
   service.pushDeploysPaused && (

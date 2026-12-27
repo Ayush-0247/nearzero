@@ -932,6 +932,17 @@
     overflow-y: auto;
   }
 
+  /* The entries in groups (spec 60.8), each under its name as the main menu's Infrastructure is. */
+  .nz-settings-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .nz-settings-group + .nz-nav-group {
+    margin-top: 8px;
+  }
+
   /* In Dusk the settings menu's current entry is neutral, not blue. */
   :root[data-theme="dusk"] .nz-settings-links .nz-nav-item[aria-current="page"] {
     background: var(--nz-hover);
@@ -1074,6 +1085,15 @@
   }
 
   .nz-settings-links::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* One row: the groups run on from each other. */
+  .nz-settings-group {
+    display: contents;
+  }
+
+  .nz-settings-links > .nz-nav-group {
     display: none;
   }
 

@@ -9,10 +9,12 @@
  *
  * Grammar, one line at a time:
  * - an empty line, or a line whose first non-blank character is `#`, is kept as it is;
- * - anything else is `NAME=value`, split at the first `=`. Spaces around the name and the value
- *   are ignored. A value that starts and ends with the same quote character (`"`, `'` or `` ` ``)
- *   is the text between them, taken literally (there are no escapes). Otherwise the value is the
- *   text as written, `#` and inner quotes included: there are no comments after values.
+ * - anything else is `NAME=value`, split at the first `=`. An `export ` before the name and spaces
+ *   around the name and the value are ignored. A value that starts and ends with the same quote
+ *   character (`"`, `'` or `` ` ``) is the text between them, taken literally (there are no
+ *   escapes), and a `#` comment may follow the closing quote, as env files written for other
+ *   tools have it (spec 60.9). Otherwise the value is the text as written, `#` and inner quotes
+ *   included; {@link envTextNotes} says when one looks like it holds a comment.
  *
  * Env files written for other tools (an example file in a repository, say) can be read in the
  * tolerant mode of `parseEnv`, which reads what the grammar above would refuse as far as it can.
@@ -122,10 +124,18 @@ type LineResult =
 
 const EXPORT_PREFIX = /^export\s+/;
 
+/** Where the quote a value opens with closes, past escaped ones (`\\"`), or -1. */
+function closingQuote(text: string, quote: Quote): number {
+  for (let at = 1; at < text.length; at++) {
+    if (text[at] === "\\") at++;
+    else if (text[at] === quote) return at;
+  }
+  return text.indexOf(quote, 1);
+}
+
 /**
- * One line, by the grammar above. `tolerant` drops an `export ` before the name, a comment after
- * a closing quote, and the checks on what a value may contain (all three quote characters, a
- * stray carriage return).
+ * One line, by the grammar above. `tolerant` drops the checks on what a value may contain (all
+ * three quote characters, a stray carriage return).
  */
 function readLine(raw: string, line: number, tolerant = false): LineResult {
   const equals = raw.indexOf("=");
@@ -135,16 +145,9 @@ function readLine(raw: string, line: number, tolerant = false): LineResult {
       message: `Line ${line} isn't NAME=value. Write it as NAME=value, or start it with # to make it a comment.`,
     };
   }
-  let name = raw.slice(0, equals).trim();
-  if (tolerant) name = name.replace(EXPORT_PREFIX, "");
+  const name = raw.slice(0, equals).trim().replace(EXPORT_PREFIX, "");
   if (name === "") {
     return { ok: false, message: `Line ${line} has a value but no name. Write it as NAME=value.` };
-  }
-  if (/^export\s/.test(name)) {
-    return {
-      ok: false,
-      message: `Line ${line} starts with "export". Write it as NAME=value, without "export".`,
-    };
   }
   if (!isVariableName(name)) {
     return { ok: false, message: `Line ${line}: "${name}" isn't a valid name. ${NAME_RULE}` };
@@ -154,8 +157,12 @@ function readLine(raw: string, line: number, tolerant = false): LineResult {
   let value = text;
   const first = text[0] as Quote | undefined;
   if (first && (QUOTES as readonly string[]).includes(first)) {
-    const closing = text.indexOf(first, 1);
-    if (text.length >= 2 && text.endsWith(first)) {
+    const closing = closingQuote(text, first);
+    const rest = closing < 0 ? "" : text.slice(closing + 1);
+    const whole = text.length >= 2 && text.endsWith(first);
+    if (whole ? /^\s+#/.test(rest) : /^\s*#/.test(rest)) {
+      value = text.slice(1, closing);
+    } else if (whole) {
       value = text.slice(1, -1);
     } else if (closing < 0) {
       return {
@@ -168,13 +175,9 @@ function readLine(raw: string, line: number, tolerant = false): LineResult {
       };
     } else if (tolerant) {
       value = text.slice(1, closing);
-    } else {
-      return {
-        ok: false,
-        name,
-        message: `Line ${line}: there is text after the closing quote of ${name}'s value. Values can't have comments after them; put the comment on its own line, starting with #.`,
-      };
     }
+    // Anything else after the closing quote: the value is the text as written, quotes included,
+    // which is what the app reads from the same file on its developer's machine.
   }
   if (tolerant) return { ok: true, name, value };
   if (value.includes("\r")) {
@@ -210,10 +213,9 @@ function splitLines(text: string): { lines: string[]; newline: "\n" | "\r\n"; fi
 export interface ParseEnvOptions {
   /**
    * Read an env file written for other tools as far as it can be read, instead of refusing what
-   * the editor refuses: an `export ` before a name is dropped, a comment after a closing quote is
-   * dropped, a quoted value may run over several lines up to its closing quote (one that never
-   * closes is read as written, and the lines after it are read on their own), and values may
-   * hold all three quote characters. Lines that still aren't `NAME=value` stay invalid, with
+   * the editor refuses: a quoted value may run over several lines up to its closing quote (one
+   * that never closes is read as written, and the lines after it are read on their own), text
+   * after a closing quote is dropped, and values may hold all three quote characters. Lines that still aren't `NAME=value` stay invalid, with
    * their errors, and names set twice are still reported.
    */
   tolerant?: boolean;
@@ -326,6 +328,35 @@ export function checkEnvText(text: string): EnvProblem[] {
   const problems = [...parseEnv(text).errors];
   if (textBytes(text) > VARIABLES_MAX_BYTES) problems.unshift({ line: 0, message: TOO_LARGE });
   return problems;
+}
+
+/**
+ * What a `NAME=value` line's value is to tools that end one without quotes at " #"
+ * (`3000 # the port`), or null when it holds nothing that reads like a comment.
+ */
+function beforeComment(raw: string): string | null {
+  const after = raw.slice(raw.indexOf("=") + 1);
+  if ((QUOTES as readonly string[]).includes(after.trimStart()[0] ?? "")) return null;
+  const comment = after.search(/\s#/);
+  return comment < 0 ? null : after.slice(0, comment).trim();
+}
+
+/**
+ * What saving this text would keep that its writer may not mean: other tools end a value without
+ * quotes at " #", and here it is all value. Said, never blocked.
+ */
+export function envTextNotes(text: string): string[] {
+  const names = parseEnv(text)
+    .variables.filter((line) => beforeComment(line.raw) !== null)
+    .map((line) => line.name);
+  if (names.length === 0) return [];
+  const list =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return [
+    names.length === 1
+      ? `The value of ${list} includes everything after its #. Put the comment on its own line if it isn't part of the value.`
+      : `The values of ${list} include everything after their #. Put the comments on their own lines if they aren't part of the values.`,
+  ];
 }
 
 // ---- The form
@@ -517,13 +548,19 @@ export function blankValues(text: string): string {
 
 // ---- Pasting an env file into the form
 
+export const COMMENTS_LEFT_OUT = "Comments in the paste were left out.";
+
 export interface PasteResult {
   rows: EnvRowInput[];
   added: number;
   updated: number;
   /** 1-based lines of the paste that were left out. */
   leftOutLines: number[];
+  /** Those lines as they were pasted, to be corrected and added again; "" when all were read. */
+  leftOver: string;
   commentsLeftOut: boolean;
+  /** "Added 3 variables and updated 1 from the paste." */
+  summary: string;
   /** What to tell the person, in order. */
   messages: string[];
 }
@@ -556,43 +593,56 @@ export function looksLikeEnvFile(text: string): boolean {
 export function mergePaste(rows: readonly EnvRowInput[], pasted: string): PasteResult {
   const next = rows.map((row) => ({ ...row }));
   const leftOutLines: number[] = [];
+  const leftOver: string[] = [];
   let commentsLeftOut = false;
   const addedNames = new Set<string>();
   const updatedNames = new Set<string>();
   const existing = new Set(rows.map((row) => row.name.trim()));
 
-  pasted.split(/\r?\n/).forEach((raw, index) => {
-    const trimmed = raw.trim();
-    if (trimmed === "") return;
-    if (trimmed.startsWith("#")) {
-      commentsLeftOut = true;
-      return;
+  // Read as the editor reads the text, so a value over several lines is left out as one, and none
+  // of its inner lines is taken for a variable.
+  for (const line of parseEnv(pasted).lines) {
+    if (line.kind !== "variable" && line.kind !== "invalid") {
+      if (line.kind === "comment") commentsLeftOut = true;
+      continue;
     }
-    const result = readLine(raw, index + 1);
-    if (!result.ok) {
-      leftOutLines.push(index + 1);
-      return;
+    if (line.kind === "invalid") {
+      for (let at = line.line; at <= line.endLine; at++) leftOutLines.push(at);
+      leftOver.push(line.raw);
+      continue;
     }
-    const row = next.find((candidate) => candidate.name.trim() === result.name);
+    // A value without quotes ends at " #", as the tools the file was written for read it.
+    const uncommented = beforeComment(line.raw);
+    if (uncommented !== null) commentsLeftOut = true;
+    const value = uncommented ?? line.value;
+    const row = next.find((candidate) => candidate.name.trim() === line.name);
     if (row) {
-      row.value = result.value;
-      if (existing.has(result.name)) updatedNames.add(result.name);
+      row.value = value;
+      if (existing.has(line.name)) updatedNames.add(line.name);
     } else {
-      next.push({ name: result.name, value: result.value });
-      addedNames.add(result.name);
+      next.push({ name: line.name, value });
+      addedNames.add(line.name);
     }
-  });
+  }
 
   const added = addedNames.size;
   const updated = updatedNames.size;
-  const messages = [
-    `Added ${added} ${added === 1 ? "variable" : "variables"} and updated ${updated} from the paste.`,
-  ];
+  const summary = `Added ${added} ${added === 1 ? "variable" : "variables"}${updated > 0 ? ` and updated ${updated}` : ""} from the paste.`;
+  const messages = [summary];
   if (leftOutLines.length > 0) {
     messages.push(`Left out ${listLines(leftOutLines)}: not one-line NAME=value.`);
   }
-  if (commentsLeftOut) messages.push("Comments in the paste were left out.");
-  return { rows: next, added, updated, leftOutLines, commentsLeftOut, messages };
+  if (commentsLeftOut) messages.push(COMMENTS_LEFT_OUT);
+  return {
+    rows: next,
+    added,
+    updated,
+    leftOutLines,
+    leftOver: leftOver.join("\n"),
+    commentsLeftOut,
+    summary,
+    messages,
+  };
 }
 
 // ---- Warnings

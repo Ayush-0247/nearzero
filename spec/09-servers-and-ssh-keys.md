@@ -10,7 +10,7 @@ Sidebar → Infrastructure → **Servers** (people with server access; members s
 - Search (name, address, description, SSH user) and a status filter.
 - Each server is a card: name, a readiness badge (**Ready**, **Setup needed**, **Setup running**, **Setup failed**, **Inactive**: set up, but its runner isn't connected right now), the description (2 lines) and the last setup error in red.
 - Empty states: no keys and no servers: "No SSH keys yet / Add an SSH key first, then connect a server for Nearzero to set up automatically."; no servers: "No servers yet / Add a server to deploy applications on it."; no match: "No servers match your filters / Try adjusting your search or status filter."
-- Card menu: **View** (when ready) or **Run setup again**; **Terminal** (an SSH shell in the browser; needs the server's manage rights); **Edit**; **Router files** (a read-only tree of the server's router configuration); **Delete**.
+- Card menu: **View** (when ready) or **Run setup again**; **Terminal** (an SSH shell in the browser; needs the server's manage rights); **Edit**; **Traefik** (its own page since [60](60-easier-every-day.md) 60.8; at first **Router files**, a read-only tree of the server's router configuration); **Delete**.
 
 ## 9.2 Adding a server
 

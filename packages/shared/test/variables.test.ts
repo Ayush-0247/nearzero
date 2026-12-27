@@ -3,6 +3,7 @@ import {
   blankValues,
   checkEnvText,
   checkRows,
+  envTextNotes,
   formFromText,
   looksLikeEnvFile,
   mergePaste,
@@ -79,10 +80,54 @@ describe("parsing env text (spec 05 5.5)", () => {
     ]);
   });
 
-  test("export and text after a closing quote are refused with a hint", () => {
-    const { errors } = parseEnv('export A=1\nB="x" # note');
-    expect(errors[0]?.message).toContain('without "export"');
-    expect(errors[1]?.message).toContain("text after the closing quote");
+  test("an env file written for other tools reads as it does there (60.9)", () => {
+    const text = [
+      "export A=1",
+      'B="two words" # note',
+      "C = 'x'# the \"old\" one",
+      'D="x" # the "old" one',
+      'E="say \\"hi\\"" # note',
+      // Not a comment: the value is the text as written, quotes included.
+      'F="abc";',
+      'G="a" "b"',
+      'H="#fff"',
+      "I=#fff",
+    ].join("\n");
+    const document = parseEnv(text);
+    expect(document.errors).toEqual([]);
+    expect(document.variables.map(({ name, value }) => [name, value])).toEqual([
+      ["A", "1"],
+      ["B", "two words"],
+      ["C", "x"],
+      ["D", "x"],
+      ["E", 'say \\"hi\\"'],
+      ["F", '"abc";'],
+      ["G", 'a" "b'],
+      ["H", "#fff"],
+      ["I", "#fff"],
+    ]);
+    // Saved as it was typed, and unchanged lines stay so when the form is saved.
+    const form = formFromText(text);
+    expect(form.problem).toBeNull();
+    expect(textFromRows(text, form.rows)).toBe(text);
+  });
+
+  test("a value without quotes that seems to hold a comment is said, never changed (60.9)", () => {
+    const text = "PORT=3000 # the port\nEMPTY= # later\nCOLOR=#fff\nQ='a # b'\nB=\"x\" # c";
+    expect(parseEnv(text).variables.map((line) => line.value)).toEqual([
+      "3000 # the port",
+      "# later",
+      "#fff",
+      "a # b",
+      "x",
+    ]);
+    expect(envTextNotes(text)).toEqual([
+      "The values of PORT and EMPTY include everything after their #. Put the comments on their own lines if they aren't part of the values.",
+    ]);
+    expect(envTextNotes("PORT=3000 # the port")).toEqual([
+      "The value of PORT includes everything after its #. Put the comment on its own line if it isn't part of the value.",
+    ]);
+    expect(envTextNotes("COLOR=#fff\nB='x' # y")).toEqual([]);
   });
 
   test("text over 256 KB is refused", () => {
@@ -154,9 +199,10 @@ describe("tolerant reading, for env files written for other tools", () => {
 
   test("the strict reading is unchanged by default", () => {
     const text = 'export A=1\nB="x" # note\nKEY="multi\nline"';
-    expect(parseEnv(text).variables).toEqual([]);
-    expect(parseEnv(text).errors).toHaveLength(3);
-    expect(parseEnv(text, { tolerant: false }).errors).toHaveLength(3);
+    // "export" and a comment after a quote are fine for both (60.9); a value over lines isn't.
+    expect(parseEnv(text).variables.map((line) => line.name)).toEqual(["A", "B"]);
+    expect(parseEnv(text).errors).toHaveLength(1);
+    expect(parseEnv(text, { tolerant: false }).errors).toHaveLength(1);
   });
 });
 
@@ -239,6 +285,33 @@ describe("pasting an env file", () => {
       "Left out lines 4 and 6: not one-line NAME=value.",
       "Comments in the paste were left out.",
     ]);
+  });
+
+  test("a pasted file keeps what can't be read, and never invents variables (60.9)", () => {
+    const pasted = [
+      "PORT=3000 # the port",
+      'JWT_KEY = "two words" # note',
+      "# OLD=1",
+      'PEM="-----BEGIN',
+      "MIIEabc==",
+      '-----END"',
+      "not a line",
+      "LAST=2",
+    ].join("\n");
+    const result = mergePaste([], pasted);
+    expect(result.rows).toEqual([
+      { name: "PORT", value: "3000" },
+      { name: "JWT_KEY", value: "two words" },
+      { name: "LAST", value: "2" },
+    ]);
+    expect(result.leftOutLines).toEqual([4, 5, 6, 7]);
+    expect(result.leftOver).toBe('PEM="-----BEGIN\nMIIEabc==\n-----END"\nnot a line');
+    expect(result.messages).toEqual([
+      "Added 3 variables from the paste.",
+      "Left out lines 4, 5, 6 and 7: not one-line NAME=value.",
+      "Comments in the paste were left out.",
+    ]);
+    expect(mergePaste([], "A=1").leftOver).toBe("");
   });
 
   test("tells a pasted env file from a pasted value", () => {

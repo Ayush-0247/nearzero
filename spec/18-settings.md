@@ -21,6 +21,8 @@ Opened from **Settings** in the user menu. `/dashboard/settings` opens About Nea
 
 Since 1.4.9 **Profile** is second, below About Nearzero, for everyone; the avatar's menu leads to it too ([51](51-visits-one-width-and-own-roles.md) 51.8, [04](04-identity-and-access.md) 4.6).
 
+Since [60](60-easier-every-day.md) 60.8 the entries are in three groups (General, People and access, Connections) and Router files is gone from here: a server's Traefik files are on Servers, the Nearzero host's under About Nearzero, which shows its parts one at a time.
+
 Old addresses redirect: the server settings page → About Nearzero; certificates → Domains, Uploaded certificates tab; DNS → Domains. 0.1.79's own page addresses redirect too, with or without the workspace in the path and with their query kept (31a G1-03): `/dashboard/about-nearzero` and `/dashboard/monitoring` → About Nearzero (Settings), `/dashboard/traefik` → Settings → Traefik, `/dashboard/home` and `/dashboard/get-started` → the Agent, and the retired setup wizard (`/setup`, `/setup/<anything>`) → sign-in.
 
 No access: "You do not have access to this section." with "Back to Agent". Failure: "Could not load this page. Try refreshing."
@@ -37,7 +39,7 @@ For everyone, with administrator controls marked below.
 
 ## 18.3 Router files
 
-An editor for the router's configuration files, for experts. Today it exists for the host as Settings → "Traefik".
+An editor for the router's configuration files, for experts. Since [60](60-easier-every-day.md) 60.8 a server's files open from its ⋯ menu on Servers, and the Nearzero host's are the Traefik part of About Nearzero.
 - Warning: "Adding invalid configuration to existing files can break your router…".
 - A server picker (the host for instance administrators; servers the person manages), a file tree of the router's folder, and an editor with **Edit mode** and **Save** ("Router config updated").
 - 1.0 validates YAML and the router's own schema before saving and refuses invalid files with the line and reason (today nothing is validated, and a "Skip validation" switch is shown but ignored). Paths outside the router's folder are refused.

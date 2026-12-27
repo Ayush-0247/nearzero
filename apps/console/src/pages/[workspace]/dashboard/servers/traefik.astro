@@ -1,0 +1,79 @@
+---
+import { ROUTER_FILE_MESSAGES } from "@nearzero/shared/browser";
+import TraefikFiles from "../../../../components/servers/TraefikFiles.astro";
+import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
+import EmptyState from "../../../../components/ui/EmptyState.astro";
+import Icon from "../../../../components/ui/Icon.astro";
+import PageHead from "../../../../components/ui/PageHead.astro";
+import AppShell from "../../../../layouts/AppShell.astro";
+import { isApiError } from "../../../../lib/api-error.ts";
+import { dashboardContext } from "../../../../lib/page.ts";
+import { dashboardPath, seesTraefikFiles, traefikPath } from "../../../../lib/routes.ts";
+
+// One server's Traefik files (spec 18.3, 60.8), opened from the server's ⋯ menu. With several
+// servers, the picker beside the title switches between them. The Nearzero host's are a part of
+// About Nearzero.
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+const slug = ctx.workspace.slug;
+const wanted = Astro.url.searchParams.get("server");
+const picked = Astro.url.searchParams.get("file");
+const back = dashboardPath(slug, "servers");
+const allowed = seesTraefikFiles(ctx.access);
+if (wanted === "host") return Astro.redirect(traefikPath(slug, "host", picked ?? undefined), 302);
+const servers = allowed
+  ? await ctx.data.servers({}).catch((error: unknown) => {
+      if (isApiError(error) && error.code !== "control_unreachable") return [];
+      throw error;
+    })
+  : [];
+// Without a server of their own, an administrator's only Traefik is the host's.
+if (allowed && servers.length === 0 && ctx.viewer.isInstanceAdmin)
+  return Astro.redirect(traefikPath(slug, "host"), 302);
+if (!allowed) Astro.response.status = 403;
+const server = servers.find((item) => item.id === wanted) ?? servers[0] ?? null;
+const list = server
+  ? await ctx.data.routerFiles(server.id).catch((error: unknown) => {
+      if (!isApiError(error)) throw error;
+      return error;
+    })
+  : null;
+if (isApiError(list) && list.code === "control_unreachable") return Astro.rewrite("/unavailable");
+const title = server ? `Traefik on ${server.name}` : "Traefik";
+---
+
+{!allowed ? (
+  <NoAccessShell ctx={ctx} title="Traefik" />
+) : (
+<AppShell ctx={ctx} title={title} active="servers">
+  <div class="nz-fill">
+    <PageHead title={title} info={ROUTER_FILE_MESSAGES.about} back={{ href: back, label: "Back to servers" }}>
+      {servers.length > 1 && (
+        <form method="get" action={traefikPath(slug)} data-filter-form>
+          <label class="nz-select-wrap nz-native-select">
+            <span class="nz-visually-hidden">Server</span>
+            <select class="nz-select nz-select--toolbar" name="server" aria-label="Server">
+              {servers.map((item) => (
+                <option value={item.id} selected={item.id === server?.id}>{item.name}</option>
+              ))}
+            </select>
+            <Icon name="chevron-down" />
+          </label>
+        </form>
+      )}
+    </PageHead>
+    <div class="nz-body">
+      {server ? (
+        <TraefikFiles
+          target={server.id}
+          list={list}
+          picked={picked}
+          hrefFor={(name) => traefikPath(slug, server.id, name)}
+        />
+      ) : (
+        <EmptyState title="No servers yet" text="A server's Traefik files open here once you add one." />
+      )}
+    </div>
+  </div>
+</AppShell>
+)}

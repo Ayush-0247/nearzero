@@ -272,9 +272,10 @@ describe("projects, environments, services and variables, end to end", () => {
       .locator("span", { hasText: /^Running$/ })
       .waitFor({ timeout: 60_000 });
     await page.locator("[data-connection]").waitFor();
-    expect(
-      await page.locator("text=Works once the database is deployed and running.").count(),
-    ).toBe(0);
+    // The status changes first, and the rest of the page is drawn again a moment later (spec 5.2).
+    await page
+      .locator("text=Works once the database is deployed and running.")
+      .waitFor({ state: "detached" });
     developmentPort =
       (await page
         .locator(".nz-fact", { hasText: "External port" })
@@ -362,7 +363,7 @@ describe("projects, environments, services and variables, end to end", () => {
       `#nz-own-variables-${database} [data-row-name]`,
       "FIRST=1\n# note\nSECOND=2\nnot a line\n",
     );
-    await own.locator("text=Added 2 variables and updated 0 from the paste.").waitFor();
+    await own.locator("text=Added 2 variables from the paste.").waitFor();
     await own.locator("text=Left out line 4: not one-line NAME=value.").waitFor();
     await own.locator("text=Comments in the paste were left out.").waitFor();
     expect(await own.locator("[data-row-name]").count()).toBe(2);

@@ -1,4 +1,4 @@
-import type { FirewallView } from "@nearzero/shared";
+import type { FirewallView, PublicStatusPage, StatusWaiting } from "@nearzero/shared";
 import type {
   ControlAddressView,
   RunnerUpdateView,
@@ -92,6 +92,9 @@ export interface DeploymentDetail extends DeploymentView {
 }
 
 export interface DeploymentLog {
+  /** The deployment's own status as the log was read. */
+  status: string;
+  statusLabel: string;
   text: string;
   totalLines: number;
   shownFrom: number;
@@ -126,6 +129,10 @@ export interface ServiceDeploySummary {
     title: string;
     commit: string | null;
     shortCommit: string | null;
+    /** The framework, or else the language, its build found; null for an image. */
+    framework?: string | null;
+    /** What built it ("dockerfile", "railpack"…), "image" for an image that was pulled. */
+    builder?: string | null;
     /** The branch its code came from; missing from an older control plane. */
     branch?: string | null;
     finishedAt: string | null;
@@ -659,6 +666,8 @@ export interface OperationsData {
   health(): Promise<{ version: string } | null>;
   /** The status page's settings (spec 47.3). Throws the API's refusal. */
   statusPage(): Promise<StatusPageView>;
+  /** The page as visitors will get it, published or not (spec 60.6). */
+  statusPreview(): Promise<PublicStatusPage>;
   /** One page of the audit log (spec 49.7), with the query as the page's address holds it. */
   auditLog(query: string): Promise<AuditLogView>;
   /** The copies of the audit log and who may change them (spec 52). */
@@ -770,6 +779,8 @@ export interface StatusPageServiceView {
   checks: string;
   state: "up" | "down" | "nodata";
   stateText: string;
+  /** Why it has no status; null while it's up or down. */
+  waiting: StatusWaiting | null;
   cause: string | null;
   uptime: number | null;
   uptimeText: string;

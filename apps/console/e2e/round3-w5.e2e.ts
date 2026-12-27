@@ -119,7 +119,7 @@ describe("old addresses (G1-03, G1-04)", () => {
       [`/${workspace}/dashboard/monitoring`, `/${workspace}/dashboard/settings`],
       [
         `/${workspace}/dashboard/traefik?server=host`,
-        `/${workspace}/dashboard/settings/router-files?server=host`,
+        `/${workspace}/dashboard/servers/traefik?server=host`,
       ],
       [`/${workspace}/dashboard/home`, `/${workspace}/dashboard/agent`],
       [`/${workspace}/dashboard/get-started`, `/${workspace}/dashboard/agent`],

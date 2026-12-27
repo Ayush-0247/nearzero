@@ -16,6 +16,21 @@
     padding: 56px 20px 32px;
   }
 
+  /* Above a page that isn't public yet, for the people who may publish it (60.6). */
+  .nz-statuspage-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-muted);
+    color: var(--nz-text);
+  }
+
   .nz-statuspage-head {
     display: flex;
     flex-direction: column;
@@ -332,166 +347,55 @@
     padding: 16px;
   }
 
-  /* At a glance: a small picture of the public page beside the facts about it. */
-  .nz-sp-overview {
-    display: grid;
-    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
-    align-items: start;
-    gap: 16px 28px;
+  /* Whether it's public: the page's title and address, with the one thing to do at the right. */
+  .nz-sp-live {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
     min-width: 0;
     padding: 16px;
   }
 
-  .nz-sp-preview {
-    min-width: 0;
-    margin: 0;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
-    background: var(--nz-bg);
-    overflow: hidden;
-  }
-
-  .nz-sp-preview-bar {
+  .nz-sp-live-main {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-    padding: 7px 10px;
-    border-bottom: 1px solid var(--nz-line);
-  }
-
-  .nz-sp-preview-lights {
-    display: inline-flex;
-    flex: none;
+    flex-direction: column;
     gap: 4px;
-  }
-
-  .nz-sp-preview-lights i {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--nz-line-strong, var(--nz-line));
-  }
-
-  .nz-sp-preview-url {
     min-width: 0;
-    color: var(--nz-text-dim);
-    font-size: 11px;
-    overflow-wrap: anywhere;
   }
 
-  .nz-sp-preview-page {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 14px 14px 12px;
-  }
-
-  .nz-sp-preview-title {
-    margin: 0;
-    font-weight: 500;
-    color: var(--nz-text);
-    overflow-wrap: anywhere;
-  }
-
-  .nz-sp-preview-overall {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-    padding: 7px 10px;
-    border-radius: 6px;
-    background: var(--nz-muted);
-    color: var(--nz-text);
-  }
-
-  .nz-sp-preview-list {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .nz-sp-preview-list li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    padding: 5px 2px;
-  }
-
-  .nz-sp-preview-name {
-    min-width: 0;
-    color: var(--nz-text);
-    overflow-wrap: anywhere;
-  }
-
-  .nz-sp-preview-uptime {
-    margin-left: auto;
-    color: var(--nz-text-dim);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .nz-sp-preview-more,
-  .nz-sp-preview-empty {
-    margin: 0;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-sp-dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--nz-idle-dot);
-  }
-
-  .nz-sp-tone--up .nz-sp-dot {
-    background: var(--nz-ok-dot);
-  }
-
-  .nz-sp-tone--down .nz-sp-dot {
-    background: var(--nz-fail-dot);
-  }
-
-  .nz-sp-glance {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    min-width: 0;
-    margin: 0;
-  }
-
-  .nz-sp-glance dt {
-    color: var(--nz-text-dim);
-  }
-
-  .nz-sp-glance dd {
+  .nz-sp-live-title {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 10px;
-    min-width: 0;
-    margin: 3px 0 0;
-    color: var(--nz-text);
+    margin: 0;
   }
 
-  .nz-sp-glance-url {
+  .nz-sp-live-name {
     min-width: 0;
+    font-weight: 500;
     overflow-wrap: anywhere;
   }
 
-  .nz-sp-card-head--row {
-    flex-direction: row;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
+  .nz-sp-live-address {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 
-  .nz-sp-card-head--row .nz-sp-card-title + p {
-    margin-top: 4px;
+  .nz-sp-live-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-sp-start {
+    padding: 48px 16px;
   }
 
   .nz-sp-card-title {
@@ -582,24 +486,23 @@
     color: var(--nz-text);
   }
 
-  /* The services: name and what's checked, status and uptime, label, and the row's buttons. */
+  /* The services: name and where it is, status, uptime, and the row's menu. */
   .nz-sp-list {
-    margin: 0;
+    margin: 0 0 -8px;
     padding: 0;
     list-style: none;
   }
 
-  /* The publish switch opens the form. */
-  .nz-sp-form > .nz-switch-row {
-    padding-top: 0;
-  }
-
   .nz-sp-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) minmax(0, 13rem) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 13rem) 8rem auto;
     align-items: center;
-    gap: 8px 16px;
+    gap: 4px 16px;
     padding: 8px 0;
+  }
+
+  .nz-sp-row + .nz-sp-row {
+    border-top: 1px solid var(--nz-line);
   }
 
   .nz-sp-row-main {
@@ -631,11 +534,9 @@
   }
 
   .nz-sp-row-uptime {
-    overflow-wrap: anywhere;
-  }
-
-  .nz-sp-row-label .nz-input {
-    width: 100%;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .nz-sp-row-actions {
@@ -697,57 +598,45 @@
     margin: 0;
   }
 
-  @media (max-width: 1023.98px) {
-    .nz-sp-row {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .nz-sp-row-state {
-      grid-column: 1;
-      flex-direction: row;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px 10px;
-    }
-
-    .nz-sp-row-label {
-      grid-column: 1;
-    }
-
-    .nz-sp-row-actions {
-      grid-column: 2;
-      grid-row: 1 / span 3;
-      align-self: start;
-    }
-  }
-
   @media (max-width: 767.98px) {
     .nz-sp-card,
-    .nz-sp-overview {
+    .nz-sp-live {
       padding: 12px;
     }
 
-    .nz-sp-overview {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .nz-sp-card-head--row {
+    .nz-sp-live {
       flex-direction: column;
+      align-items: stretch;
     }
 
     .nz-sp-domain-actions {
       margin-left: 0;
     }
 
-    /* One column on phones: the name, state and label use the full width, the buttons last. */
+    /* Two lines on phones: the name with its menu, then the status with the uptime beside it. */
     .nz-sp-row {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .nz-sp-row-main {
+      grid-column: 1;
+      grid-row: 1;
     }
 
     .nz-sp-row-actions {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .nz-sp-row-state {
       grid-column: 1;
-      grid-row: auto;
-      justify-content: flex-start;
+      grid-row: 2;
+    }
+
+    .nz-sp-row-uptime {
+      grid-column: 2;
+      grid-row: 2;
+      align-self: start;
     }
   }
 

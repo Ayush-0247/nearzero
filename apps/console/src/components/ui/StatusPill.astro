@@ -18,6 +18,9 @@ interface Props {
   "data-service-status"?: string;
   /** The status this page was drawn with: when that changes, the page draws itself again. */
   "data-service-was"?: string;
+  /** The service a domain's card answers for, and its kind: kept current the same way. */
+  "data-domain-status"?: string | undefined;
+  "data-domain-kind"?: string | undefined;
 }
 
 const { status, label, kind = "label", class: className, title, ...rest } = Astro.props;

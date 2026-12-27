@@ -6,7 +6,7 @@ import { twoFactorResetNotice } from "../email/messages.ts";
 import { addressMailRoute } from "../email/transport.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { setVouchedEmail } from "../identity/email-confirmation.ts";
-import { displayName } from "../identity/names.ts";
+import { displayName, splitFullName } from "../identity/names.ts";
 import {
   avatarImageIds,
   createPerson,
@@ -20,6 +20,17 @@ import { confirmOwnPassword } from "../identity/profile.ts";
 import { endOtherSessions } from "../identity/sessions.ts";
 import { disableTwoFactor } from "../identity/two-factor.ts";
 import type { ControlServices } from "../services.ts";
+import { membershipRole } from "../workspaces/workspaces.ts";
+import {
+  bringBack,
+  mayChangeAccount,
+  outranks,
+  requireAccountReach,
+  resetPassword,
+  serverRoles,
+  setName,
+  usedWorkspaces,
+} from "./accounts.ts";
 import { checkPolicyIds, MEMBER_LIMIT_REACHED, memberCount } from "./invitations.ts";
 import { checkCustomRole } from "./roles.ts";
 import { type PersonThing, stoppedView, thingsRunningFor } from "./stopped.ts";
@@ -37,6 +48,8 @@ export interface MemberView {
   emailConfirmed: boolean;
   /** Whether the account uses two-factor; null for viewers who can't manage sign-in (spec 49.3). */
   twoFactor: boolean | null;
+  /** What the viewer may change about their account (spec 60.4). */
+  can: { name: boolean; password: boolean; email: boolean; twoFactor: boolean };
   /** For the note under each role: "Everything", the policy names, or "Only what's granted to them". */
   access: { everything: boolean; policies: { id: string; name: string }[]; direct: boolean };
   /**
@@ -54,7 +67,7 @@ export async function listMembers(
   await actor.access.require("members.see");
   const { db } = services;
   const workspaceId = actor.workspace.id;
-  const [rows, attachments, direct] = await Promise.all([
+  const [rows, attachments, direct, mayEmail] = await Promise.all([
     db
       .selectFrom("membership as m")
       .innerJoin("person as p", "p.id", "m.person_id")
@@ -85,11 +98,13 @@ export async function listMembers(
       .select("person_id")
       .where("workspace_id", "=", workspaceId)
       .execute(),
+    canSetMemberEmail(services, actor),
   ]);
-  const images = await avatarImageIds(
-    db,
-    rows.map((row) => row.id),
-  );
+  const everyone = rows.map((row) => row.id);
+  const [images, onServer] = await Promise.all([
+    avatarImageIds(db, everyone),
+    serverRoles(db, [...everyone, actor.personId]),
+  ]);
   const directIds = new Set(direct.map((row) => row.person_id));
   // What each one's removal would stop, for the removal dialog (32.28f).
   const stops = actor.access.can("members.manage")
@@ -103,6 +118,11 @@ export async function listMembers(
   const seesTwoFactor = actor.access.can("security.manage");
   return rows.map((row) => {
     const everything = row.role !== "member";
+    // The people a role change reaches, short of those who administer the server (60.4).
+    const reach =
+      row.id !== actor.personId &&
+      outranks(actor.role, row.role) &&
+      mayChangeAccount(onServer, actor.personId, row.id);
     return {
       person: summarizePerson(row, images.has(row.id)),
       role: row.role,
@@ -114,6 +134,12 @@ export async function listMembers(
       isYou: row.id === actor.personId,
       emailConfirmed: row.email_verified_at !== null,
       twoFactor: seesTwoFactor ? row.two_factor : null,
+      can: {
+        name: reach && actor.access.can("members.set-name"),
+        password: reach && actor.access.can("members.reset-password"),
+        email: reach && mayEmail,
+        twoFactor: reach && row.two_factor && actor.access.can("members.reset-two-factor"),
+      },
       access: {
         everything,
         policies: everything
@@ -356,6 +382,7 @@ export async function setMemberEmail(
       "Only the workspace owner can change an admin's email address. Ask the owner to make this change.",
     );
   }
+  await requireAccountReach(db, actor, target.id);
   const result = await setVouchedEmail(services, target.id, email, {
     actor: auditActor(actor),
     workspaceId,
@@ -396,6 +423,7 @@ export async function resetMemberTwoFactor(
       "Only the workspace owner can reset an admin's two-factor sign-in. Ask the owner to do it.",
     );
   }
+  await requireAccountReach(db, actor, target.id);
   const name = displayName(target);
   await confirmOwnPassword(services, actor.personId, password);
   if (!(await disableTwoFactor(db, target.id))) {
@@ -421,7 +449,38 @@ export async function resetMemberTwoFactor(
   return { email: target.email, name, sessionsEnded };
 }
 
+/** Gives a member a new password; the reply carries what to send them, never the password. */
+export async function resetMemberPassword(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  personId: string,
+  password: string,
+): Promise<{ email: string; name: string; sessionsEnded: number; address: string | null }> {
+  await actor.access.require("members.reset-password");
+  const target = await targetMembership(services.db, actor.workspace.id, personId);
+  const { sessionsEnded } = await resetPassword(services, actor, target, password);
+  return {
+    email: target.email,
+    name: displayName(target),
+    sessionsEnded,
+    address: services.consoleUrl(),
+  };
+}
+
+/** Gives a member a name, or corrects it. */
+export async function setMemberName(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  personId: string,
+  name: string,
+): Promise<{ name: string }> {
+  await actor.access.require("members.set-name");
+  const target = await targetMembership(services.db, actor.workspace.id, personId);
+  return setName(services, actor, target, name);
+}
+
 export interface AddWithPasswordInput {
+  name?: string | null;
   email: string;
   role: "admin" | "member";
   customRoleId?: string | null;
@@ -429,10 +488,31 @@ export interface AddWithPasswordInput {
   password: string;
 }
 
+/** Why an address can't be added with a password: it is in use, here or in another workspace. */
+function addressInUse(email: string, where: "here" | "elsewhere"): AppError {
+  return where === "here"
+    ? new AppError(
+        "conflict",
+        `${email} is already in this workspace. To give them a new password, choose Reset password in their menu.`,
+        { fields: { email: "They're already in this workspace." } },
+      )
+    : new AppError(
+        "conflict",
+        `${email} already has an account on this server and uses it in another workspace. Choose Send invitation instead: they join with the password they have.`,
+        {
+          fields: {
+            email:
+              "They already use another workspace here. Choose Send invitation: they join with the password they have.",
+          },
+        },
+      );
+}
+
 /**
- * Creates an account with a password an administrator chose (spec 04 4.7): only owners and
+ * Adds someone with a password an administrator chose (spec 04 4.7, 60.1): only owners and
  * admins of this workspace who are instance administrators, and only on a workspace with a real
- * name. The person finishes their profile on first sign-in.
+ * name. An address nobody has gets a new account. Someone who was removed and uses no other
+ * workspace gets theirs back with the new password. Anyone else is in use and is invited instead.
  */
 export async function addWithPassword(
   services: ControlServices,
@@ -448,40 +528,53 @@ export async function addWithPassword(
       "Give this workspace its own name before adding people with a password.",
     );
   }
-  if (await findPersonByEmail(db, input.email)) {
-    throw new AppError(
-      "conflict",
-      `${input.email} already has an account on this server. Send an invitation instead, so they can accept it.`,
-      { fields: { email: "This email already has an account on this server." } },
-    );
-  }
+  const requireFree = async (at: Db, personId: string) => {
+    if (await membershipRole(at, workspaceId, personId)) throw addressInUse(input.email, "here");
+    if ((await usedWorkspaces(at, personId, workspaceId)).length > 0) {
+      throw addressInUse(input.email, "elsewhere");
+    }
+  };
+  const known = await findPersonByEmail(db, input.email);
+  if (known) await requireFree(db, known.id);
   const policyIds = await checkPolicyIds(db, workspaceId, input.role, input.policyIds);
   if ((await memberCount(db, workspaceId)) >= MEMBER_LIMIT) {
     throw new AppError("conflict", MEMBER_LIMIT_REACHED);
   }
   const passwordHash = await services.passwords.hash(input.password);
-  const alreadyHasAccount = new AppError(
-    "conflict",
-    `${input.email} already has an account on this server. Send an invitation instead, so they can accept it.`,
-    { fields: { email: "This email already has an account on this server." } },
-  );
-  // Two adds of the same address at once: the second gets the same answer as a later one (B1-65).
-  const { personId, customRole } = await db
+  const name = input.name ? splitFullName(input.name) : null;
+  const { personId, customRole, broughtBack } = await db
     .transaction()
     .execute(async (trx) => {
       const given = await checkCustomRole(trx, workspaceId, input.customRoleId);
-      const created = await createPerson(trx, {
-        email: input.email,
-        passwordHash,
-        // An instance administrator vouches for the address.
-        emailVerified: true,
-        onboardingStep: "name",
-      });
+      // Locked, so two adds of the same person at once come one after the other.
+      const existing = await trx
+        .selectFrom("person")
+        .selectAll()
+        .where("email", "=", input.email)
+        .forUpdate()
+        .executeTakeFirst();
+      let id: string;
+      if (existing) {
+        await requireFree(trx, existing.id);
+        await bringBack(trx, existing, { passwordHash, name: input.name ?? null });
+        id = existing.id;
+      } else {
+        const created = await createPerson(trx, {
+          email: input.email,
+          passwordHash,
+          // An instance administrator vouches for the address.
+          emailVerified: true,
+          firstName: name?.firstName,
+          lastName: name?.lastName || null,
+          onboardingStep: name ? null : "name",
+        });
+        id = created.personId;
+      }
       await trx
         .insertInto("membership")
         .values({
           workspace_id: workspaceId,
-          person_id: created.personId,
+          person_id: id,
           role: input.role,
           custom_role_id: given?.id ?? null,
         })
@@ -489,7 +582,7 @@ export async function addWithPassword(
       await trx
         .updateTable("person")
         .set({ last_workspace_id: workspaceId })
-        .where("id", "=", created.personId)
+        .where("id", "=", id)
         .execute();
       if (policyIds.length > 0) {
         await trx
@@ -498,23 +591,37 @@ export async function addWithPassword(
             policyIds.map((policyId) => ({
               policy_id: policyId,
               workspace_id: workspaceId,
-              person_id: created.personId,
+              person_id: id,
               attached_by: actor.personId,
             })),
           )
           .execute();
       }
-      return { personId: created.personId, customRole: given };
+      // An invitation still waiting for them has nothing left to ask.
+      await trx
+        .updateTable("invitation")
+        .set({ status: "accepted", closed_at: sql<Date>`now()`, accepted_by: id })
+        .where("workspace_id", "=", workspaceId)
+        .where("email", "=", input.email)
+        .where("status", "=", "pending")
+        .execute();
+      return { personId: id, customRole: given, broughtBack: existing !== undefined };
     })
     .catch((error: unknown) => {
-      if (isDuplicateEmail(error)) throw alreadyHasAccount;
+      // Two adds of the same new address at once: the second finds them here (B1-65).
+      if (isDuplicateEmail(error)) throw addressInUse(input.email, "here");
       throw error;
     });
   await recordAudit(db, services.log, auditActor(actor), {
     action: "member.added-with-password",
     workspaceId,
     target: { kind: "person", id: personId },
-    details: { email: input.email, role: customRole?.name ?? input.role, policyIds },
+    details: {
+      email: input.email,
+      role: customRole?.name ?? input.role,
+      policyIds,
+      ...(broughtBack ? { broughtBack } : {}),
+    },
   });
   const member = (await listMembers(services, actor)).find((item) => item.person.id === personId);
   if (!member) throw new Error("The new member could not be read back.");

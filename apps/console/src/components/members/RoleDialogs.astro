@@ -1,15 +1,18 @@
 ---
 import { EVERYDAY_RIGHT_KEYS, EVERYDAY_RIGHTS, ROLE_LIMITS } from "@nearzero/shared";
+import { ROLE_STARTS } from "../../lib/role-starts.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
+import Fold from "../ui/Fold.astro";
 import FormError from "../ui/FormError.astro";
 import InfoTip from "../ui/InfoTip.astro";
 import CapabilityGroups from "./CapabilityGroups.astro";
 
 /**
- * A role's dialog and its delete confirmation (spec 51.9). Everything a plain member may do is
- * ticked in a new role, so making one starts with unticking; nothing ticked is a read only role.
+ * A role's dialog and its delete confirmation (spec 51.9, 60.5): a starting point, then one row
+ * per group with how much of it is allowed. A new role starts as a plain member's; nothing ticked
+ * is a read only role.
  */
 ---
 
@@ -34,36 +37,41 @@ import CapabilityGroups from "./CapabilityGroups.astro";
       maxlength={ROLE_LIMITS.descriptionMax}
       hint="Optional."
     />
-    <div class="nz-access">
-    <fieldset class="nz-access-section">
-      <legend class="nz-subtitle">
-        <span class="nz-with-tip">
-          With what they're given
-          <InfoTip
-            label="About these permissions"
-            size={12}
-            text="They always see the services they're given, with their deployments and logs. Tick what else they may do with them."
-          />
-        </span>
-      </legend>
-      <div class="nz-option-list nz-role-rights">
+    <fieldset class="nz-choice-list">
+      <legend class="nz-label">Start from</legend>
+      <div class="nz-segmented" data-role-starts>
         {
-          EVERYDAY_RIGHT_KEYS.map((key) => (
-            <div class="nz-role-right">
-              <label class="nz-check">
-                <input type="checkbox" value={key} data-role-permission />
-                <span>{EVERYDAY_RIGHTS[key].label}</span>
-              </label>
-              <InfoTip label={`About ${EVERYDAY_RIGHTS[key].label}`} size={12} text={EVERYDAY_RIGHTS[key].hint} />
-            </div>
+          ROLE_STARTS.map((start) => (
+            <label>
+              <input type="radio" name="start" value={start.id} data-role-start={start.permissions.join(" ")} />
+              <span>{start.label}</span>
+            </label>
           ))
         }
       </div>
     </fieldset>
-    <fieldset class="nz-access-section">
-      <legend class="nz-subtitle">Also allow</legend>
-      <CapabilityGroups fold />
-    </fieldset>
+    <div class="nz-folds nz-role-folds">
+      <Fold
+        title="With the services they're given"
+        info="They always see the services they're given, with their deployments and logs. Tick what else they may do with them."
+        data-role-everyday
+      >
+        <span slot="actions" class="nz-fold-value" data-role-everyday-count></span>
+        <div class="nz-option-list nz-role-rights">
+          {
+            EVERYDAY_RIGHT_KEYS.map((key) => (
+              <div class="nz-role-right">
+                <label class="nz-check">
+                  <input type="checkbox" value={key} data-role-permission />
+                  <span>{EVERYDAY_RIGHTS[key].label}</span>
+                </label>
+                <InfoTip label={`About ${EVERYDAY_RIGHTS[key].label}`} size={12} text={EVERYDAY_RIGHTS[key].hint} />
+              </div>
+            ))
+          }
+        </div>
+      </Fold>
+      <CapabilityGroups rows />
     </div>
     <p class="nz-dim" role="status" data-role-readonly hidden>
       This role is read only: they see what they're given and change nothing.

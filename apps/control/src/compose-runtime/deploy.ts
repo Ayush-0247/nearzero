@@ -16,11 +16,10 @@ import {
   DeployFailure,
   liveButLine,
   type PipelineContext,
-  routeKey,
-  routePrefix,
   writeLateNotes,
 } from "../deploys/pipeline.ts";
 import { type DeployOutcome, markBuilding } from "../deploys/queue.ts";
+import { routeKey, routePrefix } from "../deploys/route-keys.ts";
 import { movedNotFinalized } from "../migration/moves.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";

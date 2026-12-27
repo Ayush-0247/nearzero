@@ -82,11 +82,13 @@ export type ServiceStatus = (typeof SERVICE_STATUSES)[number];
 
 /**
  * How a running service does right now, by its containers and its server: "running" is what
- * Nearzero last did with it, this is what became of it since (spec 5.2). "restarting" and
- * "offline" are its server's.
+ * Nearzero last did with it, this is what became of it since (spec 5.2). "silent" runs, but
+ * accepts no connections where its address sends them, so visitors get Bad Gateway (spec 60.10).
+ * "restarting" and "offline" are its server's.
  */
 export const SERVICE_LIVE = [
   "up",
+  "silent",
   "starting",
   "unhealthy",
   "down",

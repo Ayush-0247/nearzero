@@ -239,20 +239,23 @@ describe("one server for everything (spec 58)", () => {
     expect(await card.textContent()).toContain("Ready");
     expect(await page.getByRole("button", { name: "Use this server" }).count()).toBe(0);
     await card.getByRole("link", { name: "Settings" }).click();
-    await page.locator("#nz-host-deploys-switch").waitFor();
+    await page.locator("[data-host-deploys]").waitFor();
   }, 60_000);
 
-  test("the switch under Settings turns it off and on, and the forms follow", async () => {
+  test("the choice under Settings turns it off and on, and the forms follow", async () => {
     await everywhere("/acme/dashboard/settings", "about", async (target) => {
       await target.locator("#nz-about-host").scrollIntoViewIfNeeded();
     });
     await open(page, "/acme/dashboard/settings");
-    const toggle = page.locator("#nz-host-deploys-switch");
-    expect(await toggle.isChecked()).toBe(true);
-    await toggle.click();
+    const here = page.getByRole("radio", { name: "Apps can run here" });
+    const alone = page.getByRole("radio", { name: "Only Nearzero runs here" });
+    expect(await here.isChecked()).toBe(true);
+    // One workspace: nothing to choose between.
+    expect(await page.locator("[data-host-allow]").count()).toBe(0);
+    await alone.check();
     await toast("New apps no longer go on this server");
     await page.reload();
-    expect(await toggle.isChecked()).toBe(false);
+    expect([await here.isChecked(), await alone.isChecked()]).toEqual([false, true]);
     // Turned on from a workspace, that workspace may use the server: its own switch follows.
     const { workspace } = await api.call<{ workspace: { id: string } }>("POST", "/workspaces", {
       name: "Studio",
@@ -265,12 +268,13 @@ describe("one server for everything (spec 58)", () => {
     await api.call("POST", `/workspaces/${workspace.id}/switch`);
     await open(page, "/studio/dashboard/settings");
     const allowed = page.locator(`#nz-host-allow-${workspace.id}`);
-    expect(await allowed.isChecked()).toBe(false);
-    await toggle.click();
+    expect(await allowed.count()).toBe(0);
+    await here.check();
     await toast("Apps can run on this server now");
     expect(await allowed.isChecked()).toBe(true);
-    await toggle.click();
+    await alone.check();
     await toast("New apps no longer go on this server");
+    await allowed.waitFor({ state: "detached" });
     await api.call("POST", `/workspaces/${acme}/switch`);
     const dialog = await openDatabase();
     await dialog.getByLabel("Name", { exact: true }).fill("cache");

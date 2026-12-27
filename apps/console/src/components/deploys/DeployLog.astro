@@ -4,8 +4,9 @@ import Icon from "../ui/Icon.astro";
 
 /**
  * A deployment's log viewer (spec 6.1, 11.2): Copy ("Logs copied"), "Find in logs", "Load all"
- * when only the last 500 lines are shown, and the failure note. client/deploy-log.ts fills and
- * follows it; `autostart` starts it as the page loads.
+ * when only the last 500 lines are shown, and the failure note. With `full` those sit in a row
+ * above the log; without it there is only Copy, an icon in the log's top right corner (spec
+ * 60.11). client/deploy-log.ts fills and follows it; `autostart` starts it as the page loads.
  */
 interface Props {
   deploymentId?: string;
@@ -35,26 +36,29 @@ const {
   data-live={live ? "true" : undefined}
   data-log-empty
 >
-  <div class="nz-log-tools">
-    {
-      full && (
+  {
+    full && (
+      <div class="nz-log-tools">
         <label class="nz-input-icon nz-log-find">
           <span class="nz-visually-hidden">Find in logs</span>
           <Icon name="search" />
           <input type="search" class="nz-input" placeholder="Find in logs" data-log-find autocomplete="off" />
         </label>
-      )
-    }
-    {full && <span class="nz-small nz-dim" data-log-find-count aria-live="polite"></span>}
-    <span class="flex-1"></span>
-    {full && <Button variant="ghost" data-log-all hidden>Load all</Button>}
-    <Button variant="outline" icon="copy" data-log-copy>Copy</Button>
-  </div>
+        <span class="nz-small nz-dim" data-log-find-count aria-live="polite"></span>
+        <span class="flex-1"></span>
+        <Button variant="ghost" data-log-all hidden>Load all</Button>
+        <Button variant="outline" icon="copy" data-log-copy>Copy</Button>
+      </div>
+    )
+  }
   <button type="button" class="nz-log-failure" data-log-failure hidden>
     <Icon name="alert" />
     <span data-log-failure-text></span>
   </button>
-  <div class="nz-log" role="log" aria-label={label} tabindex="0" data-log-lines>
-    <div class="nz-log-line nz-dim">Waiting for logs…</div>
+  <div class="nz-log-box" data-corner={full ? undefined : ""}>
+    <div class="nz-log" role="log" aria-label={label} tabindex="0" data-log-lines>
+      <div class="nz-log-line nz-dim">Waiting for logs…</div>
+    </div>
+    {!full && <Button variant="icon" icon="copy" label="Copy the log" class="nz-log-corner" data-log-copy />}
   </div>
 </div>

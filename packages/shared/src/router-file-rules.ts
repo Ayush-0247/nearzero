@@ -43,10 +43,12 @@ export function routerFileNameProblem(name: string): string | null {
 }
 
 export const ROUTER_FILE_MESSAGES = {
+  about:
+    "Traefik sends each request that reaches this server to the right app. These are its configuration files. Nearzero writes them for you, so you rarely need to open them.",
   warning:
-    "Adding invalid configuration to existing files can break your router, and every app and hostname behind it with it. Nearzero checks each file before saving it.",
+    "Nearzero checks a file before saving it, but a wrong rule can still stop every app on this server from answering.",
   managed: "Managed by Nearzero; changes are overwritten on the next deploy.",
   saved: "Router config updated",
   toml: "TOML files are shown read-only. Edit router configuration in YAML files.",
-  empty: "The router's folder has no configuration files yet.",
+  empty: "No configuration files yet.",
 } as const;

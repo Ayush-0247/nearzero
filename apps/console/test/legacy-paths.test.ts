@@ -33,7 +33,7 @@ describe("old addresses", () => {
     expect(movedSettingsPath("acme", "users")).toBe("/acme/dashboard/settings/members");
     expect(movedSettingsPath("acme", "agent")).toBe("/acme/dashboard/settings/agent-policies");
     expect(movedSettingsPath("acme", "notifications")).toBe("/acme/dashboard/settings/channels");
-    expect(movedSettingsPath("acme", "traefik")).toBe("/acme/dashboard/settings/router-files");
+    expect(movedSettingsPath("acme", "traefik")).toBe("/acme/dashboard/servers/traefik");
     expect(movedSettingsPath("acme", "nothing-like-it")).toBeNull();
   });
 
@@ -91,7 +91,7 @@ describe("old addresses", () => {
     expect(movedDashboardPage("acme", "about-nearzero")).toBe("/acme/dashboard/settings");
     expect(movedDashboardPage("acme", "monitoring")).toBe("/acme/dashboard/settings");
     expect(movedDashboardPage("acme", "traefik", "?server=s1")).toBe(
-      "/acme/dashboard/settings/router-files?server=s1",
+      "/acme/dashboard/servers/traefik?server=s1",
     );
     expect(movedDashboardPage("acme", "home")).toBe("/acme/dashboard/agent");
     expect(movedDashboardPage("acme", "get-started")).toBe("/acme/dashboard/agent");
@@ -103,7 +103,7 @@ describe("old addresses", () => {
     });
     expect(legacyDashboardTarget("traefik", "?server=s1", "acme")).toEqual({
       kind: "redirect",
-      to: "/acme/dashboard/settings/router-files?server=s1",
+      to: "/acme/dashboard/servers/traefik?server=s1",
     });
     expect(legacyPublicTarget("/setup", "")).toBe("/sign-in");
     expect(legacyPublicTarget("/setup/owner", "")).toBe("/sign-in");

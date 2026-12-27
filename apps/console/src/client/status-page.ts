@@ -125,11 +125,15 @@ async function refresh(): Promise<void> {
   const url = root?.dataset.statusJson;
   if (!url) return;
   try {
-    const response = await fetch(url, { cache: "no-store", credentials: "omit" });
+    // Only the preview of a page that isn't public asks as the person signed in.
+    const credentials = root?.hasAttribute("data-status-preview") ? "same-origin" : "omit";
+    const response = await fetch(url, { cache: "no-store", credentials });
     if (!response.ok) return;
-    const body = (await response.json()) as { page?: PublicStatusPage };
+    const body = (await response.json()) as { page?: PublicStatusPage; preview?: boolean };
     if (!body.page) return;
     page = body.page;
+    // Published while its preview was open.
+    if (!body.preview) root?.querySelector("[data-status-note]")?.remove();
     hideTip();
     draw(page);
   } catch {

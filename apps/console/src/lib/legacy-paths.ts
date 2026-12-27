@@ -20,7 +20,7 @@ const SETTINGS_MOVES: Record<string, string> = {
   destinations: "settings/backups",
   "ssh-keys": "servers?tab=ssh-keys",
   servers: "servers",
-  traefik: "settings/router-files",
+  traefik: "servers/traefik",
   git: "settings/git-providers",
   "api-keys": "settings/api-keys",
 };
@@ -109,14 +109,14 @@ export function legacyPublicTarget(pathname: string, search: string): string | n
 
 /**
  * 0.1.79's own addresses for pages that live elsewhere in 1.0 (31a G1-03), relative to
- * `/<workspace>/dashboard/`: About Nearzero is Settings, Traefik is Settings → Traefik, the old
+ * `/<workspace>/dashboard/`: About Nearzero is Settings, Traefik is a server's Traefik page (spec 60.8), the old
  * Monitoring page is About Nearzero, and Home and Get started are the Agent. 1.4's Status page
  * moved from the main menu into Settings (spec 47.3).
  */
 const PAGE_MOVES: Record<string, string> = {
   "about-nearzero": "settings",
   monitoring: "settings",
-  traefik: "settings/router-files",
+  traefik: "servers/traefik",
   home: "agent",
   "get-started": "agent",
   "status-page": "settings/status-page",

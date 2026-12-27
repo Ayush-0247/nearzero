@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { AGENT_POLICY_DESCRIPTIONS, defaultAgentPolicies } from "@nearzero/shared";
 import {
+  AGENT_POLICY_DESCRIPTIONS,
+  defaultAgentPolicies,
+  EVERYDAY_RIGHT_KEYS,
+} from "@nearzero/shared";
+import {
+  accessCell,
   accessNote,
   capabilitySummary,
   fromLabel,
@@ -10,13 +15,16 @@ import {
   invitationStatus,
   joinNames,
   projectScopeSummary,
+  roleExtrasText,
   roleLabel,
   rolePermissionsText,
+  roleServicesText,
   roleSummary,
   serverScopeSummary,
   thingsScopeSummary,
 } from "../src/lib/access-text.ts";
 import {
+  dropEmptyParents,
   emptyScope,
   grantSources,
   scopeFromTicked,
@@ -25,6 +33,7 @@ import {
   tickedFromScope,
   toggleNode,
 } from "../src/lib/access-tree.ts";
+import { everydayCount } from "../src/lib/add-user.ts";
 import {
   applySwitch,
   changedSwitches,
@@ -51,7 +60,16 @@ import {
   signInPath,
 } from "../src/lib/next-step.ts";
 import { GENERATED_LENGTH, generatePassword, PASSWORD_ALPHABET } from "../src/lib/passwords.ts";
-import { SETTINGS_ENTRIES, settingsPath, settingsVisibility } from "../src/lib/routes.ts";
+import { roleStart } from "../src/lib/role-starts.ts";
+import {
+  aboutPath,
+  SETTINGS_ENTRIES,
+  SETTINGS_GROUPS,
+  seesTraefikFiles,
+  settingsPath,
+  settingsVisibility,
+  traefikPath,
+} from "../src/lib/routes.ts";
 
 const NOW = new Date("2026-11-25T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -137,7 +155,10 @@ describe("policy cards and access notes (spec 04 4.7)", () => {
       "Reaches everything",
     );
     expect(accessNote({ role: "admin", access })).toBe("Reaches everything");
-    expect(accessNote({ role: "member", access })).toBe("Reaches only what's granted to them");
+    expect(accessNote({ role: "member", access })).toBe("Nothing given to them yet");
+    expect(accessNote({ role: "member", access: { ...access, direct: true } })).toBe(
+      "Reaches what's given to them directly",
+    );
     expect(
       accessNote({ role: "member", access: { ...access, policies: [{ id: "1", name: "Dev" }] } }),
     ).toBe("Dev");
@@ -147,6 +168,47 @@ describe("policy cards and access notes (spec 04 4.7)", () => {
         access: { ...access, direct: true, policies: [{ id: "1", name: "Dev" }] },
       }),
     ).toBe("Dev, and direct grants");
+  });
+
+  test("the Access column says what someone reaches, or that it's nothing yet (spec 60.2)", () => {
+    const access = { everything: false, policies: [], direct: false };
+    const having = (...names: string[]) => ({
+      ...access,
+      policies: names.map((name) => ({ id: name, name })),
+    });
+    expect(accessCell({ role: "owner", access })).toBe("Everything");
+    expect(accessCell({ role: "admin", access })).toBe("Everything");
+    expect(accessCell({ role: "member", access })).toBeNull();
+    expect(accessCell({ role: "member", access: { ...access, direct: true } })).toBe(
+      "Given directly",
+    );
+    expect(accessCell({ role: "member", access: having("Dev") })).toBe("Dev");
+    expect(accessCell({ role: "member", access: having("Dev", "Ops", "QA", "On call") })).toBe(
+      "Dev, Ops and 2 more",
+    );
+  });
+
+  test("a role's card: with their services, and what it adds (spec 60.5)", () => {
+    expect(roleServicesText([])).toBe("See the ones they're given");
+    expect(roleServicesText([...EVERYDAY_RIGHT_KEYS])).toBe(
+      "Everything, with the ones they're given",
+    );
+    expect(roleServicesText(["services.deploy", "projects.create"])).toBe(
+      "Deploy and run services",
+    );
+    expect(roleExtrasText(["services.deploy"])).toBe("Nothing extra");
+    expect(roleExtrasText(["services.deploy", "projects.create"])).toBe("Create projects");
+    expect(everydayCount(0, 7)).toBe("None");
+    expect(everydayCount(3, 7)).toBe("3 of 7");
+    expect(everydayCount(7, 7)).toBe("All 7");
+  });
+
+  test("the starting points of a new role, until a tick changes (spec 60.5)", () => {
+    expect(roleStart([...EVERYDAY_RIGHT_KEYS])).toBe("member");
+    expect(roleStart(["services.deploy"])).toBe("deploys");
+    expect(roleStart([])).toBe("read-only");
+    expect(roleStart(["services.deploy", "projects.create"])).toBeNull();
+    expect(roleStart(["agent.use"])).toBeNull();
   });
 
   test("invitation statuses", () => {
@@ -266,6 +328,72 @@ describe("the projects tree (spec 04 4.7)", () => {
     const one = grantSources(policies, new Set(["b"]));
     expect(one.get("capability:projects.create")).toEqual(["Ops"]);
     expect(one.has("all:servers")).toBe(false);
+  });
+
+  test("a project given whole marks everything in it; one given in part doesn't (spec 60.5)", () => {
+    const project = (id: string): ProjectTree => ({
+      id,
+      name: id,
+      environments: [
+        {
+          id: `${id}-live`,
+          name: "production",
+          services: [{ id: `${id}-web`, name: "web" }],
+        },
+      ],
+    });
+    const shape = shapeOf([project("whole"), project("part")]);
+    const policy = {
+      id: "a",
+      name: "Shop",
+      capabilities: [],
+      scope: {
+        ...emptyScope(),
+        projectIds: ["whole", "part"],
+        environmentIds: ["part-live"],
+        serviceIds: [],
+      },
+    };
+    const marked = grantSources([policy], new Set(["a"]), shape);
+    expect(marked.get("environment:whole-live")).toEqual(["Shop"]);
+    expect(marked.get("service:whole-web")).toEqual(["Shop"]);
+    // The environment named under it is whole in turn.
+    expect(marked.get("service:part-web")).toEqual(["Shop"]);
+    const oneService = grantSources(
+      [{ ...policy, scope: { ...policy.scope, serviceIds: ["part-other"] } }],
+      new Set(["a"]),
+      shape,
+    );
+    expect(oneService.get("environment:part-live")).toEqual(["Shop"]);
+  });
+
+  test("a parent nobody can untick leaves with its last child (spec 60.5)", () => {
+    const shape = shapeOf([
+      {
+        id: "p",
+        name: "p",
+        environments: [
+          {
+            id: "e",
+            name: "e",
+            services: [
+              { id: "s1", name: "s1" },
+              { id: "s2", name: "s2" },
+            ],
+          },
+        ],
+      },
+    ]);
+    const all = new Set<TreeKey>(["project:p", "environment:e", "service:s2"]);
+    const none = new Set<TreeKey>(["project:p", "environment:e"]);
+    // Something is still ticked under it: it stays.
+    expect(dropEmptyParents(shape, all, "service:s1", () => true)).toEqual(all);
+    expect(dropEmptyParents(shape, none, "service:s1", () => true)).toEqual(new Set());
+    // Only as far up as the locked ones go.
+    expect(dropEmptyParents(shape, none, "service:s1", (key) => key === "environment:e")).toEqual(
+      new Set<TreeKey>(["project:p"]),
+    );
+    expect(dropEmptyParents(shape, none, "service:s1", () => false)).toEqual(none);
   });
 });
 
@@ -594,19 +722,26 @@ describe("the hidden settings entries (spec 18.1)", () => {
     });
     expect(Object.values(visible).every(Boolean)).toBe(true);
     expect(Object.keys(visible)).toHaveLength(SETTINGS_ENTRIES.length);
-    expect(SETTINGS_ENTRIES.map((entry) => entry.label).slice(0, 5)).toEqual([
-      "About Nearzero",
-      "Profile",
-      "Domain",
-      "Members & access",
-      "Sign-in & security",
+    // In groups (spec 60.8): each entry is in one, and a group's entries stand together.
+    const grouped = SETTINGS_GROUPS.map((name) => [
+      name,
+      SETTINGS_ENTRIES.filter((entry) => entry.group === name).map((entry) => entry.label),
     ]);
+    expect(grouped).toEqual([
+      ["General", ["About Nearzero", "Profile", "Domain", "Status page"]],
+      [
+        "People and access",
+        ["Members & access", "Sign-in & security", "Agent policies", "API keys", "Audit log"],
+      ],
+      ["Connections", ["Git providers", "Backups", "Notifications"]],
+    ]);
+    expect(grouped.flatMap(([, labels]) => labels)).toEqual(
+      SETTINGS_ENTRIES.map((entry) => entry.label),
+    );
     expect(settingsPath("acme", "domain")).toBe("/acme/dashboard/settings/domain");
   });
 
   test("the status page sits in Settings for owners, admins and those allowed it (spec 48.3)", () => {
-    const labels = SETTINGS_ENTRIES.map((entry) => entry.label);
-    expect(labels.indexOf("Status page")).toBe(labels.indexOf("Backups") + 1);
     expect(settingsPath("acme", "status-page")).toBe("/acme/dashboard/settings/status-page");
     const admin = settingsVisibility({
       role: "admin",
@@ -657,7 +792,7 @@ describe("the hidden settings entries (spec 18.1)", () => {
     expect(administrator.domain).toBe(true);
   });
 
-  test("router files: instance administrators, owners and admins, and holders of See router files", () => {
+  test("a server's Traefik files: owners, admins and holders of See Traefik files, on the server's own page (spec 60.8)", () => {
     const admin = settingsVisibility({
       role: "admin",
       isInstanceAdmin: false,
@@ -665,22 +800,18 @@ describe("the hidden settings entries (spec 18.1)", () => {
       can: all,
     });
     // Owners and admins hold "See router files" for their own workspace's servers (spec 22.3).
-    expect(admin["router-files"]).toBe(true);
+    expect(seesTraefikFiles({ role: "admin", capabilities: [] })).toBe(true);
     expect(admin.members).toBe(true);
-    const member = settingsVisibility({
-      role: "member",
-      isInstanceAdmin: false,
-      capabilities: ["servers.manage"],
-      can,
-    });
-    expect(member["router-files"]).toBe(false);
-    const reader = settingsVisibility({
-      role: "member",
-      isInstanceAdmin: false,
-      capabilities: ["router-files.read"],
-      can,
-    });
-    expect(reader["router-files"]).toBe(true);
+    // Not an entry of the Settings menu any more, for anyone.
+    expect(Object.keys(admin)).not.toContain("router-files");
+    expect(seesTraefikFiles({ role: "member", capabilities: ["servers.manage"] })).toBe(false);
+    expect(seesTraefikFiles({ role: "member", capabilities: ["router-files.read"] })).toBe(true);
+    expect(traefikPath("acme", "s1", "web.yml")).toBe(
+      "/acme/dashboard/servers/traefik?server=s1&file=web.yml",
+    );
+    // The Nearzero host's are a part of About Nearzero.
+    expect(traefikPath("acme", "host")).toBe("/acme/dashboard/settings?view=traefik");
+    expect(aboutPath("acme")).toBe("/acme/dashboard/settings");
   });
 
   test("a member's capabilities open Git providers, Backups and Channels", () => {

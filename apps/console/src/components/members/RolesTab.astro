@@ -1,15 +1,19 @@
 ---
-import { roleSummary } from "../../lib/access-text.ts";
+import { EVERYDAY_RIGHT_KEYS } from "@nearzero/shared";
+import {
+  holdersSummary,
+  roleExtrasText,
+  rolePermissionsText,
+  roleServicesText,
+} from "../../lib/access-text.ts";
 import type { Member, WorkspaceRole } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import InfoTip from "../ui/InfoTip.astro";
-import Menu from "../ui/Menu.astro";
-import MenuItem from "../ui/MenuItem.astro";
-import TableWrap from "../ui/TableWrap.astro";
 
 /**
- * Members & access → Roles (spec 51.9): the three every workspace has, then the workspace's own,
- * each with what it can do and how many people have it.
+ * Members & access → Roles (spec 51.9, 60.5): one card per role, the three every workspace has
+ * first, each with what it lets people do, what it adds, and who has it. The cards look like
+ * Access policies' beside them.
  */
 interface Props {
   roles: WorkspaceRole[];
@@ -19,11 +23,34 @@ interface Props {
 
 const { roles, members, canManage } = Astro.props;
 const having = (role: Member["role"]) =>
-  members.filter((member) => member.role === role && !member.customRole).length;
+  members
+    .filter((member) => member.role === role && !member.customRole)
+    .map((member) => ({ name: member.person.name }));
 const builtIn = [
-  { name: "Owner", can: "Everything", people: having("owner") },
-  { name: "Admin", can: "Everything", people: having("admin") },
-  { name: "Member", can: "Everything, with what they're given", people: having("member") },
+  {
+    id: "owner",
+    name: "Owner",
+    text: "Runs the workspace. This role can't be given away.",
+    services: "Everything, in every project",
+    extras: "Manage people, servers and settings, and read everyone's Agent sessions",
+    people: having("owner"),
+  },
+  {
+    id: "admin",
+    name: "Admin",
+    text: "Reaches everything and manages people.",
+    services: "Everything, in every project",
+    extras: "Manage people, servers and settings",
+    people: having("admin"),
+  },
+  {
+    id: "member",
+    name: "Member",
+    text: "Works on what they're given and sees nothing else.",
+    services: roleServicesText(EVERYDAY_RIGHT_KEYS),
+    extras: "What their policies add",
+    people: having("member"),
+  },
 ];
 ---
 
@@ -39,71 +66,60 @@ const builtIn = [
     </span>
     {canManage && <Button variant="primary" data-role-new>New role</Button>}
   </div>
-  <TableWrap label="Roles">
-    <thead>
-      <tr>
-        <th>Role</th>
-        <th class="nz-col-optional">Can</th>
-        <th>People</th>
-        <th class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
-      </tr>
-    </thead>
-    <tbody>
-      {
-        builtIn.map((role) => (
-          <tr>
-            <td><p class="font-medium">{role.name}</p></td>
-            <td class="nz-col-optional nz-dim">{role.can}</td>
-            <td class="nz-dim">{role.people}</td>
-            <td class="nz-cell-actions" />
-          </tr>
-        ))
-      }
-      {
-        roles.map((role) => {
-          const menuId = `nz-role-menu-${role.id}`;
-          return (
-            <tr data-role-row={role.id}>
-              <td>
-                <div class="nz-role-name">
-                  <p class="nz-truncate font-medium" title={role.name}>{role.name}</p>
-                  {role.description && (
-                    <p class="nz-truncate nz-dim" title={role.description}>{role.description}</p>
-                  )}
-                </div>
-              </td>
-              <td class="nz-col-optional nz-dim">{roleSummary(role.permissions)}</td>
-              <td class="nz-dim">{role.holders.length}</td>
-              <td class="nz-cell-actions">
-                {canManage && (
-                  <>
-                    <Button
-                      variant="icon"
-                      icon="more"
-                      label={`Actions for ${role.name}`}
-                      popovertarget={menuId}
-                      aria-haspopup="menu"
-                      aria-expanded="false"
-                    />
-                    <Menu id={menuId} label={`Actions for ${role.name}`} placement="bottom-end">
-                      <MenuItem icon="edit" data-role-edit={role.id}>Edit role</MenuItem>
-                      <hr class="nz-menu-sep" />
-                      <MenuItem
-                        icon="trash"
-                        danger
-                        data-dialog-open="nz-role-delete"
-                        data-dialog-fill={JSON.stringify({ roleId: role.id, name: role.name })}
-                      >
-                        Delete role
-                      </MenuItem>
-                    </Menu>
-                  </>
-                )}
-              </td>
-            </tr>
-          );
-        })
-      }
-    </tbody>
-  </TableWrap>
+  <div class="nz-policy-grid">
+    {
+      builtIn.map((role) => (
+        <article class="nz-card nz-policy-card" aria-labelledby={`nz-role-card-${role.id}`}>
+          <div class="nz-policy-head">
+            <div class="min-w-0">
+              <h3 id={`nz-role-card-${role.id}`} class="nz-policy-name">{role.name}</h3>
+              <p class="nz-dim nz-policy-desc">{role.text}</p>
+            </div>
+          </div>
+          <dl class="nz-policy-facts">
+            <dt>Services</dt>
+            <dd>{role.services}</dd>
+            <dt>Also</dt>
+            <dd>{role.extras}</dd>
+          </dl>
+          <p class="nz-dim nz-policy-holders">{holdersSummary(role.people)}</p>
+        </article>
+      ))
+    }
+    {
+      roles.map((role) => (
+        <article class="nz-card nz-policy-card" aria-labelledby={`nz-role-card-${role.id}`} data-role-row={role.id}>
+          <div class="nz-policy-head">
+            <div class="min-w-0">
+              <span class="nz-with-tip">
+                <h3 id={`nz-role-card-${role.id}`} class="nz-policy-name nz-truncate" title={role.name}>{role.name}</h3>
+                <InfoTip label={`About ${role.name}`} size={12} text={rolePermissionsText(role.permissions)} />
+              </span>
+              {role.description && <p class="nz-dim nz-policy-desc">{role.description}</p>}
+            </div>
+            {canManage && (
+              <div class="flex gap-1">
+                <Button variant="outline" data-role-edit={role.id} aria-label={`Edit ${role.name}`}>Edit</Button>
+                <Button
+                  variant="ghost"
+                  data-dialog-open="nz-role-delete"
+                  data-dialog-fill={JSON.stringify({ roleId: role.id, name: role.name })}
+                  aria-label={`Delete ${role.name}`}
+                >
+                  Delete
+                </Button>
+              </div>
+            )}
+          </div>
+          <dl class="nz-policy-facts">
+            <dt>Services</dt>
+            <dd>{roleServicesText(role.permissions)}</dd>
+            <dt>Also</dt>
+            <dd>{roleExtrasText(role.permissions)}</dd>
+          </dl>
+          <p class="nz-dim nz-policy-holders">{holdersSummary(role.holders)}</p>
+        </article>
+      ))
+    }
+  </div>
 </div>

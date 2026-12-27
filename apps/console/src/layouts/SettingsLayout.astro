@@ -4,6 +4,7 @@ import { usesGitAccounts } from "../lib/git-providers.ts";
 import type { DashboardContext } from "../lib/page.ts";
 import {
   SETTINGS_ENTRIES,
+  SETTINGS_GROUPS,
   type SettingsKey,
   settingsPath,
   settingsVisibility,
@@ -12,7 +13,7 @@ import AppShell from "./AppShell.astro";
 
 /**
  * The settings hub (spec 18.1, 21.10): a 216px column headed "Settings" in its own 65px strip,
- * then the entries; beside it the current page's own 65px title strip and a body padded 32px.
+ * then the entries in groups (60.8); beside it the current page's own 65px title strip and a body padded 32px.
  * Profile is an entry too (spec 51.8), at its own address. Below 1024px the links become one
  * sideways-scrolling row with the current one centred (spec 21.8).
  */
@@ -32,7 +33,10 @@ const { ctx, current, title, info, active = "settings" } = Astro.props;
 // Entries are hidden when the person can't use them (spec 18.1). Members who can't connect Git
 // accounts still see Git providers when one is shared with them (spec 16.1).
 const allowed = settingsVisibility({ ...ctx.access, usesGitAccounts: await usesGitAccounts(ctx) });
-const visible = SETTINGS_ENTRIES.filter((entry) => allowed[entry.key]);
+const groups = SETTINGS_GROUPS.map((name) => ({
+  name,
+  entries: SETTINGS_ENTRIES.filter((entry) => entry.group === name && allowed[entry.key]),
+})).filter((group) => group.entries.length > 0);
 const entry = SETTINGS_ENTRIES.find((item) => item.key === current);
 const heading = title ?? entry?.label ?? "Settings";
 ---
@@ -45,14 +49,25 @@ const heading = title ?? entry?.label ?? "Settings";
       </div>
       <div class="nz-settings-links" data-scroll-current>
         {
-          visible.map((item) => (
-            <a
-              href={settingsPath(ctx.workspace.slug, item.key)}
-              class="nz-nav-item"
-              aria-current={item.key === current ? "page" : undefined}
-            >
-              {item.label}
-            </a>
+          groups.map((group, index) => (
+            <>
+              {groups.length > 1 && <p class="nz-nav-group" id={`nz-settings-group-${index}`}>{group.name}</p>}
+              <div
+                class="nz-settings-group"
+                role="group"
+                aria-labelledby={groups.length > 1 ? `nz-settings-group-${index}` : undefined}
+              >
+                {group.entries.map((item) => (
+                  <a
+                    href={settingsPath(ctx.workspace.slug, item.key)}
+                    class="nz-nav-item"
+                    aria-current={item.key === current ? "page" : undefined}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </div>
+            </>
           ))
         }
       </div>

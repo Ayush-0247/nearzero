@@ -4,7 +4,7 @@ import { showToast } from "./toasts.ts";
 
 /**
  * Letting apps run on Nearzero's own server (spec 58.1): "Use this server" where someone finds
- * out they have none, and the switch under Settings -> About Nearzero.
+ * out they have none, and the choice under Settings -> About Nearzero.
  */
 
 const turn = (on: boolean) => callApi<{ message: string }>("PUT", "/host/deploys", { on });
@@ -47,19 +47,20 @@ async function turnOn(button: HTMLElement): Promise<void> {
   }
 }
 
-async function follow(input: HTMLInputElement): Promise<void> {
-  const on = input.checked;
-  input.disabled = true;
+async function follow(input: HTMLInputElement, choice: HTMLFieldSetElement): Promise<void> {
+  const on = input.value === "on";
+  choice.disabled = true;
   try {
     const { message } = await turn(on);
     // The workspace it was turned on from may use it now: the rows below say so.
-    await refreshPage({ keepTyped: true });
+    await refreshPage();
     showToast(message, { tone: "success" });
   } catch (error) {
-    input.checked = !on;
+    // As it was: the other of the two.
+    for (const other of choice.querySelectorAll("input")) other.checked = other !== input;
     showToast(asApiError(error).message, { tone: "error", persist: true });
   } finally {
-    input.disabled = false;
+    choice.disabled = false;
   }
 }
 
@@ -70,8 +71,7 @@ export function initHostDeploys(): void {
   });
   document.addEventListener("change", (event) => {
     const input = event.target as Element | null;
-    if (input instanceof HTMLInputElement && input.matches("[data-host-deploys]")) {
-      void follow(input);
-    }
+    const choice = input?.closest<HTMLFieldSetElement>("[data-host-deploys]");
+    if (choice && input instanceof HTMLInputElement) void follow(input, choice);
   });
 }

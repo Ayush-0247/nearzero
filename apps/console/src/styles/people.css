@@ -333,6 +333,13 @@
     border-radius: 6px;
   }
 
+  /* Something to read rather than to copy: no button, so the words take the whole line. */
+  .nz-result-plain {
+    grid-column: 2 / -1;
+    padding: 4px 4px 4px 0;
+    overflow-wrap: anywhere;
+  }
+
   .nz-url--boxed {
     padding: 4px 4px 4px 8px;
     border: 1px solid var(--nz-line);
@@ -528,27 +535,6 @@
     gap: 14px;
   }
 
-  .nz-access-section {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    margin: 0;
-    padding: 12px 0 0;
-    border: 0;
-    border-top: 1px solid var(--nz-line);
-  }
-
-  .nz-access-section > legend {
-    float: left;
-    width: 100%;
-    margin-bottom: 2px;
-  }
-
-  .nz-access-section > legend + * {
-    clear: both;
-  }
-
   .nz-capability-groups {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
@@ -563,7 +549,7 @@
     min-width: 0;
   }
 
-  .nz-access .nz-check,
+  .nz-access-folds .nz-check,
   .nz-option-list .nz-check,
   .nz-choice-list > .nz-check {
     display: flex;
@@ -573,36 +559,10 @@
     min-width: 0;
   }
 
-  .nz-access .nz-check > span,
+  .nz-access-folds .nz-check > span,
   .nz-option-list .nz-check > span {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-
-  /* A capability with its one-line explanation under the name (31a G1-05). */
-  .nz-access .nz-check--hinted {
-    align-items: flex-start;
-    flex-wrap: nowrap;
-  }
-
-  .nz-access .nz-check--hinted > input {
-    margin-top: 2px;
-    flex: none;
-  }
-
-  .nz-check-body {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 6px;
-    min-width: 0;
-  }
-
-  .nz-check-hint {
-    flex-basis: 100%;
-    color: var(--nz-text-dim);
-    font-size: 11px;
-    line-height: 15px;
   }
 
   .nz-option-list {
@@ -625,9 +585,46 @@
     min-width: 0;
   }
 
-  .nz-role-name {
-    min-width: 0;
-    max-width: min(22rem, 46vw);
+  /* What a member reaches, in one line of the People table (spec 60.2). */
+  .nz-member-reaches {
+    display: block;
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The box of folds in a policy's, a member's access and a role's dialog (spec 60.5): what a
+     row gives so far sits at its right. */
+  .nz-fold-value {
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    white-space: nowrap;
+  }
+
+  .nz-access-folds .nz-option-list {
+    gap: 8px;
+  }
+
+  /* A long permission wraps beside its box, and the policy it comes from stays in one piece. */
+  .nz-access-folds .nz-role-right > .nz-check {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+
+  .nz-access-folds .nz-role-right > .nz-check > input {
+    flex: none;
+    margin-top: 2px;
+  }
+
+  .nz-access-folds .nz-role-right > .nz-from {
+    flex: 0 1 auto;
+    min-width: 3.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .nz-choice-name {
@@ -783,14 +780,9 @@
     padding: 0 0 10px 20px;
   }
 
-  .nz-inline-policy .nz-check--hinted {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  /* Add user's buttons sit in the footer band like every dialog's. */
+  /* Add user's and Reset password's buttons sit in the footer band like every dialog's. */
+  [data-reset-password-form] > .nz-dialog-foot:last-child,
+  [data-reset-password-result] > .nz-dialog-foot:last-child,
   .nz-add-user-dialog [data-add-user-form] > .nz-dialog-foot:last-child,
   .nz-add-user-dialog [data-add-result] > .nz-dialog-foot:last-child {
     margin: 16px -16px -16px;

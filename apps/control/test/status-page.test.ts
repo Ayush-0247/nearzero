@@ -30,8 +30,10 @@ import {
   noAnswerCause,
   type ProbeOutcome,
   probe,
+  runFirstChecks,
   runnerResult,
   runStatusChecks,
+  statusChecks,
 } from "../src/status-page/checks.ts";
 import { ownStatusCheck, statusCheckMark } from "../src/status-page/mark.ts";
 import { statusRouteKey } from "../src/status-page/page.ts";
@@ -340,6 +342,8 @@ describe("the page, its checks and its notifications", () => {
   let db = "";
 
   beforeAll(async () => {
+    // These addresses are nobody's: only the tests of the first check let it ask.
+    statusChecks.firstMs = 0;
     h = await createHarness({
       instanceEmail: INSTANCE_RESEND,
       consoleUrl: "https://console.example.com",
@@ -477,6 +481,127 @@ describe("the page, its checks and its notifications", () => {
     });
     expect(unknown.status).toBe(400);
     expect(unknown.body.error.message).toBe(STATUS_PAGE_TEXT.unknownService);
+  });
+
+  const running = (id: string) => ({
+    id: `c-${id}`,
+    name: `nz-${id}`,
+    image: "redis:8",
+    labels: { "dev.nearzero.service": id, "dev.nearzero.managed": "true" },
+    env: {},
+    state: "running" as const,
+    exitCode: 0,
+    startedAt: new Date().toISOString(),
+    restartCount: 0,
+    output: "",
+    ports: [],
+    files: [],
+    createdAt: Date.now(),
+  });
+
+  test("a service just added shows its status in the same answer; without one, it says why (spec 60.6)", async () => {
+    statusChecks.firstMs = 2_500;
+    try {
+      // No address, and its container runs: up at once.
+      await h.test.db
+        .updateTable("service")
+        .set({ status: "running" })
+        .where("id", "=", db)
+        .execute();
+      runner.containers.set(`c-${db}`, running(db) as never);
+      await runner.sendState();
+      const [cache] = (await onPage(db)).services;
+      expect(cache).toMatchObject({ state: "up", stateText: "Up", waiting: null });
+      expect(cache.lastCheckedAt).not.toBeNull();
+      // Never deployed: it says so and not that data is missing.
+      await h.test.db
+        .updateTable("service")
+        .set({ status: "idle" })
+        .where("id", "=", api)
+        .execute();
+      await h.test.db.deleteFrom("hostname").where("service_id", "=", api).execute();
+      const second = await onPage(db, api);
+      expect(second.services[1]).toMatchObject({
+        name: "api",
+        state: "nodata",
+        stateText: "Not deployed yet",
+        waiting: "not_deployed",
+        lastCheckedAt: null,
+      });
+      // Its server not connected.
+      await h.test.db
+        .updateTable("service")
+        .set({ status: "running" })
+        .where("id", "=", api)
+        .execute();
+      runner.disconnect();
+      while (h.services.runners.isOnline(HOST_TARGET)) await Bun.sleep(20);
+      expect((await owner.get("/status-page")).body.services[1]).toMatchObject({
+        stateText: "Its server isn't connected",
+        waiting: "server_offline",
+      });
+    } finally {
+      statusChecks.firstMs = 0;
+      runner.containers.delete(`c-${db}`);
+    }
+  });
+
+  test("a first check that finds a service down waits for the regular ones (spec 60.6)", async () => {
+    await onPage(web, api);
+    statusChecks.firstMs = 2_500;
+    try {
+      await runFirstChecks(h.services, [web, api], {
+        probe: async (url) =>
+          url.includes("web.") ? { answered: true, status: 200 } : { answered: true, status: 502 },
+      });
+      const { services } = (await owner.get("/status-page")).body;
+      expect(services[0]).toMatchObject({ name: "web", state: "up", waiting: null });
+      expect(services[1]).toMatchObject({ name: "api", state: "nodata", waiting: "checking" });
+      expect(services[1].stateText).toBe("Checking");
+      // One regular check that finds it down is still not downtime, and it's still being checked.
+      const down = { probe: async (): Promise<ProbeOutcome> => ({ answered: true, status: 502 }) };
+      await runStatusChecks(h.services, down);
+      const again = (await owner.get("/status-page")).body.services[1];
+      expect(again).toMatchObject({ state: "nodata", waiting: "checking" });
+      await runStatusChecks(h.services, down);
+      const after = (await owner.get("/status-page")).body.services[1];
+      expect(after).toMatchObject({ state: "down", stateText: "Down", cause: "Answered 502" });
+      // A slow one doesn't hold the answer up, and nothing already checked is asked again.
+      let asked = 0;
+      statusChecks.firstMs = 50;
+      const started = Date.now();
+      await runFirstChecks(h.services, [web], {
+        probe: async () => {
+          asked += 1;
+          return { answered: true, status: 200 };
+        },
+      });
+      expect(asked).toBe(0);
+      await h.test.db.updateTable("status_page_service").set({ last_checked_at: null }).execute();
+      await runFirstChecks(h.services, [web], {
+        probe: async () => {
+          await Bun.sleep(1_000);
+          return { answered: true, status: 200 };
+        },
+      });
+      expect(Date.now() - started).toBeLessThan(900);
+      await Bun.sleep(1_100);
+    } finally {
+      statusChecks.firstMs = 0;
+    }
+  });
+
+  test("its preview shows it to who may publish it, and to nobody else (spec 60.6)", async () => {
+    await onPage(web);
+    const slug = (await owner.get("/status-page")).body.page.slug as string;
+    const seen = await owner.get("/status-page/preview");
+    expect(seen.status).toBe(200);
+    expect(seen.body.page).toMatchObject({ slug, title: "Acme Inc.", services: [{ name: "web" }] });
+    const member = await addMember(h, owner, "member@example.com");
+    expect((await member.get("/status-page/preview")).status).toBe(403);
+    expect((await h.browser().get("/status-page/preview")).status).toBe(401);
+    // The public address still answers nobody.
+    expect((await owner.get(`/public/status/${slug}`)).status).toBe(404);
   });
 
   test("published by address name; unpublished is a 404, the same as none", async () => {
