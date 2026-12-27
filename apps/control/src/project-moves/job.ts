@@ -132,6 +132,9 @@ function wordsFor(ctx: Ctx, error: unknown): string {
 
 /** Notes what is waited for; false once it has been half an hour. */
 async function stillWaiting(ctx: Ctx, reason: string): Promise<boolean> {
+  if (ctx.move.waiting_for !== reason) {
+    ctx.log.warn("a move to another workspace waits", { moveId: ctx.move.id, reason });
+  }
   const row = await ctx.services.db
     .updateTable("project_move")
     .set({

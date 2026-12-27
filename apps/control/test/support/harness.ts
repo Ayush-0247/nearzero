@@ -9,7 +9,7 @@ import { migrate } from "../../src/db/migrate.ts";
 import type { SmtpConnector, SmtpSettings } from "../../src/email/smtp.ts";
 import type { OutgoingEmail } from "../../src/email/transport.ts";
 import type { AppEnv } from "../../src/http/context.ts";
-import { silentLogger } from "../../src/log.ts";
+import { type Logger, silentLogger } from "../../src/log.ts";
 import { TEST_HASHING } from "../../src/security/passwords.ts";
 import {
   type ControlServices,
@@ -150,6 +150,8 @@ export interface Harness {
 }
 
 export interface HarnessOptions {
+  /** Where Nearzero logs; nowhere by default. */
+  log?: Logger;
   consoleUrl?: string | null;
   instanceEmail?: InstanceEmailConfig | null;
   extra?: Partial<Omit<ServiceOptions, "db" | "log">>;
@@ -162,6 +164,7 @@ export const INSTANCE_RESEND: Extract<InstanceEmailConfig, { provider: "resend" 
 };
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
+  const log = options.log ?? silentLogger;
   const test = await createTestDatabase();
   await migrate(test.db, { directory: MIGRATIONS_DIR });
   const outside = new Outside();
@@ -170,7 +173,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   fakes.register(registry);
   const services = createServices({
     db: test.db,
-    log: silentLogger,
+    log,
     authSecret: TEST_SECRET,
     consoleUrl: options.consoleUrl === undefined ? CONSOLE_URL : options.consoleUrl,
     instanceEmail: options.instanceEmail ?? null,
@@ -186,8 +189,8 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     services,
     outside,
     fakes,
-    app: createApp({ db: test.db, log: silentLogger, services }),
-    restart: () => createApp({ db: test.db, log: silentLogger, services }),
+    app: createApp({ db: test.db, log, services }),
+    restart: () => createApp({ db: test.db, log, services }),
     browser: (browserOptions) => linkBrowser(new Browser(harness.app, browserOptions), harness),
     async reset() {
       await truncating(() =>

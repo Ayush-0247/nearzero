@@ -4,9 +4,9 @@ import { join, resolve } from "node:path";
 import { VERSION } from "@nearzero/shared";
 import { $ } from "bun";
 import {
-  ensureLocalImage,
   HOST,
   inHost,
+  loadInto,
   mustInHost,
   PLATFORM,
   plain,
@@ -171,20 +171,7 @@ async function buildMaking(
 }
 
 /** Loads an image of this machine's Docker into the server's. */
-async function loadIntoServer(image: string): Promise<void> {
-  await ensureLocalImage(image);
-  const save = Bun.spawn(["docker", "save", image], { stdout: "pipe", stderr: "pipe" });
-  const load = Bun.spawn(["docker", "exec", "-i", SERVER, "docker", "load", "-q"], {
-    stdin: save.stdout,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if ((await load.exited) !== 0 || (await save.exited) !== 0) {
-    throw new Error(
-      `Loading ${image} into ${SERVER} failed: ${await new Response(load.stderr).text()}`,
-    );
-  }
-}
+const loadIntoServer = (image: string) => loadInto(SERVER, image);
 
 async function install(name: string): Promise<string> {
   const result = await inHost("cat /root/nz1/install.sh | bash", {
@@ -853,12 +840,7 @@ describe("a server in a Swarm for 0.1.x (spec 32.23b)", () => {
       },
       90_000,
     );
-    const save = Bun.spawn(["docker", "save", PERSON_IMAGE], { stdout: "pipe" });
-    const load = Bun.spawn(["docker", "exec", "-i", MANAGER, "docker", "load", "-q"], {
-      stdin: save.stdout,
-      stdout: "ignore",
-    });
-    expect(await load.exited).toBe(0);
+    await loadInto(MANAGER, PERSON_IMAGE);
     await onManager(`docker swarm init --advertise-addr ${managerIp} >/dev/null`);
     const token = (await onManager("docker swarm join-token -q worker")).trim();
     await mustOnServer(`docker swarm join --token ${token} ${managerIp}:2377 >/dev/null`);

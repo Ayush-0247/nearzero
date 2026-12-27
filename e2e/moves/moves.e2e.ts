@@ -7,7 +7,7 @@ import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
 import { createJobCatalog } from "../../apps/control/src/jobs/catalog.ts";
 import { JobQueue } from "../../apps/control/src/jobs/queue.ts";
 import { JobWorker } from "../../apps/control/src/jobs/worker.ts";
-import { silentLogger } from "../../apps/control/src/log.ts";
+import { createLogger } from "../../apps/control/src/log.ts";
 import { registerProjectObjects } from "../../apps/control/src/projects/objects.ts";
 import { createLinkCertificate } from "../../apps/control/src/runners/link-certificate.ts";
 import { serveRunnerLink } from "../../apps/control/src/runners/link-paths.ts";
@@ -65,6 +65,10 @@ const workspaces = { acme: "", studio: "", client: "" };
 const project = { id: "", environmentId: "" };
 const ids = { db: "", web: "", stack: "" };
 let login = { user: "", database: "" };
+
+/** What Nearzero logged, for the story of a move that didn't go as it should. */
+const logged: string[] = [];
+const log = createLogger({ level: "info", write: (line) => void logged.push(line) });
 
 const act = (workspaceId: string) => owner.post(`/workspaces/${workspaceId}/switch`);
 
@@ -168,15 +172,46 @@ async function lookAt(moveId: string): Promise<ProjectMoveView> {
   return (await owner.get(`/project-moves/${moveId}`)).body.move;
 }
 
+/** Where a move stands on every side, in its own words and both runners'. */
+async function storyOf(moveId: string): Promise<string> {
+  const { state, phase, waitingFor, message, error, items } = await lookAt(moveId);
+  const parts = [
+    JSON.stringify({ state, phase, waitingFor, message, error, items }, null, 2),
+    `Nearzero's log:\n${logged.slice(-40).join("\n")}`,
+  ];
+  for (const host of [OLD, NEW]) {
+    const { out } = await host.exec(
+      "tail -n 40 /var/log/nearzero-runner.log; docker ps -a --format '{{.Names}} {{.Status}}'; ls -la /var/lib/nearzero-runner/work/moves",
+      {},
+      20_000,
+    );
+    parts.push(`${host.name}:\n${out}`);
+  }
+  return parts.join("\n\n");
+}
+
+/** Waits for something about a move; when it doesn't come, the failure tells the story. */
+async function during<T>(moveId: string, work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    const story = await storyOf(moveId).catch((reason) => `Its story couldn't be read: ${reason}`);
+    throw new Error(`${(error as Error).message}\n\n${story}`);
+  }
+}
+
 const ended = (moveId: string) =>
-  eventually(
-    "the move to end",
-    async () => {
-      const move = await lookAt(moveId);
-      return move.state === "running" ? null : move;
-    },
-    900_000,
-    500,
+  during(
+    moveId,
+    eventually(
+      "the move to end",
+      async () => {
+        const move = await lookAt(moveId);
+        return move.state === "running" ? null : move;
+      },
+      600_000,
+      500,
+    ),
   );
 
 /** What the app's volume holds: owner, mode, kind and size of each entry, links, and sums. */
@@ -202,6 +237,7 @@ beforeAll(async () => {
   registerProjectObjects(objects);
   registerServerObjects(objects);
   harness = await createHarness({
+    log,
     extra: {
       objects,
       runnerControlUrl: CONTROL_FROM_HOST,
@@ -219,7 +255,7 @@ beforeAll(async () => {
     db: harness.test.db,
     queue: new JobQueue(harness.test.db, { workerId: "e2e-worker" }),
     definitions: createJobCatalog(harness.services),
-    log: silentLogger,
+    log,
     pollIntervalMs: 250,
   });
   worker.start();
@@ -300,15 +336,18 @@ describe("moving a project to another workspace", () => {
       way: "copy",
       serverId: servers.new,
     });
-    await eventually(
-      "the app's volume to be on its way",
-      async () => {
-        const move = await lookAt(moveId);
-        if (move.state !== "running") throw new Error(`It ended: ${move.message} ${move.error}`);
-        return move.items.some((item) => item.serviceId === ids.web && item.copiedBytes > 0);
-      },
-      300_000,
-      100,
+    await during(
+      moveId,
+      eventually(
+        "the app's volume to be on its way",
+        async () => {
+          const move = await lookAt(moveId);
+          if (move.state !== "running") throw new Error(`It ended: ${move.message} ${move.error}`);
+          return move.items.some((item) => item.serviceId === ids.web && item.copiedBytes > 0);
+        },
+        180_000,
+        100,
+      ),
     );
     expect((await owner.post(`/project-moves/${moveId}/cancel`, {})).status).toBe(200);
     const move = await ended(moveId);

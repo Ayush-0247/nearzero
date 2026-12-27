@@ -21,7 +21,7 @@ import {
 } from "@nearzero/shared";
 import { DEFAULT_BUILDERS_DIR } from "../tools/pins.ts";
 import { type CommandContext, CommandError, handlerFor, toRunnerError } from "./commands.ts";
-import type { DockerClient } from "./docker/client.ts";
+import { type DockerClient, DockerUnavailableError } from "./docker/client.ts";
 import {
   type ConfiguredLinks,
   type ControlLink,
@@ -929,6 +929,11 @@ export class RunnerSession {
       })
       .catch((error: unknown) => {
         const failure = toRunnerError(error, abort.signal);
+        if (error instanceof DockerUnavailableError) {
+          // Nearzero is told what to do about it; what the socket said is only known here.
+          const cause = (error.cause as Error | undefined)?.message ?? null;
+          this.#log.warn("Docker didn't answer", { command: kind, reason: failure.message, cause });
+        }
         stream?.end(null, failure);
         finish({ type: "result", commandId, ok: false, error: failure });
       })

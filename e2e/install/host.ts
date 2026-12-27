@@ -154,24 +154,24 @@ export async function ensureLocalImage(image: string): Promise<void> {
   }
 }
 
+/**
+ * Loads one of this machine's images into the Docker inside a test server. The two commands share
+ * a pipe of the shell's own: `docker load` stops reading at the archive's end, and Bun, writing
+ * the last bytes itself, would take that for an error of the test run.
+ */
+export async function loadInto(container: string, image: string): Promise<void> {
+  await ensureLocalImage(image);
+  const script = 'docker save "$1" | docker exec -i "$2" docker load -q';
+  const load = await $`sh -c ${script} sh ${image} ${container}`.quiet().nothrow();
+  const there = await $`docker exec ${container} docker image inspect ${image}`.quiet().nothrow();
+  if (load.exitCode !== 0 || there.exitCode !== 0) {
+    throw new Error(`Loading ${image} into ${container} failed: ${load.stderr}${there.stderr}`);
+  }
+}
+
 /** Copies one local image into the host's registry and removes the host's local copy. */
 export async function pushToHostRegistry(localImage: string, reference: string): Promise<void> {
-  await ensureLocalImage(localImage);
-  const save = Bun.spawn(["docker", "save", localImage], { stdout: "pipe", stderr: "pipe" });
-  const load = Bun.spawn(["docker", "exec", "-i", HOST, "docker", "load", "-q"], {
-    stdin: save.stdout,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [loadCode, saveCode, saveErr, loadErr] = await Promise.all([
-    load.exited,
-    save.exited,
-    new Response(save.stderr).text(),
-    new Response(load.stderr).text(),
-  ]);
-  if (loadCode !== 0 || saveCode !== 0) {
-    throw new Error(`Loading ${localImage} into ${HOST} failed: ${saveErr}${loadErr}`);
-  }
+  await loadInto(HOST, localImage);
   await mustInHost(
     `docker tag ${localImage} ${reference} && docker push -q ${reference} >/dev/null && docker image rm ${localImage} ${reference} >/dev/null`,
   );
