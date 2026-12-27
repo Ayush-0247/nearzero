@@ -2,7 +2,7 @@
 
 ## 1.1 What Nearzero is
 
-Nearzero is a self-hosted platform for running software on Linux servers you own or rent, with an operations Agent built in. One command installs it on a server. From then on a person can deploy Git repositories, container images, Compose stacks and six kinds of database onto that server or onto any other server they add over SSH. Every app gets an HTTPS address. Data is backed up to S3-compatible storage. Scheduled scripts run as tasks. Requests are logged and summarized. Members get exactly the access an administrator gives them.
+Nearzero is a self-hosted platform for running software on Linux servers you own or rent, with an operations Agent built in. One command installs it on a server. From then on a person can deploy Git repositories, container images, Compose stacks and six kinds of database onto that server or onto any other server they add over SSH. Every app gets an HTTPS address. Data is backed up to storage you own: S3-compatible, Azure or a server over SFTP. Scheduled scripts run as tasks. Requests are logged and summarized. Members get exactly the access an administrator gives them.
 
 The headline is the Agent. In a chat, a person says what they want ("set up my new server", "deploy github.com/acme/web", "why did the last deploy fail?") and the Agent does it with the same actions a person has in the console. It asks for secrets in forms whose values the model never sees, follows each deploy to the end, reads the logs when something fails and fixes what it can. Workspace policies decide what it may do; production changes stay off until an administrator turns them on.
 
@@ -35,7 +35,7 @@ A person with a fresh Linux server and a domain must be able to do all of this w
 2. Pick a theme (Dusk by default), finish onboarding, and land on the Agent.
 3. Save a model-provider key and ask the Agent to deploy a public or private Git repository. Get a working HTTPS address, or a clear explanation and a fix attempt if the build fails.
 4. Do the same by hand in the console: create a project, add an app from Git or from an image, set variables, deploy, watch the log, open a terminal in the container.
-5. Add a database of any of the six types, connect to it from an app by its internal URL and from a laptop by its public URL, schedule backups to S3-compatible storage and restore one.
+5. Add a database of any of the six types, connect to it from an app by its internal URL and from a laptop by its public URL, schedule backups to storage of your own and restore one.
 6. Add a second server over SSH (including cloud images that refuse root logins), run setup, pass its checks, and deploy to it with an automatic hostname once one DNS record exists.
 7. Turn on push deploys for a GitHub repository and see a push redeploy the app.
 8. Invite a member, give them a reusable access policy, and see them limited to it, in the console and through the Agent.

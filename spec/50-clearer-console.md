@@ -57,8 +57,8 @@ The owner's requests after company sign-in: every page should make sense to some
 
 ## 50.11 Backups
 
-- With no schedules, the card says the one next thing, in the order it has to be done: choose where backups go, add a volume, or add the first backup.
-- **Restore** and **Add backup** are in the head once they can be used. No button is shown that can't be pressed.
+- With no backups, the card says the one next thing, in the order it has to be done: choose where backups go, add a volume, or make the first backup, once or on a schedule.
+- **Restore**, **Back up now** and **Add schedule** ([59](59-more-places-for-backups.md) 59.5) are in the head once they can be used. No button is shown that can't be pressed.
 
 ## 50.12 Firewall → Overview
 

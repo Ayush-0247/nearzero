@@ -1,16 +1,16 @@
 # 17. Backup destinations and volume backups
 
-Backups go to S3-compatible storage the workspace configures as **destinations**. Database backups are described in [08-databases.md](08-databases.md) 8.3; this file covers destinations, volume backups, and the rules shared by both.
+Backups go to storage the workspace configures as **destinations**: an S3-compatible bucket, an Azure Blob Storage container or a folder on a server reached over SFTP. What each kind asks for, and backups without a schedule, are in [59-more-places-for-backups.md](59-more-places-for-backups.md). Database backups are described in [08-databases.md](08-databases.md) 8.3; this file covers destinations, volume backups, and the rules shared by both.
 
 ## 17.1 Destinations
 
 Settings → **Backups** (page title "Backup destinations"), for people with destination rights.
-- Table: Name, Provider, Bucket, Endpoint, with **Test**, **Edit**, **Delete**. **Add destination** (create rights).
-- Provider choices, each prefilling a sample endpoint: Amazon S3, Cloudflare R2, DigitalOcean Spaces, Wasabi, Scaleway, Akamai (Linode), MinIO, Other S3-compatible.
-- Fields: Name, Provider, Endpoint (URL), Bucket, Region ("or auto"), Access key ID, Secret access key. Hint: "Use a key that can only reach this bucket. Nearzero never shows the keys again."
+- Table: Name, Storage, Bucket or folder, Address, with **Test**, **Edit**, **Delete**. **Add destination** (create rights).
+- The dialog asks where backups go first, then only what that place needs (59.1). Amazon S3, Cloudflare R2, Google Cloud Storage, Azure Blob Storage, Backblaze B2, DigitalOcean Spaces, Hetzner Object Storage, Wasabi, Scaleway, Akamai (Linode), MinIO, Other S3-compatible, SFTP server.
+- Hint beside the secret: "Use a key that can only reach this bucket. Nearzero never shows the keys again."
 - Keys are encrypted, never returned to the page, and never included in any service's details. On edit, blank keys keep the saved ones ("Saved, leave blank to keep").
-- **Test** lists the bucket within 10 seconds: "Connected. Nearzero can list <bucket>." or "Could not reach the bucket. Check the endpoint, bucket, region and keys."
-- **Delete**: "Backup schedules that write to it are removed too. Files already in the bucket stay there."
+- **Test** lists the bucket or container within 10 seconds: "Connected. Nearzero can list <bucket>." or "Could not reach the bucket. Check the endpoint, bucket, region and keys.", followed by the reason (59.6). On an SFTP server it writes a small file to the folder and removes it: "Connected. Nearzero can write to <folder>."
+- **Delete**: "Backup schedules that write to it are removed too. Files already there stay."
 - A destination that a copy of the audit log is stored in ([52](52-audit-log-copies.md)) can't be deleted: "An audit log copy is stored here. In Settings → Audit log, remove that copy or point it at another destination first."
 
 ## 17.2 Shared rules for every backup
@@ -28,12 +28,12 @@ Settings → **Backups** (page title "Backup destinations"), for people with des
 Where: an app's **Backups** tab, a Compose service's "Volume backups" section, and a Redis database's Backups tab.
 
 - **Volume list**: the named volumes mounted by this service (its saved mounts, its containers' mounts, and for Compose the volumes declared by its own file plus those its containers carry labels for). Never chosen by name prefix. The section says which volumes it found; none: guidance on adding a volume mount.
-- **Add backup**: Volume, Destination, Folder, Schedule (preset or 5-field cron with the syntax of 12.2, server time zone), Keep, and "Stop the service while copying" (for consistent copies; for Compose refused when it can't tell which inner service uses the volume).
+- **Add schedule**: Volume, Destination (one or several, 59.5), Folder, Schedule (preset or 5-field cron with the syntax of 12.2, server time zone), Keep, and "Stop the service while copying" (for consistent copies; for Compose refused when it can't tell which inner service uses the volume).
 - Files are tar archives in `<app name>[_<inner service>]/<folder>/`.
-- Rows show schedule, destination, folder, keep, last run; actions **Run now**, **Edit**, **Delete** ("Backups already in the bucket stay").
+- Rows show schedule, destination, folder, keep, last run; actions **Run now**, **Restore**, **Edit**, **Delete** (backups already made stay). **Back up now** makes one without a schedule (59.5).
 - **Restore**: "Find backups" → pick a file → "Restore into volume" → type the service name ("This overwrites the volume. It can't be undone.") → live log. Restore stops this service's containers that use the volume, empties it, unpacks the archive and starts them again even if the restore failed, and reports its real result. A volume another service also uses is refused.
 - Rules: the service must actually mount the volume, and the destination must be in the same workspace.
-- With no destination: "Add a destination first".
+- With no destination: "Choose where backups go", and **Add destination** opens the dialog there (59.5).
 
 **Acceptance**
 - An app with a volume mount backs it up, the file is deleted inside the volume, a restore brings it back, and the app is running afterwards.

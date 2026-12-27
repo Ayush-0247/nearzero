@@ -79,7 +79,7 @@ Install (one control plane)
 
 **Task**: a script that runs on a schedule or on demand, in a service's container, on a server, or on the host; each run has a log.
 
-**Backup destination**: S3-compatible storage for backups.
+**Backup destination**: storage for backups: an S3-compatible bucket, an Azure container or a folder on a server over SFTP.
 
 **Backup schedule**: for a database (a dump) or a volume (an archive), with a cron, folder and "keep N"; each run has a log.
 

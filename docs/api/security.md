@@ -117,11 +117,11 @@ An event is `{ id, at, action, title, summary, area, areaLabel, actor: { kind, p
 
 ## Copies of the audit log (spec 52)
 
-A copy sends every event of the workspace's audit log to storage the workspace controls: one of its backup destinations (S3 compatible), or an HTTPS webhook. The code is in `apps/control/src/audit/copies`; names, limits and words are in `packages/shared/src/audit-copy-rules.ts`. Reading needs `audit.see`. Every other endpoint also needs `install-security.manage`, checked before the body is read.
+A copy sends every event of the workspace's audit log to storage the workspace controls: one of its S3-compatible backup destinations, or an HTTPS webhook. The code is in `apps/control/src/audit/copies`; names, limits and words are in `packages/shared/src/audit-copy-rules.ts`. Reading needs `audit.see`. Every other endpoint also needs `install-security.manage`, checked before the body is read.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /audit-copies` | | `{ copies, can: { change }, limit, destinations }`. `destinations` are the workspace's backup destinations, `[{ id, name, bucket, providerLabel }]`, and empty for someone who can't change copies. |
+| `GET /audit-copies` | | `{ copies, can: { change }, limit, destinations }`. `destinations` are the workspace's S3-compatible backup destinations, `[{ id, name, bucket, providerLabel }]`, and empty for someone who can't change copies. Another kind of destination is refused with 400 `fields.destinationId`. |
 | `POST /audit-copies` | `{ kind: "storage", name, destinationId, folder? }` or `{ kind: "webhook", name, url, header? }` | 201 `{ copy, secret, message }`. `secret` is the webhook's signing secret, shown this once, and null for storage. Sending starts at once. |
 | `PATCH /audit-copies/{id}` | Any of `name`, `destinationId`, `folder` (storage) or `name`, `url`, `header` (webhook). `header: ""` keeps the saved header and `header: null` removes it. | `{ copy, message }`. The copy keeps its place. |
 | `POST /audit-copies/{id}/test` | | `{ ok, message }`: one line sent right away, and whether it arrived. Always 200 when the copy exists. |

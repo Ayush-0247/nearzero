@@ -166,7 +166,7 @@ Not counted as gaps: the deliberate changes in `spec/00-index.md`, everything in
   - Add and remove SSH keys: "Add SSH keys to the workspace and remove them."
   - Add and remove servers: "Add servers to the workspace, set them up and remove them. They can deploy to the servers they add."
   - Back up to the workspace's destinations: "Choose the workspace's backup destinations when backing up services they can reach."
-  - Add and remove backup destinations: "Add S3-compatible backup destinations, test them and remove them."
+  - Add and remove backup destinations: "Add backup destinations, test them and remove them."
   - Manage notification channels: "Add, change and remove the workspace's notification channels (Slack, Discord, email and others)."
   - Manage certificates: "Add, change and remove TLS certificates."
   - Manage DNS: "Change the DNS records Nearzero manages."

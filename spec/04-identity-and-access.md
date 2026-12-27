@@ -161,7 +161,7 @@ Names, new passwords, access given while adding someone, adding someone who was 
 | | Add and remove SSH keys | Add SSH keys to the workspace and remove them. |
 | Servers | Add and remove servers | Add servers to the workspace, set them up and remove them. They can deploy to the servers they add. |
 | Backups | Back up to the workspace's destinations | Choose the workspace's backup destinations when backing up services they can reach. |
-| | Add and remove backup destinations | Add S3-compatible backup destinations, test them and remove them. |
+| | Add and remove backup destinations | Add backup destinations, test them and remove them. |
 | Notifications | Manage notification channels | Add, change and remove the workspace's notification channels (Slack, Discord, email and others). |
 | Workspace settings | Manage certificates | Add, change and remove TLS certificates. |
 | | Manage DNS | Add and remove the DNS zones Nearzero manages, and change the environments' default domains. |

@@ -76,7 +76,7 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 - Live status for every service, and server restarts that start everything that was running again
 - A command before each new version goes live, like a database migration, that stops the deploy when it fails
 - Postgres, MySQL, MariaDB, MongoDB, Redis and libSQL next to your apps
-- Scheduled database and volume backups to any S3 compatible storage, tested by a real restore every week, with restores from the dashboard over the live database or into a new one
+- Database and volume backups, scheduled or right now, to any S3 compatible storage, Azure Blob Storage or your own server over SFTP, tested by a real restore every week, with restores from the dashboard over the live database or into a new one
 - 20 ready templates, WordPress, Ghost, Nextcloud and n8n among them, with their passwords made for you
 - Docker Compose stacks, with domains and logs for each service
 - Your own domains, with Let's Encrypt certificates that renew themselves

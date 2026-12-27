@@ -58,12 +58,13 @@ Not in 1.0 (no screen today): changing the password after creation, resource lim
 ## 8.3 Database backups
 
 **Backups tab** for Postgres, MySQL, MariaDB, MongoDB and libSQL (needs backup rights on the service).
-- With no destination: "Add a destination first", with a link for people who can add destinations, otherwise "Ask an owner or admin…".
+- With no destination: "Choose where backups go", with **Add destination** right there for people who can add one ([59](59-more-places-for-backups.md) 59.5), otherwise "Ask an owner or admin…".
 - **Schedule list**: On or Paused, the schedule in words ("Every hour", "Every day at 03:00", "Every Sunday at 03:00", "On the 1st of each month at 03:00", or "Cron …"), the destination, the folder (`<app name>/<folder>/`), "Keeps all" or "Keeps last N", and the last run (Succeeded, Failed, Running, Queued, or "Not run yet").
-- **Add / Edit**: Destination, Database (which database to dump), Schedule (preset or a 5-field cron with the syntax of 12.2, `L`, `nL`, `#` and `?` included; times are in the server's time zone, and the form says so), Folder (required), Keep (blank keeps all; otherwise at least 1; older files are deleted after each successful run), On switch.
+- **Add schedule / Edit**: Destination (adding can tick several, 59.5), Database (which database to dump), Schedule (preset or a 5-field cron with the syntax of 12.2, `L`, `nL`, `#` and `?` included; times are in the server's time zone, and the form says so), Folder (required), Keep (blank keeps all; otherwise at least 1; older files are deleted after each successful run), On switch.
 - Files are compressed dumps named by timestamp (for example `2026-11-25T03-00-00.sql.gz`).
 - **Run now**: starts in the background and returns at once: "Backup started…"; the row shows it running and then its result without a reload (today it says "Reload to see it finish").
-- **Delete** a schedule: the files already in the bucket stay.
+- **Back up now**: one backup without a schedule, listed under One-time backups (59.5).
+- **Delete** a schedule: the files already made stay.
 - Every run is a backup run record with a live log (shown in this tab, not on the Deployments page), and sends the "Database backup" notification. A run waiting when a new one starts ends as "Cancelled". Backup files are named by the run's start time in UTC. Run records are kept 100 per service.
 
 **Redis**: the Backups tab offers volume backups of its data volume ([17](17-backup-destinations.md) 17.3) instead of saying "back it up with a volume backup" with no way to do it (today's dead end).

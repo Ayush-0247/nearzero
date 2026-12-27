@@ -14,7 +14,7 @@ The owner's request: "allow people to store audit logs to their S3 and all in co
 
 ## 52.2 Two kinds
 
-**S3 compatible storage.** The copy goes to one of the workspace's backup destinations ([17](17-backup-destinations.md)), so the keys of a bucket are kept in one place: Amazon S3, Cloudflare R2, DigitalOcean Spaces, Wasabi, Scaleway, Akamai, MinIO and any other S3 compatible store. The person picks a destination and a folder (`audit-log` unless they change it).
+**S3 compatible storage.** The copy goes to one of the workspace's backup destinations ([17](17-backup-destinations.md)), so the keys of a bucket are kept in one place: Amazon S3, Cloudflare R2, Google Cloud Storage, Backblaze B2, DigitalOcean Spaces, Hetzner, Wasabi, Scaleway, Akamai, MinIO and any other S3 compatible store. The person picks a destination and a folder (`audit-log` unless they change it). A destination of another kind (Azure Blob Storage, an SFTP server) isn't offered, and naming one is refused: "Copies of the audit log go to S3-compatible storage only. Pick a destination of that kind."
 
 - Events are written as gzip files of JSON Lines, named by the day of their events (UTC) and their first and last ids: `audit-log/2026/12/26/000000001042-000000001310.jsonl.gz`. One file never holds events of two days. Ids are padded to 12 digits so files list in order.
 - A file is written once and never changed. Sending again after a failure can write events a second time under another name. Whoever reads the files tells events apart by `id`.
