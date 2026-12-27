@@ -459,13 +459,27 @@ describe("the host's runner", () => {
   }, 180_000);
 
   test("gives the router its certificate store (B2-02)", async () => {
+    // Once the runner is connected, Nearzero turns its request log on, which replaces the router:
+    // for a moment no container has its name. This one is the one that stays.
+    await waitFor(
+      "the router with its request log on",
+      async () =>
+        /^true .*--accesslog=true/.test(
+          (
+            await inHost(
+              "docker inspect --format '{{.State.Running}} {{json .Config.Cmd}}' nearzero-router",
+            )
+          ).out,
+        ),
+      120_000,
+    );
     const user = (
       await mustInHost("docker inspect --format '{{.Config.User}}' nearzero-router")
     ).trim();
     expect(
       (await mustInHost("docker exec nearzero-router stat -c '%u:%g %a' /certificates")).trim(),
     ).toBe(`${user} 700`);
-  });
+  }, 180_000);
 
   test("owns the router: created by the runner, not by compose, and restarted when stopped", async () => {
     const router = JSON.parse(await mustInHost("docker inspect nearzero-router"))[0];
