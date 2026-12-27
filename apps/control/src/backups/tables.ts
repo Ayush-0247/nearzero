@@ -2,8 +2,8 @@ import type { BackupProvider, BackupRunStatus } from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
- * Types for the backup tables of migrations 0300 and 0750 (spec 08 8.3, 15.3, 17). They are added to the
- * control plane's `Database` type here, beside the area that owns them.
+ * Types for the backup tables of migrations 0300, 0750 and 1014 (spec 08 8.3, 15.3, 17, 53). They
+ * are added to the control plane's `Database` type here, beside the area that owns them.
  */
 
 type DbTime = ColumnType<Date, Date | string | undefined, Date | string>;
@@ -50,11 +50,20 @@ export interface BackupScheduleTable {
    * added it. Null runs with the workspace owners' rights.
    */
   runs_for: ColumnType<string | null, string | null | undefined, string | null>;
+  /**
+   * Late backups are counted from here or from the last finished run, whichever is newer (spec
+   * 53.1): when the schedule was added, switched on or given another time.
+   */
+  expected_from: DbTime;
+  /** The due time of the late backup people were last told about. */
+  late_told: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  /** Test a restore of its newest file every week (spec 53.2). */
+  test_weekly: ColumnType<boolean, boolean | undefined, boolean>;
   created_at: DbTime;
   updated_at: DbTime;
 }
 
-export type BackupOperation = "backup" | "restore";
+export type BackupOperation = "backup" | "restore" | "test";
 export type BackupTrigger = "schedule" | "manual";
 
 export interface BackupRunTable {
@@ -86,6 +95,12 @@ export interface BackupRunTable {
   request_key: ColumnType<string | null, string | null | undefined, string | null>;
   due_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   error: string | null;
+  /** What a restore test found, in words (spec 53.2). */
+  note: ColumnType<string | null, string | null | undefined, string | null>;
+  /** A restore into a new copy (spec 53.4): `service_id` is the copy. */
+  into_copy: ColumnType<boolean, boolean | undefined, boolean>;
+  /** And the service whose backup is restored into it. */
+  source_service_id: ColumnType<string | null, string | null | undefined, string | null>;
   requested_by: string | null;
   job_id: number | null;
   log_bytes: ColumnType<number, number | undefined, number>;

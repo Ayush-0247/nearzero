@@ -4,6 +4,7 @@ import {
   backupFileTime,
   backupFileVolume,
   backupPrefix,
+  copyName,
   createDestinationRequestSchema,
   createScheduleRequestSchema,
   describeSchedule,
@@ -17,7 +18,10 @@ import {
   normalizeFolder,
   parseCron,
   restoreRequestSchema,
+  restoreTestFound,
+  SERVICE_NAME_MAX,
   updateDestinationRequestSchema,
+  updateScheduleRequestSchema,
   usableTimeZone,
   zonedInstant,
 } from "../src/index.ts";
@@ -31,6 +35,51 @@ function cron(expression: string) {
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+
+describe("restore tests and new databases (spec 53)", () => {
+  test("what a test found, in words", () => {
+    const mb = 1024 * 1024;
+    expect(restoreTestFound("database", "postgres", 12, 48 * mb)).toBe("12 tables, 48.0 MB");
+    expect(restoreTestFound("database", "mongodb", 1, 2 * mb)).toBe("1 collection, 2.0 MB");
+    expect(restoreTestFound("volume", "application", 12_345, 2 * mb)).toBe("12,345 files, 2.0 MB");
+    expect(restoreTestFound("database", "libsql", null, 2 * mb)).toBe("2.0 MB");
+  });
+
+  test("the name offered for a new database never outgrows a service's name", () => {
+    expect(copyName("db")).toBe("db copy");
+    expect(copyName("db", 2)).toBe("db copy 2");
+    const long = "x".repeat(SERVICE_NAME_MAX);
+    for (const number of [1, 2, 100]) {
+      const name = copyName(long, number);
+      expect(name.length).toBeLessThanOrEqual(SERVICE_NAME_MAX);
+      expect(name).toEndWith(number === 1 ? " copy" : ` copy ${number}`);
+    }
+  });
+
+  test("weekly tests are on for a new schedule, and unchanged when an edit doesn't say", () => {
+    const schedule = {
+      destinationId: "11111111-2222-4333-8444-555555555555",
+      folder: "nightly",
+      cron: "0 3 * * *",
+      keep: null,
+    };
+    expect(createScheduleRequestSchema.parse(schedule).testWeekly).toBe(true);
+    expect(updateScheduleRequestSchema.parse({ keep: 3 }).testWeekly).toBeUndefined();
+  });
+
+  test("a restore names a new database, or confirms the live one", () => {
+    const restore = {
+      destinationId: "11111111-2222-4333-8444-555555555555",
+      key: "shop-db/nightly/2026-12-27T03-00-00.sql.gz",
+    };
+    expect(restoreRequestSchema.parse({ ...restore, newName: " db copy " })).toMatchObject({
+      newName: "db copy",
+      confirm: "",
+    });
+    expect(restoreRequestSchema.parse({ ...restore, confirm: "db" }).newName).toBeUndefined();
+    expect(restoreRequestSchema.safeParse({ ...restore, newName: "  " }).success).toBe(false);
+  });
+});
 
 describe("schedules in words (spec 08 8.3)", () => {
   test("presets and other shapes", () => {

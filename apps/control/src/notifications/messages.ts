@@ -186,6 +186,8 @@ function untimedMessage(
     case "backup.volume": {
       const service = name(payload.service);
       const ok = payload.result === "succeeded";
+      const late = payload.result === "late";
+      const test = payload.result === "test-failed";
       const what = event === "backup.database" ? "Database backup" : "Volume backup";
       // R3-47: where it belongs, and what was copied.
       const facts = [
@@ -199,21 +201,27 @@ function untimedMessage(
               { label: "Database", value: text(payload.database, "All databases") },
             ]),
         { label: "Destination", value: text(payload.destination, "—") },
-        { label: "Result", value: ok ? "Succeeded" : "Failed" },
+        {
+          label: "Result",
+          value: ok ? "Succeeded" : late ? "Late" : test ? "Restore test failed" : "Failed",
+        },
       ];
       const size = sizeText(payload.sizeBytes);
       if (ok && size) facts.push({ label: "Size", value: size });
+      const file = text(payload.file);
+      if (test && file) facts.push({ label: "Backup", value: file });
       if (!ok)
         facts.push({ label: "Reason", value: oneLine(text(payload.error, "The backup failed.")) });
+      const outcome = ok ? "succeeded" : late ? "is late" : "failed";
       return {
         event,
-        title: `${what} ${ok ? "succeeded" : "failed"}: ${service}`,
+        title: test ? `Restore test failed: ${service}` : `${what} ${outcome}: ${service}`,
         summary: ok
           ? `${what} of ${service} to ${text(payload.destination, "its destination")} finished.`
           : oneLine(text(payload.error, `${what} of ${service} failed.`)),
         facts,
         link: null,
-        tone: ok ? "success" : "failure",
+        tone: ok ? "success" : late ? "warning" : "failure",
       };
     }
     case "server.docker-cleanup": {
@@ -422,8 +430,10 @@ export function legacyWebhookFields(message: NotificationMessage): Record<string
           ? LEGACY_WEBHOOK_TEXT.volumeBackupSuccess
           : LEGACY_WEBHOOK_TEXT.volumeBackupError;
       const size = ok ? sizeText(data.sizeBytes) : null;
+      // 0.1.x never told of these two (spec 53), and "backup failed" would be untrue of them.
+      const newer = data.result === "late" || data.result === "test-failed";
       return {
-        ...fixed(texts),
+        ...fixed(newer ? { title: message.title, message: message.summary } : texts),
         status,
         type: status,
         projectName: text(data.project),

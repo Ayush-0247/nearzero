@@ -21,6 +21,7 @@ Settings → **Backups** (page title "Backup destinations"), for people with des
 - Two runs of the same schedule never overlap; a new one cancels a waiting one, not a running one.
 - Listing and restoring files is limited to the service's own backups (G1 and G2 in [24-known-gaps.md](24-known-gaps.md)).
 - Each run sends the matching notification event.
+- Late backups, restore tests and restores into a new database are in [53-backups-you-can-trust.md](53-backups-you-can-trust.md).
 
 ## 17.3 Volume backups
 

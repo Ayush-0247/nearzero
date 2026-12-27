@@ -2,22 +2,19 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { dirname, join } from "node:path";
 import {
   BACKUP_HELPER_LABEL,
-  BACKUP_TOOLS_IMAGE,
   type BackupCommandKind,
   type BackupVolumesAnswer,
   formatBytes,
   isReservedVolume,
   NEARZERO_LABELS,
   type ParsedCommandParams,
-  PRIVATE_NETWORK,
   type VolumeUserContainer,
 } from "@nearzero/shared";
 import type { CommandContext } from "../commands.ts";
-import type { ContainerDetails, DockerClient } from "../docker/client.ts";
+import type { DockerClient } from "../docker/client.ts";
 import {
   checkedFormat,
   checkStep,
-  type DatabaseTarget,
   databaseSecrets,
   dumpStep,
   libsqlDumpStep,
@@ -48,18 +45,26 @@ import {
   testStep,
   uploadStep,
 } from "./rclone.ts";
+import { testDatabase, testVolume } from "./restore-test.ts";
 import { runSteps } from "./steps.ts";
 import {
   ARCHIVE_FILE,
   archiveFileFor,
   archiveStep,
   emptyVolumeStep,
-  freeBytes,
-  freeSpaceStep,
   isPlainArchive,
   unpackStep,
   verifyArchiveStep,
 } from "./volume-steps.ts";
+import {
+  BackupStepError,
+  bringRoles,
+  databaseTarget,
+  freeSpace,
+  helperContext,
+  steps,
+  toolsImage,
+} from "./work.ts";
 
 /**
  * The runner's handlers for backup and restore commands (spec 08 8.3, 17, 23.1). commands.ts
@@ -81,49 +86,12 @@ type Handler<K extends BackupCommandKind> = (
   context: CommandContext,
 ) => Promise<unknown>;
 
-/** A refusal the runner's error mapping reports with its own words. */
-export class BackupStepError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "BackupStepError";
-  }
-}
-
 /** `gzip -n` of nothing: a compressed dump this size or smaller holds nothing. */
 const EMPTY_GZIP_BYTES = 20;
 /** Room kept free beside a downloaded backup, for the helpers and the rest of the server. */
 const FREE_MARGIN_BYTES = 64 * 1024 * 1024;
 
 const EMPTY_BACKUP = "The backup produced an empty file, so nothing was uploaded. The run failed.";
-
-function toolsImage(requested: string): string {
-  return process.env.NEARZERO_BACKUP_TOOLS_IMAGE || requested || BACKUP_TOOLS_IMAGE;
-}
-
-function helperContext(
-  context: CommandContext,
-  runId: string,
-  secrets: readonly string[],
-): HelperContext {
-  const stream = context.stream;
-  return {
-    docker: context.docker,
-    runId,
-    signal: context.signal,
-    secrets,
-    out: (text) => stream?.text(text),
-  };
-}
-
-async function steps(helpers: HelperContext, list: HelperStep[]) {
-  const outcome = await runSteps(
-    list,
-    (step, index) => runHelper(helpers, step, index),
-    helpers.out,
-  );
-  if (outcome.failure) throw new BackupStepError(outcome.failure.message);
-  return outcome.results;
-}
 
 /** Checks the file in the scratch volume isn't empty, uploads it, and checks the upload. */
 async function uploadChecked(
@@ -161,12 +129,6 @@ async function removePartial(
   await runHelper(helpers, deleteStep(image, destination, key), 90).catch(() => null);
 }
 
-/** The free bytes where the scratch volume lives, or null when `df` can't tell. */
-async function freeSpace(helpers: HelperContext, image: string, scratch: string) {
-  const result = await runHelper(helpers, freeSpaceStep(image, scratch), 80).catch(() => null);
-  return result?.exitCode === 0 ? freeBytes(result.stdout) : null;
-}
-
 /** Fails at once, with how much space is needed, when the disk can't hold the file (R3-50). */
 async function requireSpace(
   helpers: HelperContext,
@@ -180,42 +142,6 @@ async function requireSpace(
   throw new BackupStepError(
     `${what} needs about ${formatBytes(needed + FREE_MARGIN_BYTES)} of free disk on the server, and only ${formatBytes(free)} is free. Free up space on the server, then try again.`,
   );
-}
-
-/** The database container's image and how a helper reaches it. */
-async function databaseTarget(
-  docker: DockerClient,
-  params: ParsedCommandParams<"backup.database"> | ParsedCommandParams<"restore.database">,
-): Promise<DatabaseTarget & { details: ContainerDetails }> {
-  let details: ContainerDetails;
-  try {
-    details = await docker.inspectContainer(params.container);
-  } catch {
-    throw new BackupStepError("The database container isn't on this server. Deploy it first.");
-  }
-  if (!details.State.Running) {
-    throw new BackupStepError("The database isn't running. Deploy or start it, then try again.");
-  }
-  if (details.Config.Labels?.[NEARZERO_LABELS.component]) {
-    throw new BackupStepError(
-      "That container is part of Nearzero itself, so the runner won't back it up or restore into it.",
-    );
-  }
-  const networks = Object.keys(details.NetworkSettings.Networks ?? {});
-  const network = networks.includes(PRIVATE_NETWORK) ? PRIVATE_NETWORK : networks[0];
-  if (!network) throw new BackupStepError("The database container isn't on any network.");
-  return {
-    kind: params.kind,
-    image: details.Image,
-    network,
-    host: details.Name.replace(/^\//, ""),
-    port: params.port,
-    database: params.database,
-    user: params.user,
-    password: params.password,
-    rootPassword: params.rootPassword,
-    details,
-  };
 }
 
 async function inspectUsers(
@@ -410,6 +336,112 @@ function gunzipStep(image: string, file: string): HelperStep {
   };
 }
 
+/**
+ * Loads a backup into a running database. `fresh`: one made for this restore (spec 53.4), which
+ * keeps its own users and gets the roles the dump names first.
+ */
+async function restoreDatabase(
+  params: ParsedCommandParams<"restore.database">,
+  context: CommandContext,
+  fresh: { rolesFrom: ParsedCommandParams<"restore.new-database">["rolesFrom"] } | null,
+): Promise<{ bytes: number; format: string }> {
+  const image = toolsImage(params.toolsImage);
+  const docker = context.docker;
+  const target = await databaseTarget(docker, params);
+  const helpers = helperContext(context, params.runId, [
+    ...databaseSecrets(target),
+    ...destinationSecrets(params.destination),
+    ...(fresh?.rolesFrom ? [fresh.rolesFrom.password] : []),
+  ]);
+  const scratch = await createScratch(docker, params.runId);
+  try {
+    const [stat] = await steps(helpers, [remoteStatStep(image, params.destination, params.key)]);
+    const size = statSize(stat?.stdout ?? "");
+    if (!size) throw new BackupStepError("The backup file is empty, so nothing was restored.");
+    // Nothing is touched until the whole file has been read once and found whole.
+    const [checked] = await steps(helpers, [
+      checkStep(image, params.kind, params.destination, params.key),
+    ]);
+    const format = checkedFormat(checked?.stdout ?? "");
+    if (!format) throw new BackupStepError("The backup file's format couldn't be told.");
+    helpers.out(
+      `The backup is ${
+        format === "pgdump"
+          ? "a Postgres archive"
+          : format === "tar"
+            ? "an archive of a data folder"
+            : format === "mongodb"
+              ? "a MongoDB archive"
+              : "an SQL dump"
+      }.\n`,
+    );
+    if (format === "tar") {
+      if (params.kind !== "libsql" || !params.dataVolume) {
+        throw new BackupStepError(
+          "This backup is an archive of a data folder, not a dump this database can load.",
+        );
+      }
+      const volume = params.dataVolume;
+      await guardVolume(docker, volume);
+      helpers.out("Stopping the database while its data folder is replaced.\n");
+      await whileStopped(
+        docker,
+        [target.details.Id],
+        helpers.out,
+        () =>
+          steps(helpers, [
+            emptyVolumeStep(image, volume),
+            unpackFromBucketStep(image, volume, params.destination, params.key),
+          ]),
+        ledgerFile(context.workDirectory, params.runId),
+      );
+      return { bytes: size, format };
+    }
+    if (format === "pgdump" && params.kind !== "postgres") {
+      throw new BackupStepError("This backup is a Postgres archive, not a dump of this database.");
+    }
+    if (params.kind === "libsql") {
+      // An SQL dump goes in over libSQL's HTTP interface, built in memory (up to 512 MB).
+      await requireSpace(helpers, image, scratch, size * 2, "Restoring this backup");
+      await steps(
+        helpers,
+        withScratch(
+          [
+            downloadStep(image, params.destination, scratch, params.key, "dump.sql.gz"),
+            gunzipStep(image, "dump.sql.gz"),
+          ],
+          scratch,
+        ),
+      );
+      await loadLibsqlDump(helpers, image, target, scratch);
+      return { bytes: size, format };
+    }
+    if (fresh?.rolesFrom && params.kind === "postgres") {
+      await bringRoles(helpers, target, fresh.rolesFrom);
+    }
+    await steps(
+      helpers,
+      withScratch(
+        [
+          rcloneCopyStep(image),
+          loadStep(
+            target,
+            params.destination,
+            params.key,
+            format as "sql" | "pgdump" | "mongodb",
+            params.sourceDatabase,
+            { keepUsers: fresh !== null },
+          ),
+        ],
+        scratch,
+      ),
+    );
+    return { bytes: size, format };
+  } finally {
+    await removeScratch(docker, params.runId);
+  }
+}
+
 export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
   "backup.test": async (params, context) => {
     const image = toolsImage(params.toolsImage);
@@ -527,100 +559,14 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
     }
   },
 
-  "restore.database": async (params, context) => {
-    const image = toolsImage(params.toolsImage);
-    const docker = context.docker;
-    const target = await databaseTarget(docker, params);
-    const helpers = helperContext(context, params.runId, [
-      ...databaseSecrets(target),
-      ...destinationSecrets(params.destination),
-    ]);
-    const scratch = await createScratch(docker, params.runId);
-    try {
-      const [stat] = await steps(helpers, [remoteStatStep(image, params.destination, params.key)]);
-      const size = statSize(stat?.stdout ?? "");
-      if (!size) throw new BackupStepError("The backup file is empty, so nothing was restored.");
-      // Nothing is touched until the whole file has been read once and found whole.
-      const [checked] = await steps(helpers, [
-        checkStep(image, params.kind, params.destination, params.key),
-      ]);
-      const format = checkedFormat(checked?.stdout ?? "");
-      if (!format) throw new BackupStepError("The backup file's format couldn't be told.");
-      helpers.out(
-        `The backup is ${
-          format === "pgdump"
-            ? "a Postgres archive"
-            : format === "tar"
-              ? "an archive of a data folder"
-              : format === "mongodb"
-                ? "a MongoDB archive"
-                : "an SQL dump"
-        }.\n`,
-      );
-      if (format === "tar") {
-        if (params.kind !== "libsql" || !params.dataVolume) {
-          throw new BackupStepError(
-            "This backup is an archive of a data folder, not a dump this database can load.",
-          );
-        }
-        const volume = params.dataVolume;
-        await guardVolume(docker, volume);
-        helpers.out("Stopping the database while its data folder is replaced.\n");
-        await whileStopped(
-          docker,
-          [target.details.Id],
-          helpers.out,
-          () =>
-            steps(helpers, [
-              emptyVolumeStep(image, volume),
-              unpackFromBucketStep(image, volume, params.destination, params.key),
-            ]),
-          ledgerFile(context.workDirectory, params.runId),
-        );
-        return { bytes: size, format };
-      }
-      if (format === "pgdump" && params.kind !== "postgres") {
-        throw new BackupStepError(
-          "This backup is a Postgres archive, not a dump of this database.",
-        );
-      }
-      if (params.kind === "libsql") {
-        // An SQL dump goes in over libSQL's HTTP interface, built in memory (up to 512 MB).
-        await requireSpace(helpers, image, scratch, size * 2, "Restoring this backup");
-        await steps(
-          helpers,
-          withScratch(
-            [
-              downloadStep(image, params.destination, scratch, params.key, "dump.sql.gz"),
-              gunzipStep(image, "dump.sql.gz"),
-            ],
-            scratch,
-          ),
-        );
-        await loadLibsqlDump(helpers, image, target, scratch);
-        return { bytes: size, format };
-      }
-      await steps(
-        helpers,
-        withScratch(
-          [
-            rcloneCopyStep(image),
-            loadStep(
-              target,
-              params.destination,
-              params.key,
-              format as "sql" | "pgdump" | "mongodb",
-              params.sourceDatabase,
-            ),
-          ],
-          scratch,
-        ),
-      );
-      return { bytes: size, format };
-    } finally {
-      await removeScratch(docker, params.runId);
-    }
-  },
+  "restore.database": (params, context) => restoreDatabase(params, context, null),
+
+  "restore.new-database": (params, context) =>
+    restoreDatabase(params, context, { rolesFrom: params.rolesFrom }),
+
+  "restore.test-database": testDatabase,
+
+  "restore.test-volume": testVolume,
 
   "backup.volume": async (params, context) => {
     const image = toolsImage(params.toolsImage);

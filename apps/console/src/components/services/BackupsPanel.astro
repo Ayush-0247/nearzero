@@ -6,7 +6,7 @@ import {
   personLeftText,
 } from "@nearzero/shared/browser";
 import { isApiError } from "../../lib/api-error.ts";
-import { pillOfRun } from "../../lib/backups.ts";
+import { dueText, pillOfRun, testLine } from "../../lib/backups.ts";
 import { type BackupsPanelView, consoleData, type ServiceDetail } from "../../lib/data/index.ts";
 import { servicePath, settingsPath } from "../../lib/routes.ts";
 import { fullDate, relativeTime } from "../../lib/time.ts";
@@ -28,6 +28,9 @@ import TableWrap from "../ui/TableWrap.astro";
  * Edit, Delete, the volumes found for volume backups, and Restore. client/backups.ts drives the
  * dialogs and the live rows. A shared volume's schedule whose person left says it stopped, with
  * Take over for people who may take it over (spec 32.28f).
+ *
+ * A schedule that missed its time says Late in place of its last run until one finishes, and its
+ * last restore test is one line under it, with what was found on hover (spec 53).
  *
  * With no schedules, one message says the one thing to do next (spec 50.11): choose where backups
  * go, mount a volume, or add the first backup. Restore and Add backup sit in the head once there
@@ -80,6 +83,7 @@ const scheduleFill = (schedule: BackupsPanelView["schedules"][number]) =>
     preset: schedule.preset ?? "custom",
     keep: schedule.keep === null ? "" : String(schedule.keep),
     enabled: schedule.enabled,
+    testWeekly: schedule.testWeekly,
   });
 const showAddLink =
   panel?.notice?.action === "add-destination" ||
@@ -273,6 +277,11 @@ const next: NextStep | null =
             <tbody role="rowgroup">
               {panel.schedules.map((schedule) => {
                 const run = schedule.openRun ?? schedule.lastRun;
+                const late = schedule.lateSince ? new Date(schedule.lateSince) : null;
+                const test = schedule.openTest ?? schedule.lastTest;
+                const line = test
+                  ? testLine(test, relativeTime(new Date(test.finishedAt ?? test.createdAt), now))
+                  : null;
                 const menuId = `nz-schedule-menu-${schedule.id}`;
                 return (
                   <tr role="row" data-schedule-row={schedule.id}>
@@ -311,10 +320,24 @@ const next: NextStep | null =
                     <td role="cell" data-label="Keep" class="nz-nowrap">{schedule.keepText}</td>
                     <td role="cell" data-label="Last run" data-schedule-last data-run-id={run?.id ?? ""} data-run-open={String(Boolean(run?.open))}>
                       <span data-run-pill>
-                        <StatusPill status={pillOfRun(run)} label={schedule.lastRunText} />
+                        {late ? (
+                          <StatusPill status="warn" label="Late" />
+                        ) : (
+                          <StatusPill status={pillOfRun(run)} label={schedule.lastRunText} />
+                        )}
                       </span>
                       <p class="nz-small nz-dim" data-run-when>
-                        {run?.finishedAt ? (
+                        {late ? (
+                          <span
+                            title={
+                              run?.finishedAt
+                                ? `Last run ${relativeTime(new Date(run.finishedAt), now)}`
+                                : schedule.lastRunText
+                            }
+                          >
+                            {dueText(late, now, panel?.timeZone ?? "UTC")}
+                          </span>
+                        ) : run?.finishedAt ? (
                           <span title={fullDate(new Date(run.finishedAt))}>{relativeTime(new Date(run.finishedAt), now)}</span>
                         ) : run?.open ? (
                           "In progress"
@@ -322,6 +345,18 @@ const next: NextStep | null =
                       </p>
                       <p class="nz-small nz-inline-error nz-backup-error" data-run-error hidden={!(run?.status === "failed" && run.error)}>
                         {run?.status === "failed" ? run.error : ""}
+                      </p>
+                      <p
+                        class="nz-small nz-dim nz-backup-check"
+                        data-test-line
+                        data-status={pillOfRun(test)}
+                        title={line?.detail || undefined}
+                        hidden={!line}
+                      >
+                        {line?.text}
+                      </p>
+                      <p class="nz-small nz-inline-error nz-backup-error" data-test-error hidden={!(test?.status === "failed" && test.error)}>
+                        {test?.status === "failed" ? test.error : ""}
                       </p>
                     </td>
                     <td role="cell" class="nz-cell-actions">
@@ -357,8 +392,20 @@ const next: NextStep | null =
                           <MenuItem icon="terminal" data-run-log={run?.id ?? ""} data-run-log-title={schedule.scheduleText}>
                             Show last run's log
                           </MenuItem>
+                          <MenuItem
+                            icon="terminal"
+                            data-run-log={test?.id ?? ""}
+                            data-run-log-of="test"
+                            data-run-log-title={`Restore test · ${schedule.scheduleText}`}
+                            hidden={!test}
+                          >
+                            Show last test's log
+                          </MenuItem>
                           {panel.can.manage && (
                             <>
+                              <MenuItem icon="check" data-backup-test={schedule.id}>
+                                Test restore now
+                              </MenuItem>
                               <MenuItem icon="edit" data-schedule-open="edit" data-dialog-fill={scheduleFill(schedule)}>
                                 Edit
                               </MenuItem>
@@ -407,7 +454,14 @@ const next: NextStep | null =
   }
 
   {panel?.can.manage && <ScheduleDialog panel={panel} />}
-  {panel?.can.restore && <RestoreDialog panel={panel} />}
+  {
+    panel?.can.restore && (
+      <RestoreDialog
+        panel={panel}
+        newServicePath={servicePath(workspace, service.projectId, service.environmentId, "__new__")}
+      />
+    )
+  }
   {panel && <RunLogDialog />}
   {
     panel?.can.manage && (

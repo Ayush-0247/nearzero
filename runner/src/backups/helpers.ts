@@ -208,10 +208,15 @@ export function scratchVolumeName(runId: string): string {
   return `nearzero-backup-${runId}`;
 }
 
-export async function createScratch(docker: DockerClient, runId: string): Promise<string> {
+export async function createScratch(
+  docker: DockerClient,
+  runId: string,
+  labels: Record<string, string> = {},
+): Promise<string> {
   const name = scratchVolumeName(runId);
   if (!(await docker.findVolume(name))) {
     await docker.createVolume(name, {
+      ...labels,
       [NEARZERO_LABELS.managed]: "true",
       [BACKUP_RUN_LABEL]: runId,
     });

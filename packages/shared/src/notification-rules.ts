@@ -360,12 +360,12 @@ export const NOTIFICATION_EVENT_INFO: Record<
   "backup.database": {
     label: "Database backup",
     short: "Database backups",
-    hint: "A database backup finished, successfully or not.",
+    hint: "A database backup finished or failed, is late, or failed its restore test.",
   },
   "backup.volume": {
     label: "Volume backup",
     short: "Volume backups",
-    hint: "A volume backup finished, successfully or not.",
+    hint: "A volume backup finished or failed, is late, or failed its restore test.",
   },
   "server.docker-cleanup": {
     label: "Docker cleanup",

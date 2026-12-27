@@ -341,6 +341,53 @@ export async function insertCopy(
 }
 
 /**
+ * A new database beside another one, made to load one of its backups into (spec 53.4): the same
+ * environment, server, image and settings, with its own app name, volume, passwords and public
+ * port. It is a service of its own: not linked to the other environments' copies. A libSQL
+ * replica's is a primary, so loading into it never writes to the replica's live primary.
+ */
+export async function insertDatabaseBeside(
+  db: Db,
+  services: ControlServices,
+  source: ServiceRow,
+  input: { name: string; createdBy: string | null; copyVariables: boolean },
+): Promise<ServiceRow> {
+  const project = await db
+    .selectFrom("project")
+    .select(["id", "name"])
+    .where("id", "=", source.project_id)
+    .forShare()
+    .executeTakeFirstOrThrow();
+  await refuseWhileProjectDeleting(db, project);
+  const environment = await db
+    .selectFrom("environment")
+    .select(["id", "project_id", "workspace_id", "name"])
+    .where("id", "=", source.environment_id)
+    .executeTakeFirstOrThrow();
+  if (await nameTaken(db, environment.id, input.name)) throw duplicateServiceName();
+  const module = kindModule(source.kind);
+  const made = await insertService(db, services, {
+    environment,
+    copyGroupId: randomUUID(),
+    kind: source.kind,
+    name: input.name,
+    description: "",
+    appNameBase: suggestAppNameBase(project.name, input.name),
+    placement: source.server_id,
+    createdBy: input.createdBy,
+    make: (context) => {
+      const copy = module.copy(source.settings ?? {}, context);
+      if (source.kind !== "libsql") return copy;
+      return { ...copy, settings: { ...copy.settings, nodeRole: "primary", primaryUrl: null } };
+    },
+  });
+  if (input.copyVariables) {
+    await copyOwnVariableNames(db, services, source, made, { values: true, by: input.createdBy });
+  }
+  return made;
+}
+
+/**
  * A pull request preview's own service (spec 33.1, 42): the app's name, environment, server and
  * the settings given (the pull request's branch, no published ports, its own volumes), its own
  * app name, and the app's sealed secrets (file mounts) sealed again for it. Listed nowhere.
@@ -475,7 +522,7 @@ export async function copyOwnVariableNames(
   await writeVariables(db, services.secrets, serviceVariablesOwner(to), text, { by: options.by });
 }
 
-async function nameTaken(db: Db, environmentId: string, name: string): Promise<boolean> {
+export async function nameTaken(db: Db, environmentId: string, name: string): Promise<boolean> {
   const row = await db
     .selectFrom("service")
     .select("id")
@@ -546,7 +593,7 @@ interface PgError {
   constraint?: string;
 }
 
-function translateUniqueViolation(error: unknown): unknown {
+export function translateUniqueViolation(error: unknown): unknown {
   const pg = error as PgError;
   if (pg?.code !== "23505") return error;
   if (pg.constraint === "service_name_idx") return duplicateServiceName();

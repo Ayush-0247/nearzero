@@ -86,7 +86,7 @@ export const updateEnvironmentRequestSchema = z.object({
 
 // Services
 
-const serviceNameField = z
+export const serviceNameField = z
   .string({ error: "Enter a name for the service." })
   .trim()
   .min(1, "Enter a name for the service.")

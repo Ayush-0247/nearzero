@@ -2,6 +2,7 @@ import { cleanupJob as analyticsCleanupJob } from "../analytics/area.ts";
 import { countriesJob } from "../analytics/countries.ts";
 import { auditCopiesJob } from "../audit/copies/deliver.ts";
 import { runBackupJob } from "../backups/job.ts";
+import { runTestJob } from "../backups/restore-tests.ts";
 import { backupTickJob } from "../backups/scheduler.ts";
 import { removeServicesJob } from "../deletion/job.ts";
 import { healthWatchJob } from "../deploys/health-watch.ts";
@@ -55,9 +56,11 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     statusChecksJob(services),
     // Copies of the audit log, about every five minutes (spec 52.3).
     auditCopiesJob(services),
-    // Backups: the one scheduler (backups.tick) and every run (spec 17.2, 24 P5).
+    // Backups: the one scheduler (backups.tick), every run (spec 17.2, 24 P5) and every restore
+    // test (spec 53.2).
     backupTickJob(services),
     runBackupJob(services),
+    runTestJob(services),
     // Servers over SSH: setup and its stalled runs ending, the daily Docker cleanup, deleting
     // servers (spec 9.3–9.6, 32.28d, 32.28e).
     runSetupJob(services),

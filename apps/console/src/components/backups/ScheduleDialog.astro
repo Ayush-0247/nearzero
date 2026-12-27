@@ -126,6 +126,15 @@ const databaseHint =
         data-json="number"
       />
     </div>
+    <Switch
+      id="nz-schedule-test"
+      name="testWeekly"
+      label="Test a restore every week"
+      description={database && kind !== "redis"
+        ? "Loads the newest backup into a temporary database on the same server, then removes it. Your database isn't touched. You're told when a test fails."
+        : "Reads the newest backup to its end to check that it's whole. Your volume isn't touched. You're told when a test fails."}
+      checked
+    />
     <Switch id="nz-schedule-enabled" name="enabled" label="On" description="Paused schedules don't run until switched on again." checked />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>

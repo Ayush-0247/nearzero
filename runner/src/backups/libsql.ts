@@ -202,6 +202,26 @@ async function post(
   return answer;
 }
 
+/** The database's tables, views and triggers. */
+export async function listObjects(
+  context: HelperContext,
+  toolsImage: string,
+  target: DatabaseTarget,
+  scratch: string,
+  index: number,
+): Promise<{ type: string; name: string }[]> {
+  const listed = await post(
+    context,
+    toolsImage,
+    target,
+    scratch,
+    "Listing the database's tables",
+    pipelineBody([{ type: "execute", stmt: { sql: LIST_OBJECTS } }]),
+    index,
+  );
+  return objectsFrom(listed);
+}
+
 /** Replaces the libSQL database's contents with the dump in the scratch volume (dump.sql). */
 export async function loadLibsqlDump(
   context: HelperContext,
@@ -221,16 +241,7 @@ export async function loadLibsqlDump(
   );
   if (dump.trim() === "")
     throw new Error("The backup holds an empty dump, so nothing was restored.");
-  const listed = await post(
-    context,
-    toolsImage,
-    target,
-    scratch,
-    "Listing the database's tables",
-    pipelineBody([{ type: "execute", stmt: { sql: LIST_OBJECTS } }]),
-    1,
-  );
-  const objects = objectsFrom(listed);
+  const objects = await listObjects(context, toolsImage, target, scratch, 1);
   await post(
     context,
     toolsImage,

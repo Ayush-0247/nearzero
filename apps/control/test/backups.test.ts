@@ -113,6 +113,8 @@ async function schedule(serviceId: string, body: Record<string, unknown>, browse
     folder: "daily",
     cron: "0 3 * * *",
     keep: null,
+    // Restore tests have a file of their own (backup-tests.test.ts).
+    testWeekly: false,
     ...body,
   });
 }

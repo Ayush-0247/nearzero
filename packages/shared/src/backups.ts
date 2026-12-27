@@ -14,6 +14,7 @@ import {
   regionProblem,
   SECRET_KEY_MAX,
 } from "./backup-rules.ts";
+import { serviceNameField } from "./projects.ts";
 
 /**
  * Request schemas for backup destinations, schedules, runs and restores (spec 08 8.3, 17). The
@@ -171,6 +172,8 @@ export const createScheduleRequestSchema = z.object({
   cron: cronField,
   keep: keepField.default(null),
   enabled: z.boolean().default(true),
+  /** Restore its newest file as a test every week (spec 53.2). */
+  testWeekly: z.boolean().default(true),
 });
 
 export const updateScheduleRequestSchema = z.object({
@@ -182,6 +185,7 @@ export const updateScheduleRequestSchema = z.object({
   cron: cronField.optional(),
   keep: keepField.optional(),
   enabled: z.boolean().optional(),
+  testWeekly: z.boolean().optional(),
 });
 
 export const listFilesQuerySchema = z.object({
@@ -194,8 +198,13 @@ export const listFilesQuerySchema = z.object({
 export const restoreRequestSchema = z.object({
   destinationId: uuid,
   key: z.string().min(1, "Pick a backup.").max(1024),
-  /** The service's name as typed. */
-  confirm: z.string().max(200),
+  /** The service's name as typed. Not asked for a restore into a new database. */
+  confirm: z.string().max(200).default(""),
+  /**
+   * Database restores: the name of a new database to add and load the backup into, instead of
+   * overwriting this one (spec 53.4).
+   */
+  newName: serviceNameField.optional(),
   /** Volume restores: the volume to restore into. */
   volume: volumeField.optional(),
   /**

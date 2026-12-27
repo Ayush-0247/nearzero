@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { DatabaseBackupKind } from "@nearzero/shared";
 import {
+  checkArchiveScript,
   checkScript,
   type DatabaseTarget,
   dumpScript,
   libsqlExchangeScript,
   loadScript,
+  measured,
   POSTGRES_RESET,
   unpackFromBucketStep,
 } from "../src/backups/database-steps.ts";
@@ -235,6 +237,63 @@ describe("a restore is checked whole and its format told first (R2-06, R3-44)", 
     });
     expect(gone.code).toBe(12);
     expect(gone.stderr).toContain("Reading the backup from the bucket failed");
+  });
+});
+
+describe("a restore test measures what a file unpacks to (spec 53.2)", () => {
+  async function stored(content: Uint8Array): Promise<string> {
+    const path = join(await mkdtemp(join(dir, "measure-")), "file");
+    await writeFile(path, content);
+    return path;
+  }
+  const file = { type: "file" as const, mode: 0o644, uid: 0, gid: 0 };
+  // macOS's tar prints an owner's number before the size; servers have GNU tar or BusyBox.
+  const listsLikeAServer = () =>
+    /GNU|busybox/i.test(Bun.spawnSync(["tar", "--version"]).stdout.toString());
+
+  test("a dump's bytes, with its format still last", async () => {
+    const sql = "CREATE TABLE items (id int);\n".repeat(500);
+    for (const kind of ["postgres", "mongodb"] as const) {
+      const script = checkScript(kind, DESTINATION, "shop-db/daily/f.gz", true);
+      const checked = await run(script, { NZ_DOWNLOAD: await stored(gzipSync(sql)) });
+      expect(checked.code).toBe(0);
+      expect(measured(checked.stdout)).toEqual({ bytes: sql.length, files: null });
+      expect(checked.stdout.trim().split("\n").at(-1)).toBe(kind === "mongodb" ? "mongodb" : "sql");
+    }
+  });
+
+  test("a volume's archive is read to its end and its files counted, without unpacking it", async () => {
+    const tar = createTar([
+      { path: "a b", type: "directory", mode: 0o755, uid: 0, gid: 0 },
+      { ...file, path: "a b/one.txt", content: new TextEncoder().encode("12345") },
+      { ...file, path: "two.txt", content: new TextEncoder().encode("1234567") },
+    ]);
+    for (const [key, content] of [
+      ["shop/daily/v.tar.gz", gzipSync(tar)],
+      ["shop/daily/v.tar", tar],
+    ] as const) {
+      const script = checkArchiveScript(DESTINATION, key, key.endsWith(".tar"));
+      const checked = await run(script, { NZ_DOWNLOAD: await stored(content) });
+      expect(checked.code).toBe(0);
+      const size = measured(checked.stdout);
+      expect(size?.files).toBe(2);
+      if (listsLikeAServer()) expect(size?.bytes).toBe(12);
+    }
+  });
+
+  test("a damaged file ends as damaged (11), an unreadable bucket as that (12)", async () => {
+    const whole = gzipSync(
+      createTar([
+        { ...file, path: "one.bin", content: crypto.getRandomValues(new Uint8Array(60_000)) },
+      ]),
+    );
+    const cut = await stored(whole.subarray(0, 30_000));
+    const volume = checkArchiveScript(DESTINATION, "shop/daily/v.tar.gz", false);
+    expect((await run(volume, { NZ_DOWNLOAD: cut })).code).toBe(11);
+    const dump = checkScript("postgres", DESTINATION, "shop-db/daily/f.gz", true);
+    expect((await run(dump, { NZ_DOWNLOAD: cut })).code).toBe(11);
+    expect((await run(dump, { NZ_DOWNLOAD: cut, NZ_FAIL_DOWNLOAD: "1" })).code).toBe(12);
+    expect((await run(volume, { NZ_DOWNLOAD: cut, NZ_FAIL_DOWNLOAD: "1" })).code).toBe(12);
   });
 });
 

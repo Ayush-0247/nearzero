@@ -4,6 +4,7 @@ import {
   encodeChunk,
   NEARZERO_LABELS,
   parseControlMessage,
+  type RestoreTestAnswer,
   RUNNER_PROTOCOL_MIN_SUPPORTED,
   RUNNER_PROTOCOL_VERSION,
   type RunnerMessage,
@@ -23,7 +24,7 @@ import type { RunnerHub } from "../../src/runners/hub.ts";
 export interface FakeBackupContainer {
   id: string;
   name: string;
-  state: "running" | "exited";
+  state: "created" | "running" | "exited";
   labels: Record<string, string>;
   mounts: { name: string; destination: string }[];
 }
@@ -49,7 +50,15 @@ export class BackupRunner {
   dumpFails: string | null = null;
   emptyDump = false;
   pruneFails: string | null = null;
+  /** What restore tests answer; null: passed, with 12 tables or files. */
+  testAnswer: RestoreTestAnswer | null = null;
+  /** A runner from before restore tests and restores into a new database (spec 53). */
+  old = false;
   timeZone = "UTC";
+  /** What a new database's image prints as it exits; null: it starts and stays up. */
+  crash: string | null = null;
+  #testGate: Promise<void> | null = null;
+  #releaseTests: (() => void) | null = null;
   #gate: Promise<void> | null = null;
   #release: (() => void) | null = null;
   #link: ReturnType<RunnerHub["attach"]> | null = null;
@@ -153,7 +162,11 @@ export class BackupRunner {
     this.dumpFails = null;
     this.emptyDump = false;
     this.pruneFails = null;
+    this.testAnswer = null;
+    this.old = false;
+    this.crash = null;
     this.release();
+    this.releaseTests();
   }
 
   /** Holds every backup and restore until `release()`. */
@@ -167,6 +180,19 @@ export class BackupRunner {
     this.#release?.();
     this.#gate = null;
     this.#release = null;
+  }
+
+  /** Holds every restore test until `releaseTests()`. */
+  holdTests(): void {
+    this.#testGate = new Promise((resolve) => {
+      this.#releaseTests = resolve;
+    });
+  }
+
+  releaseTests(): void {
+    this.#releaseTests?.();
+    this.#testGate = null;
+    this.#releaseTests = null;
   }
 
   commandsOf(kind: string) {
@@ -298,6 +324,58 @@ export class BackupRunner {
             createdAt: 1,
           }));
       }
+      // What deploying a database asks for (a restore into a new one, spec 53.4).
+      case "image.pull":
+        return { image: params.image, exposedPorts: [] };
+      case "volume.create":
+        this.volumes.set(String(params.name), (params.labels as Record<string, string>) ?? {});
+        return {};
+      case "container.create": {
+        const mounts = (params.mounts as { source: string; target: string }[]) ?? [];
+        const labels = { ...(params.labels as Record<string, string>) };
+        const id = this.addContainer(
+          labels[NEARZERO_LABELS.service] as string,
+          mounts.map((mount) => ({ name: mount.source, destination: mount.target })),
+          labels,
+        );
+        const container = this.containers.get(id);
+        if (container) container.state = "created";
+        return { id };
+      }
+      case "container.start": {
+        const container = this.containers.get(String(params.id));
+        if (container) container.state = this.crash === null ? "running" : "exited";
+        return {};
+      }
+      case "container.remove":
+        this.containers.delete(String(params.id));
+        return {};
+      case "container.inspect": {
+        const container = this.containers.get(String(params.id));
+        if (!container) return null;
+        const running = container.state === "running";
+        return {
+          id: container.id,
+          name: container.name,
+          image: "db",
+          state: container.state,
+          running,
+          exitCode: running ? 0 : 1,
+          startedAt: "2026-01-01T00:00:00Z",
+          finishedAt: null,
+          oomKilled: false,
+          restartCount: 0,
+          health: null,
+          labels: container.labels,
+          tty: false,
+          networks: [],
+        };
+      }
+      case "container.logs":
+        write(this.crash ?? "");
+        return {};
+      case "container.exec-capture":
+        return { exitCode: 0, output: "1\n" };
       case "backup.test":
         if (this.testFails) throw new Error("The store refused the listing (rclone exit code 1).");
         return { entries: this.bucket(destination?.bucket ?? "").size };
@@ -353,8 +431,21 @@ export class BackupRunner {
         write(`✓ Uploaded with key ${destination?.secretAccessKey}\n`);
         return { key, bytes: source.length + 10, stopped: params.stop ?? [] };
       }
+      case "restore.test-database":
+      case "restore.test-volume": {
+        if (this.old) throw Object.assign(new Error("Unknown command."), { code: "unsupported" });
+        write(`→ Testing with password ${params.password ?? "none"}\n`);
+        if (this.#testGate) await this.#testGate;
+        if (this.testAnswer) return this.testAnswer;
+        const file = this.bucket(destination?.bucket ?? "").get(String(params.key));
+        if (!file) return { result: "not-tested", reason: "The backup file was deleted." };
+        return { result: "passed", bytes: file.size, unpackedBytes: 48 * 1024 * 1024, items: 12 };
+      }
+      case "restore.new-database":
       case "restore.database":
       case "restore.volume": {
+        if (this.old && kind === "restore.new-database")
+          throw Object.assign(new Error("Unknown command."), { code: "unsupported" });
         write("→ Restoring\n");
         if (this.#gate) await this.#gate;
         const file = this.bucket(destination?.bucket ?? "").get(String(params.key));

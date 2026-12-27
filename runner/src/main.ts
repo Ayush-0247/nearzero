@@ -3,6 +3,7 @@ import { join as joinPath } from "node:path";
 import { PRODUCT_NAME, VERSION } from "@nearzero/shared";
 import { AccessLogRuntime, attachAccessLog } from "./access-log/runtime.ts";
 import { startLeftStopped } from "./backups/handlers.ts";
+import { removeLeftTests } from "./backups/restore-test.ts";
 import { PULLED_IMAGES_FILE, recordPulledImages } from "./builds/pulled-images.ts";
 import { type RunnerConfig, readConfig } from "./config.ts";
 import {
@@ -382,6 +383,9 @@ async function serve(options: {
   if (restarted.length > 0) {
     log.info("started containers a backup had stopped", { containers: restarted.length });
   }
+  // What a restore test left behind when this runner was last stopped (spec 53.2).
+  const cleaned = await removeLeftTests(docker).catch(() => 0);
+  if (cleaned > 0) log.info("removed what unfinished restore tests left", { tests: cleaned });
   await running.run();
   // Stopped commands clean up first (a backup starts what it stopped), within the stop grace.
   await running.drain(15_000);

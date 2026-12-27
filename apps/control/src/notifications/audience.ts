@@ -68,6 +68,25 @@ async function serviceById(db: Db, workspaceId: string, id: string) {
   return (await loadService(db, workspaceId, id)) ?? null;
 }
 
+/** A late backup has no run (spec 53.1): its schedule says what it is of and where it goes. */
+async function lateSchedule(db: Db, workspaceId: string, id: string) {
+  if (!isOurId(id)) return undefined;
+  return db
+    .selectFrom("backup_schedule as s")
+    .innerJoin("backup_destination as d", "d.id", "s.destination_id")
+    .select([
+      "s.service_id",
+      "s.destination_id",
+      "d.name as destination_name",
+      "s.volume_name",
+      "d.bucket",
+      "d.endpoint",
+    ])
+    .where("s.id", "=", id)
+    .where("s.workspace_id", "=", workspaceId)
+    .executeTakeFirst();
+}
+
 /** Works out what an event is about, from the records it names (its payload as a fallback). */
 export async function eventSubject(
   services: Services,
@@ -121,7 +140,7 @@ export async function eventSubject(
             .where("r.id", "=", runId)
             .where("r.workspace_id", "=", workspaceId)
             .executeTakeFirst()
-        : undefined;
+        : await lateSchedule(db, workspaceId, text(payload.scheduleId));
       const found = await serviceById(db, workspaceId, run?.service_id ?? idOf(payload.service));
       const volume = run?.volume_name ?? (text(payload.volume) || null);
       // A volume other apps share is about every one of them (32.23a, 32.15).
@@ -204,7 +223,7 @@ export async function payloadFor(
 }
 
 /** Keys of a backup event's payload that hold ids, kept as they are. */
-const ID_KEYS = new Set(["runId", "id"]);
+const ID_KEYS = new Set(["runId", "scheduleId", "id"]);
 
 /**
  * A backup event's payload with nothing that names a destination the person can't see (spec

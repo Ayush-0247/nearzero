@@ -22,6 +22,12 @@ export const BACKUP_TOOLS_IMAGE = "rclone/rclone:1.71.2";
  */
 export const BACKUP_HELPER_LABEL = "dev.nearzero.backup-run";
 
+/**
+ * The label on everything a restore test makes (spec 53.2): its database, data volume and network.
+ * A runner that starts removes what an earlier one left behind.
+ */
+export const RESTORE_TEST_LABEL = "dev.nearzero.restore-test";
+
 /** A destination as the runner gets it. The keys are secrets: never logged, never returned. */
 export const runnerDestinationSchema = z.object({
   provider: z.enum(BACKUP_PROVIDERS),
@@ -36,7 +42,7 @@ export type RunnerDestination = z.input<typeof runnerDestinationSchema>;
 /**
  * Volumes that are Nearzero's own (spec 22.4 rule 4, 24 G3): the control plane's database, the
  * runner's state and hand-off, the runner link's certificate, the router's certificates, the
- * Railpack builder's cache and every backup run's scratch volume. No service backs them up or restores over them, whatever its
+ * Railpack builder's cache, and every backup run's and restore test's own volume. No service backs them up or restores over them, whatever its
  * Compose file or saved settings say; the runner refuses them too.
  */
 export const RESERVED_VOLUMES: readonly string[] = [
@@ -50,7 +56,8 @@ export const RESERVED_VOLUMES: readonly string[] = [
   "nearzero-runner-link",
 ];
 
-const SCRATCH_VOLUME = /^nearzero-backup-[0-9a-f-]{36}$/;
+/** A run's scratch volume, and the data volume of a restore test's database. */
+const SCRATCH_VOLUME = /^nearzero-(?:backup|restore-test)-[0-9a-f-]{36}$/;
 
 export function isReservedVolume(name: string): boolean {
   return RESERVED_VOLUMES.includes(name) || SCRATCH_VOLUME.test(name);
@@ -114,6 +121,20 @@ const databaseTarget = {
 
 const databaseName = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_$-]{0,63}$/);
 
+/** The live Postgres whose roles a dump may name (spec 53.3). The password is a secret. */
+const rolesSource = z.object({
+  container: containerRef,
+  user: z.string().min(1).max(128),
+  password: z.string().max(512),
+  port: z.number().int().min(1).max(65535),
+});
+
+const restoreDatabase = {
+  ...databaseTarget,
+  database: databaseName.nullable(),
+  sourceDatabase: databaseName.nullable().default(null),
+};
+
 export const backupCommandSchemas = {
   /** Lists the bucket (spec 17.1 Test). */
   "backup.test": z.object({
@@ -159,10 +180,47 @@ export const backupCommandSchemas = {
    * Postgres archive (pg_restore), a MongoDB archive, or an archive of a libSQL data folder.
    * `sourceDatabase` is the database the file was dumped from, when known (MongoDB renames it).
    */
-  "restore.database": z.object({
-    ...databaseTarget,
-    database: databaseName.nullable(),
-    sourceDatabase: databaseName.nullable().default(null),
+  "restore.database": z.object(restoreDatabase),
+  /**
+   * The same into a database made for it (spec 53.4), which keeps its own users: MongoDB's `admin`
+   * database is left out, and the roles a Postgres dump names are made first (53.3).
+   */
+  "restore.new-database": z.object({
+    ...restoreDatabase,
+    rolesFrom: rolesSource.nullable().default(null),
+  }),
+  /**
+   * Tests that a backup can be restored (spec 53.2; streams): starts a second database of the
+   * same image on a network and a volume of its own, loads the backup into it, counts its tables
+   * (or collections), and removes all of it. Answers a {@link RestoreTestAnswer}.
+   */
+  "restore.test-database": z.object({
+    ...restoreDatabase,
+    /** The live database's container, whose image is used; null when it isn't on the server. */
+    container: containerRef.nullable(),
+    /** The image to use without it. */
+    image: z.string().min(1).max(512),
+    env: z.record(z.string().max(128), z.string().max(4_096)),
+    mountPath: z.string().regex(/^\/[A-Za-z0-9/_.-]{1,200}$/),
+    /** Run in the container until it succeeds; null: ask libSQL over HTTP. */
+    ready: z
+      .object({
+        command: z.array(z.string().max(4_096)).min(1).max(32),
+        env: z.record(z.string().max(128), z.string().max(4_096)),
+      })
+      .nullable(),
+    memoryBytes: z
+      .number()
+      .int()
+      .min(64 * 1024 * 1024),
+    rolesFrom: rolesSource.nullable().default(null),
+  }),
+  /** Reads a volume's archive from the bucket to its end and lists it, unpacking nothing. */
+  "restore.test-volume": z.object({
+    runId,
+    destination: runnerDestinationSchema,
+    key: objectKey,
+    toolsImage: z.string().min(1).max(512).default(BACKUP_TOOLS_IMAGE),
   }),
   /** Archives a volume (optionally with the service stopped) and uploads it (streams). */
   "backup.volume": z.object({
@@ -215,7 +273,25 @@ export const BACKUP_STREAMING_COMMANDS = [
   "restore.database",
   "backup.volume",
   "restore.volume",
+  "restore.new-database",
+  "restore.test-database",
+  "restore.test-volume",
 ] as const;
+
+/**
+ * How a restore test ended (spec 53.2). "failed" is the backup's fault and nothing else's; a test
+ * that couldn't be made says why.
+ */
+export type RestoreTestAnswer =
+  | {
+      result: "passed";
+      /** The file's size, and what it unpacks to. */
+      bytes: number;
+      unpackedBytes: number;
+      /** Tables, collections or files; null when they can't be counted. */
+      items: number | null;
+    }
+  | { result: "failed" | "not-tested"; reason: string };
 
 /** A file in the bucket, as `backup.files` answers. */
 export interface BackupFileEntry {

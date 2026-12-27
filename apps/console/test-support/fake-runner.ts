@@ -30,6 +30,10 @@ export class FakeRunner {
   readonly lastParams = new Map<string, Record<string, unknown>>();
   readonly bucket = new Map<string, BucketFile>();
   readonly services = new Set<string>();
+  /** Containers made by a deploy, by their id: the service each is of. */
+  readonly #made = new Map<string, string>();
+  /** What the next restore test answers; null: it passes. */
+  testAnswer: Record<string, unknown> | null = null;
   #socket: WebSocket | null = null;
   #beat: ReturnType<typeof setInterval> | null = null;
   #seq = 0;
@@ -158,7 +162,9 @@ export class FakeRunner {
         if (!this.services.has(serviceId)) return [];
         return [
           {
-            id: `fake${serviceId.replaceAll("-", "").slice(0, 12)}`,
+            id:
+              [...this.#made].find(([, service]) => service === serviceId)?.[0] ??
+              `fake${serviceId.replaceAll("-", "").slice(0, 12)}`,
             name: "database",
             image: "postgres:18",
             state: "running",
@@ -197,6 +203,61 @@ export class FakeRunner {
         write("✓ Loading the dump (psql)\n");
         return { bytes: this.bucket.get(String(params.key))?.size ?? 0 };
       }
+      // The second database of a restore test, and what it found (spec 53.2).
+      case "restore.test-database": {
+        write("→ Starting a second database\n");
+        await Bun.sleep(1500);
+        write("✓ Starting a second database\n→ Loading the dump (psql)\n");
+        await Bun.sleep(500);
+        write("✓ Loading the dump (psql)\n");
+        return (
+          this.testAnswer ?? {
+            result: "passed",
+            bytes: this.bucket.get(String(params.key))?.size ?? 0,
+            unpackedBytes: 48 * 1024 * 1024,
+            items: 12,
+          }
+        );
+      }
+      case "restore.new-database": {
+        write("→ Downloading the backup\n✓ Downloading the backup\n→ Loading the dump (psql)\n");
+        await Bun.sleep(500);
+        write("✓ Loading the dump (psql)\n");
+        return { bytes: this.bucket.get(String(params.key))?.size ?? 0 };
+      }
+      // Deploying the new database a backup goes into (spec 53.4).
+      case "image.pull":
+        return { image: params.image, exposedPorts: [] };
+      case "container.create": {
+        const service = (params.labels as Record<string, string>)[NEARZERO_LABELS.service] ?? "";
+        const id = `made${service.replaceAll("-", "").slice(0, 12)}`;
+        this.#made.set(id, service);
+        return { id };
+      }
+      case "container.start": {
+        const service = this.#made.get(String(params.id));
+        if (service) this.services.add(service);
+        return {};
+      }
+      case "container.inspect":
+        return {
+          id: params.id,
+          name: "database",
+          image: "postgres:18",
+          state: "running",
+          running: true,
+          exitCode: 0,
+          startedAt: "2026-01-01T00:00:00Z",
+          finishedAt: null,
+          oomKilled: false,
+          restartCount: 0,
+          health: null,
+          labels: {},
+          tty: false,
+          networks: [],
+        };
+      case "container.exec-capture":
+        return { exitCode: 0, output: "1\n" };
       case "backup.volumes":
         return { containers: [], volumes: [], users: {}, missing: [] };
       default:

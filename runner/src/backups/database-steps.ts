@@ -418,6 +418,7 @@ export function checkScript(
   kind: DatabaseBackupKind,
   destination: RunnerDestination,
   key: string,
+  measure = false,
 ): string {
   const classify =
     kind === "mongodb"
@@ -433,25 +434,59 @@ export function checkScript(
     ...preamble(),
     ...classify,
     'if [ "$format" = tar ]; then',
-    `  ${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc", "gzip")} | ${stage("tar -t -f - >/dev/null", "archive")}`,
+    `  ${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc", "gzip")} | ${measure ? LIST_AND_MEASURE : stage("tar -t -f - >/dev/null", "archive")}`,
     "else",
-    `  ${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc >/dev/null", "gzip")}`,
+    `  ${stage(rcloneCat(destination, key), "download")} | ${measure ? `${stage("gzip -dc", "gzip")} | wc -c > "$S/measured"` : stage("gzip -dc >/dev/null", "gzip")}`,
     '  echo 0 > "$S/archive"',
     "fi",
     needs("download", "Reading the backup from the bucket failed", 12),
     needs("gzip", "The backup file is damaged: it doesn't decompress", 11),
     needs("archive", "The backup file is damaged: its archive can't be read", 11),
+    ...(measure ? [SAY_MEASURED] : []),
     'echo "$format"',
     "",
   ].join("\n");
 }
 
+/** Lists an archive to its end, keeping only its files' total size and how many they are. */
+const LIST_AND_MEASURE = `${stage("tar -t -v -f -", "archive")} | awk '{ if (substr($1, 1, 1) == "-") { files++; bytes += $3 } } END { printf "%.0f %.0f\\n", bytes, files }' > "$S/measured"`;
+const SAY_MEASURED = 'echo "unpacked $(cat "$S/measured")"';
+
+/**
+ * Reads a volume's archive from the bucket to its end and lists it (spec 53.2), writing nothing
+ * to the server's disk. `plain`: an uncompressed one, as 0.1.x wrote them.
+ */
+export function checkArchiveScript(
+  destination: RunnerDestination,
+  key: string,
+  plain: boolean,
+): string {
+  const download = stage(rcloneCat(destination, key), "download");
+  return [
+    ...preamble(),
+    `${download} | ${plain ? "" : `${stage("gzip -dc", "gzip")} | `}${LIST_AND_MEASURE}`,
+    needs("download", "Reading the backup from the bucket failed", 12),
+    ...(plain ? [] : [needs("gzip", "The backup file is damaged: it doesn't decompress", 11)]),
+    needs("archive", "The backup file is damaged: its archive can't be read", 11),
+    SAY_MEASURED,
+    "",
+  ].join("\n");
+}
+
+/** What a measuring check read: the unpacked bytes, and an archive's files. */
+export function measured(stdout: string): { bytes: number; files: number | null } | null {
+  const match = /^unpacked\s+(\d+)(?:\s+(\d+))?\s*$/m.exec(stdout);
+  if (!match) return null;
+  return { bytes: Number(match[1]), files: match[2] === undefined ? null : Number(match[2]) };
+}
+
 /** Reads the backup from the bucket once, whole, and answers its format (on standard output). */
 export function checkStep(
   toolsImage: string,
-  kind: DatabaseBackupKind,
+  kind: DatabaseBackupKind | "volume",
   destination: RunnerDestination,
   key: string,
+  measure = false,
 ): HelperStep {
   return {
     title: "Checking the backup file is whole",
@@ -461,7 +496,13 @@ export function checkStep(
     captureStdout: true,
     files: [
       rcloneFile(destination),
-      { name: SCRIPT, content: checkScript(kind, destination, key) },
+      {
+        name: SCRIPT,
+        content:
+          kind === "volume"
+            ? checkArchiveScript(destination, key, key.endsWith(".tar"))
+            : checkScript(kind, destination, key, measure),
+      },
     ],
   };
 }
@@ -544,6 +585,11 @@ function clientName(target: DatabaseTarget, format: BackupFormat): string {
   return target.kind === "mariadb" ? "mariadb" : "mysql";
 }
 
+export interface LoadOptions {
+  /** The database's own users stay: MongoDB's `admin` database is left out (spec 53.2, 53.4). */
+  keepUsers?: boolean;
+}
+
 /** The script that streams the backup from the bucket into the database. */
 export function loadScript(
   target: DatabaseTarget,
@@ -551,6 +597,7 @@ export function loadScript(
   key: string,
   format: Exclude<BackupFormat, "tar">,
   source: string | null,
+  options: LoadOptions = {},
 ): string {
   if (format === "pgdump" && target.kind !== "postgres") {
     throw new Error("Only Postgres reads a Postgres archive.");
@@ -617,7 +664,7 @@ export function loadScript(
     }
     case "mongodb":
       lines.push(
-        `${download} | ${stage(command(["mongorestore", `--host=${target.host}`, `--port=${target.port}`, `--username=${target.user ?? "mongo"}`, "--authenticationDatabase=admin", `--config=${HELPER_FILES_DIR}/mongo.yaml`, "--drop", "--archive", "--gzip", ...mongoNamespaces(source, target.database)]), "load")}`,
+        `${download} | ${stage(command(["mongorestore", `--host=${target.host}`, `--port=${target.port}`, `--username=${target.user ?? "mongo"}`, "--authenticationDatabase=admin", `--config=${HELPER_FILES_DIR}/mongo.yaml`, "--drop", "--archive", "--gzip", ...mongoNamespaces(source, target.database), ...(options.keepUsers ? ["--nsExclude=admin.*"] : [])]), "load")}`,
       );
       break;
     case "libsql":
@@ -646,6 +693,7 @@ export function loadStep(
   key: string,
   format: Exclude<BackupFormat, "tar">,
   source: string | null,
+  options: LoadOptions = {},
 ): HelperStep {
   const into = target.database ?? (target.kind === "mongodb" ? "the server" : "the database");
   return {
@@ -659,9 +707,144 @@ export function loadStep(
       ...credentialFiles(target),
       ...(target.kind === "postgres" ? [{ name: "ensure.sql", content: POSTGRES_ENSURE }] : []),
       rcloneFile(destination),
-      { name: SCRIPT, content: loadScript(target, destination, key, format, source) },
+      { name: SCRIPT, content: loadScript(target, destination, key, format, source, options) },
     ],
   };
+}
+
+// ---- Into a new database: Postgres roles, and what a test counts (spec 53)
+
+function postgresArgs(target: DatabaseTarget, database: string): string[] {
+  return [
+    "psql",
+    `--host=${target.host}`,
+    `--port=${target.port}`,
+    `--username=${target.user ?? "postgres"}`,
+    `--dbname=${database}`,
+    "--no-password",
+    "--no-psqlrc",
+    "--quiet",
+    "--tuples-only",
+    "--no-align",
+    "--set=ON_ERROR_STOP=1",
+  ];
+}
+
+/** The live Postgres's role names, each in hex so no name can be read as anything else. */
+export function rolesQueryStep(live: DatabaseTarget): HelperStep {
+  return {
+    title: "Reading the live database's role names",
+    image: live.image,
+    network: live.network,
+    argv: [
+      ...postgresArgs(live, "postgres"),
+      "--command=SELECT encode(convert_to(rolname::text, 'UTF8'), 'hex') FROM pg_catalog.pg_roles WHERE rolname !~ '^pg_' ORDER BY 1",
+    ],
+    env: credentialEnv(live),
+    files: credentialFiles(live),
+    captureStdout: true,
+  };
+}
+
+export function rolesFrom(stdout: string): string[] {
+  return stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => /^(?:[0-9a-f]{2}){1,63}$/.test(line));
+}
+
+/** Makes the roles that aren't there, unable to sign in and without a password. */
+export function rolesSql(roles: readonly string[]): string {
+  return `DO $nz$
+DECLARE
+  role_name text;
+BEGIN
+  FOR role_name IN
+    SELECT convert_from(decode(item, 'hex'), 'UTF8')
+      FROM unnest(ARRAY[${roles.map((role) => `'${role}'`).join(", ")}]::text[]) AS item
+  LOOP
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = role_name) THEN
+      EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+    END IF;
+  END LOOP;
+END
+$nz$;
+`;
+}
+
+export function rolesStep(target: DatabaseTarget, roles: readonly string[]): HelperStep {
+  return {
+    title: "Making the same roles in the new database, without passwords",
+    image: target.image,
+    network: target.network,
+    argv: [...postgresArgs(target, "postgres"), `--file=${HELPER_FILES_DIR}/roles.sql`],
+    env: credentialEnv(target),
+    files: [...credentialFiles(target), { name: "roles.sql", content: rolesSql(roles) }],
+  };
+}
+
+/** mongosh asks for the password on its command line, so the script it runs holds it instead. */
+function mongoCountScript(target: DatabaseTarget): string {
+  const user = encodeURIComponent(target.user ?? "mongo");
+  const uri = `mongodb://${user}:${encodeURIComponent(target.password)}@${target.host}:${target.port}/?authSource=admin`;
+  return `const server = new Mongo(${JSON.stringify(uri)});
+let count = 0;
+for (const { name } of server.getDB("admin").adminCommand({ listDatabases: 1 }).databases) {
+  if (["admin", "config", "local"].includes(name)) continue;
+  count += server
+    .getDB(name)
+    .getCollectionInfos({ type: "collection" })
+    .filter((item) => !item.name.startsWith("system.")).length;
+}
+print(count);
+`;
+}
+
+/** Counts the tables (MongoDB: collections) a load made. libSQL is asked over HTTP (libsql.ts). */
+export function countStep(target: DatabaseTarget): HelperStep {
+  const step = {
+    title: target.kind === "mongodb" ? "Counting the collections" : "Counting the tables",
+    image: target.image,
+    network: target.network,
+    env: credentialEnv(target),
+    captureStdout: true,
+  };
+  switch (target.kind) {
+    case "postgres":
+      return {
+        ...step,
+        argv: [
+          ...postgresArgs(target, target.database ?? "postgres"),
+          "--command=SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')",
+        ],
+        files: credentialFiles(target),
+      };
+    case "mysql":
+    case "mariadb":
+      return {
+        ...step,
+        argv: [
+          ...clientArgs(target, target.kind),
+          "--skip-column-names",
+          `--execute=SELECT count(*) FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema = '${(target.database ?? target.kind).replace(/[\\']/g, "")}'`,
+        ],
+        files: credentialFiles(target),
+      };
+    case "mongodb":
+      return {
+        ...step,
+        argv: ["mongosh", "--nodb", "--quiet", `${HELPER_FILES_DIR}/count.js`],
+        files: [{ name: "count.js", content: mongoCountScript(target) }],
+      };
+    case "libsql":
+      throw new Error("libSQL's tables are listed over its HTTP interface (libsql.ts).");
+  }
+}
+
+/** The number a count printed, or null. */
+export function countedItems(stdout: string): number | null {
+  const last = stdout.trim().split("\n").at(-1)?.trim() ?? "";
+  return /^\d+$/.test(last) ? Number(last) : null;
 }
 
 /**

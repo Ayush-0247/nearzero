@@ -7,7 +7,16 @@ import type { Logger } from "../log.ts";
 import type { ControlServices } from "../services.ts";
 import { emitBackupEvent } from "./events.ts";
 import { STOPPED_MESSAGE } from "./job.ts";
-import { enqueueRunJob, finishRun, pruneRuns, publishStatus, requestScheduleRun } from "./runs.ts";
+import { tellLateBackups } from "./late.ts";
+import { TEST_STOPPED } from "./restore-tests.ts";
+import {
+  enqueueRunJob,
+  finishRun,
+  pruneRuns,
+  publishStatus,
+  requestScheduleRun,
+  TEST_JOB_KIND,
+} from "./runs.ts";
 import { nextGridPoint, TICK_KIND, wakeScheduler } from "./scheduler-wake.ts";
 import { loadScheduleContext, nextRunFor, scheduleRunInput, serverTimeZone } from "./schedules.ts";
 
@@ -16,7 +25,8 @@ import { loadScheduleContext, nextRunFor, scheduleRunInput, serverTimeZone } fro
  * never a separate worker: each tick claims the schedules that are due with FOR UPDATE SKIP
  * LOCKED, moves each one's next time forward and adds its run in the same transaction, so two
  * processes ticking at once never start a schedule twice. A tick also recovers runs a stopped
- * control plane left behind, prunes old runs, and books the next tick.
+ * control plane left behind, prunes old runs, tells people about late backups (spec 53.1), and
+ * books the next tick.
  */
 
 const BATCH = 50;
@@ -98,6 +108,7 @@ export async function recoverRuns(services: ControlServices, log: Logger): Promi
     .select([
       "r.id",
       "r.status",
+      "r.operation",
       "r.schedule_id",
       "r.service_id",
       "r.exclusive",
@@ -108,6 +119,22 @@ export async function recoverRuns(services: ControlServices, log: Logger): Promi
     .where((eb) => eb.or([eb("j.id", "is", null), eb("j.state", "in", ["succeeded", "failed"])]))
     .execute();
   for (const run of stale) {
+    if (run.operation === "test") {
+      // A test that was cut off says nothing about the backup, so it is never a failure.
+      if (run.status === "running") {
+        await finishRun(db, run.id, { status: "cancelled", error: TEST_STOPPED });
+        await publishStatus(db, run.id);
+      } else {
+        await enqueueRunJob(
+          db,
+          run.id,
+          `recover:${new Date().toISOString().slice(0, 16)}`,
+          TEST_JOB_KIND,
+        );
+      }
+      recovered++;
+      continue;
+    }
     if (run.status === "running") {
       const failed = await finishRun(db, run.id, { status: "failed", error: STOPPED_MESSAGE });
       if (failed) {
@@ -122,6 +149,7 @@ export async function recoverRuns(services: ControlServices, log: Logger): Promi
         .selectFrom("backup_run")
         .select("id")
         .where("schedule_id", "=", run.schedule_id)
+        .where("operation", "=", "backup")
         .where("status", "=", "running")
         .executeTakeFirst();
       if (running) continue;
@@ -159,6 +187,7 @@ export async function nextTickAt(db: Db, now = Date.now()): Promise<Date> {
 export async function tick(services: ControlServices, log: Logger): Promise<void> {
   const started = await startDueSchedules(services);
   const recovered = await recoverRuns(services, log);
+  await tellLateBackups(services.db, log);
   const pruned = await pruneRuns(services.db);
   if (started + recovered + pruned > 0)
     log.info("backup schedules", { started, recovered, pruned });

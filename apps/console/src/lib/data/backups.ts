@@ -30,7 +30,7 @@ export interface DestinationList {
 
 export interface BackupRunView {
   id: string;
-  operation: "backup" | "restore";
+  operation: "backup" | "restore" | "test";
   kind: "database" | "volume";
   status: BackupRunStatus;
   statusLabel: string;
@@ -42,6 +42,8 @@ export interface BackupRunView {
   volume: string | null;
   file: { key: string; name: string; sizeBytes: number | null } | null;
   error: string | null;
+  /** What a restore test found: "12 tables, 48.0 MB". */
+  note: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -71,6 +73,12 @@ export interface BackupScheduleView {
   lastRun: BackupRunView | null;
   openRun: BackupRunView | null;
   lastRunText: string;
+  /** When the backup it is waiting for was due (spec 53.1); null: not late. */
+  lateSince: string | null;
+  /** Test a restore of its newest file every week (spec 53.2). */
+  testWeekly: boolean;
+  lastTest: BackupRunView | null;
+  openTest: BackupRunView | null;
   /** A shared volume's schedule whose person left the workspace: it stops (spec 32.28f). */
   stopped: { name: string } | null;
   /** Whether the viewer may take it over. */
@@ -105,6 +113,8 @@ export interface BackupsPanelView {
     note: string | null;
   } | null;
   recentRestores: BackupRunView[];
+  /** The name offered for a new database made from a backup (spec 53.4); null: not offered. */
+  newDatabaseName: string | null;
   can: { manage: boolean; restore: boolean; addDestination: boolean };
 }
 

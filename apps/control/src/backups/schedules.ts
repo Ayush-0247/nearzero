@@ -33,10 +33,13 @@ import {
   destinationRights,
   destinationTarget,
 } from "./destinations.ts";
+import { lateBackups } from "./late.ts";
+import { newDatabaseName } from "./new-database.ts";
 import { RunReaders } from "./readers.ts";
 import {
   cancelWaitingRuns,
   latestRuns,
+  latestTests,
   type RequestedRun,
   type RunRow,
   type RunView,
@@ -154,6 +157,13 @@ export interface ScheduleView {
   /** A queued or running run, shown on the row until it ends. */
   openRun: RunView | null;
   lastRunText: string;
+  /** When the run it is waiting for was due, once that is over an hour ago (spec 53.1). */
+  lateSince: string | null;
+  /** Its newest file is restored as a test every week (spec 53.2). */
+  testWeekly: boolean;
+  /** The last finished restore test, and one going on. */
+  lastTest: RunView | null;
+  openTest: RunView | null;
   /**
    * A shared volume's schedule whose person left the workspace (spec 32.28f): it fails until
    * someone takes it over. `name` is that person's.
@@ -167,7 +177,13 @@ export function scheduleView(
   row: ScheduleRow,
   appName: string,
   destinationName: string | null,
-  runs: { last: RunView | null; open: RunView | null },
+  runs: {
+    last: RunView | null;
+    open: RunView | null;
+    lastTest?: RunView | null;
+    openTest?: RunView | null;
+    lateSince?: Date | null;
+  },
   viewer?: WorkspaceAccess,
   person: { stopped: { name: string } | null; canTakeOver: boolean } = {
     stopped: null,
@@ -203,6 +219,10 @@ export function scheduleView(
       : last
         ? BACKUP_RUN_LABELS[last.status]
         : BACKUP_MESSAGES.notRunYet,
+    lateSince: runs.lateSince?.toISOString() ?? null,
+    testWeekly: row.test_weekly,
+    lastTest: runs.lastTest ?? null,
+    openTest: runs.openTest ?? null,
     stopped: person.stopped,
     canTakeOver: person.canTakeOver,
   };
@@ -258,10 +278,13 @@ export async function scheduleViews(
     .where("s.workspace_id", "=", row.workspace_id)
     .orderBy("s.created_at")
     .execute();
-  const runs = await latestRuns(
-    db,
-    schedules.map((schedule) => schedule.id),
-  );
+  const ids = schedules.map((schedule) => schedule.id);
+  const [runs, tests, late] = await Promise.all([
+    latestRuns(db, ids),
+    latestTests(db, ids),
+    lateBackups(db, { serviceId: row.id }),
+  ]);
+  const lateSince = new Map(late.map((item) => [item.scheduleId, item.dueAt]));
   const stopped = await stoppedSchedules(db, row, schedules, viewer);
   // Each run's error as this person may read it (32.13, 32.23a); as stored without one.
   const readers = viewer ? new RunReaders(db, viewer) : null;
@@ -270,6 +293,7 @@ export async function scheduleViews(
   return Promise.all(
     schedules.map(async (schedule) => {
       const found = runs.get(schedule.id);
+      const test = tests.get(schedule.id);
       return scheduleView(
         schedule,
         row.app_name,
@@ -277,6 +301,9 @@ export async function scheduleViews(
         {
           last: await read(found?.last),
           open: await read(found?.open),
+          lastTest: await read(test?.last),
+          openTest: await read(test?.open),
+          lateSince: lateSince.get(schedule.id) ?? null,
         },
         viewer,
         stopped.get(schedule.id),
@@ -301,6 +328,8 @@ export interface BackupsPanel {
   defaultDatabase: string | null;
   volumes: VolumeDiscovery | null;
   recentRestores: RunView[];
+  /** The name offered for a new database made from a backup (spec 53.4); null: not offered. */
+  newDatabaseName: string | null;
   can: {
     manage: boolean;
     restore: boolean;
@@ -316,7 +345,8 @@ export async function backupsPanel(
   const { row } = await serviceFor(services, actor, serviceId);
   const kind = backupKindOf(row.kind);
   const rights = destinationRights(actor);
-  const [schedules, all, timeZone, discovered, restores, hidden] = await Promise.all([
+  const mayRestore = actor.access.can("service.restore", serviceTarget(row));
+  const [schedules, all, timeZone, discovered, restores, hidden, newName] = await Promise.all([
     scheduleViews(services.db, row, actor.access),
     destinationChoices(services, actor),
     serverTimeZone(services.db, row.server_id),
@@ -330,6 +360,7 @@ export async function backupsPanel(
       .limit(5)
       .execute(),
     hiddenVolumes(services.db, row, actor.access),
+    kind === "database" && mayRestore ? newDatabaseName(services, actor, row) : null,
   ]);
   // A volume shared with an app this person wasn't given isn't theirs to see (32.23a).
   const volumes = discovered && hideVolumes(discovered, hidden);
@@ -357,9 +388,10 @@ export async function backupsPanel(
     recentRestores: await new RunReaders(services.db, actor.access).views(
       restores.filter((run) => !run.volume_name || !hidden.has(run.volume_name)),
     ),
+    newDatabaseName: newName,
     can: {
       manage: rights.use,
-      restore: actor.access.can("service.restore", serviceTarget(row)),
+      restore: mayRestore,
       addDestination: rights.manage,
     },
   };
@@ -383,7 +415,7 @@ function hideVolumes(discovery: VolumeDiscovery, hidden: ReadonlySet<string>): V
  * A destination the person may back up to: one they were given (32.13), or `kept`, the one the
  * schedule already uses, which keeps working when they weren't given it.
  */
-async function requireDestination(
+export async function requireDestination(
   services: ControlServices,
   actor: WorkspaceActor,
   destinationId: string,
@@ -526,6 +558,7 @@ export async function createSchedule(
           cron: input.cron,
           keep: input.keep,
           enabled: input.enabled,
+          test_weekly: input.testWeekly,
           next_run_at: next,
           created_by: actor.personId,
           // It runs for whoever added it, until someone edits it (spec 32.23a).
@@ -568,7 +601,7 @@ async function oneSchedule(
 }
 
 /** A schedule and its service, after checking backup rights on that service. */
-async function scheduleFor(
+export async function scheduleFor(
   services: ControlServices,
   actor: WorkspaceActor,
   scheduleId: string,
@@ -622,6 +655,8 @@ export async function updateSchedule(
   if (input.keep !== undefined && input.keep !== schedule.keep) changes.keep = input.keep;
   if (input.enabled !== undefined && input.enabled !== schedule.enabled)
     changes.enabled = input.enabled;
+  if (input.testWeekly !== undefined && input.testWeekly !== schedule.test_weekly)
+    changes.test_weekly = input.testWeekly;
   if (schedule.kind === "database" && input.database !== undefined && row.kind !== "libsql") {
     const database = input.database === "" ? null : input.database;
     if (database !== schedule.database_name) {
@@ -660,10 +695,17 @@ export async function updateSchedule(
         : new Date(schedule.next_run_at);
   }
   if (Object.keys(changes).length > 0) {
+    // Switched on again or given another time, it can't be late for a run before now (53.1).
+    const counted = changes.cron !== undefined || changes.enabled === true;
     try {
       await services.db
         .updateTable("backup_schedule")
-        .set({ ...changes, next_run_at: next, updated_at: sql<Date>`now()` })
+        .set({
+          ...changes,
+          next_run_at: next,
+          ...(counted ? { expected_from: sql<Date>`now()` } : {}),
+          updated_at: sql<Date>`now()`,
+        })
         .where("id", "=", schedule.id)
         .where("workspace_id", "=", actor.workspace.id)
         .execute();
@@ -692,7 +734,7 @@ function pausesOnly(input: UpdateScheduleRequest): boolean {
 }
 
 /** The rights check of spec 32.15 for a volume this service may share with other apps. */
-async function requireSharerRights(
+export async function requireSharerRights(
   services: ControlServices,
   actor: WorkspaceActor,
   row: ServiceRow,

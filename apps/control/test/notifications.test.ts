@@ -897,6 +897,9 @@ describe("the custom webhook body a 0.1.x receiver reads (R3-37, R4-14, spec 15.
       request_key: null,
       due_at: null,
       error: "pg_dump: connection refused",
+      note: null,
+      into_copy: false,
+      source_service_id: null,
       requested_by: null,
       job_id: null,
       log_bytes: 0,
@@ -948,6 +951,25 @@ describe("the custom webhook body a 0.1.x receiver reads (R3-37, R4-14, spec 15.
       expect(typeof body?.sentAt).toBe("string");
       expect(Array.isArray(body?.facts)).toBe(true);
     }
+  });
+
+  test("a failed restore test says so, and never that the backup failed (spec 53.2)", async () => {
+    await addChannel("webhook", ALL_EVENTS, "Receiver");
+    const ws = await workspaceId();
+    await emitBackupEvent(
+      h.test.db,
+      silentLogger,
+      backupRun({ workspace_id: ws, operation: "test", error: "The backup file is damaged." }),
+    );
+    const body = pick(await bodies(), (item) => item.event === "backup.database");
+    expect(body).toMatchObject({
+      title: "Restore test failed: pg-main",
+      message: "The backup file is damaged.",
+      status: "error",
+      type: "error",
+      databaseName: "analytics",
+      errorMessage: "The backup file is damaged.",
+    });
   });
 
   test("a failed backup of database analytics on pg-main: type and status error, databaseName analytics", async () => {

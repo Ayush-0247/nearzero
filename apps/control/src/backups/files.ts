@@ -19,8 +19,9 @@ import { targetOf } from "../runners/hub.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { destinationTarget, loadDestination } from "./destinations.ts";
+import { requireNewDatabaseRights, restoreIntoNew, type StartedRestore } from "./new-database.ts";
 import { RunReaders } from "./readers.ts";
-import { type RunView, requestRestoreRun } from "./runs.ts";
+import { type NewRun, requestRestoreRun } from "./runs.ts";
 import { backupKindOf, checkDatabaseChoice, ownDatabase, serviceFor } from "./schedules.ts";
 import {
   checkSharerRights,
@@ -225,14 +226,14 @@ export async function sourceDatabaseOf(
   return (await sourceDatabases(db, row, [key], destinationId)).get(key) ?? null;
 }
 
-/** Starts a restore in the background (spec 08 8.3 steps 2–4, 17.3 Restore). */
+/** Starts a restore in the background (spec 08 8.3 steps 2–4, 17.3 Restore; 53.4). */
 export async function startRestore(
   services: ControlServices,
   actor: WorkspaceActor,
   serviceId: string,
   input: RestoreRequest,
   requestKey: string | null = null,
-): Promise<{ run: RunView; message: string }> {
+): Promise<StartedRestore> {
   const context = await serviceFor(services, actor, serviceId, "service.restore");
   const { row } = context;
   // A retried request gets the restore it already started.
@@ -240,14 +241,17 @@ export async function startRestore(
     const earlier = await services.db
       .selectFrom("backup_run")
       .selectAll()
-      .where("service_id", "=", row.id)
-      .where("schedule_id", "is", null)
+      .where(input.newName === undefined ? "service_id" : "source_service_id", "=", row.id)
+      .where("operation", "=", "restore")
       .where("request_key", "=", requestKey)
       .executeTakeFirst();
     if (earlier) {
       return {
         run: await new RunReaders(services.db, actor.access).view(earlier),
         message: BACKUP_MESSAGES.restoreStarted,
+        ...(earlier.into_copy && earlier.service_id
+          ? { newService: { id: earlier.service_id, name: earlier.service_name } }
+          : {}),
       };
     }
   }
@@ -265,7 +269,13 @@ export async function startRestore(
       fields: { volume: BACKUP_MESSAGES.notMounted },
     });
   }
-  if (input.confirm.trim() !== row.name) {
+  const kind = backupKindOf(row.kind);
+  if (input.newName !== undefined) {
+    if (kind !== "database") {
+      throw new AppError("invalid_request", BACKUP_MESSAGES.restoreNewOnlyDatabases);
+    }
+    await requireNewDatabaseRights(actor, row);
+  } else if (input.confirm.trim() !== row.name) {
     throw new AppError("invalid_request", confirmServiceNameMessage(row.name), {
       fields: { confirm: confirmServiceNameMessage(row.name) },
     });
@@ -273,7 +283,6 @@ export async function startRestore(
   await actor.access.require("destinations.use");
   await requireDestinationFor(services, actor, row, input.destinationId);
   const destination = await loadDestination(services, actor.workspace.id, input.destinationId);
-  const kind = backupKindOf(row.kind);
   let volume: string | null = null;
   let source: string | null = null;
   let database: string | null = null;
@@ -299,12 +308,12 @@ export async function startRestore(
     database = input.database ? input.database : source;
     checkDatabaseChoice(row, database);
   }
-  const run = await requestRestoreRun(services.db, {
+  const wanted: NewRun = {
     workspaceId: actor.workspace.id,
     scheduleId: null,
     serviceId: row.id,
     operation: "restore",
-    kind,
+    kind: kind as "database" | "volume",
     serviceKind: row.kind,
     serviceName: row.name,
     appName: row.app_name,
@@ -322,7 +331,10 @@ export async function startRestore(
     requestedBy: actor.personId,
     requestKey,
     exclusive: true,
-  });
+  };
+  if (input.newName !== undefined)
+    return restoreIntoNew(services, actor, row, input.newName, wanted);
+  const run = await requestRestoreRun(services.db, wanted);
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "backup.restore-requested",
     workspaceId: actor.workspace.id,

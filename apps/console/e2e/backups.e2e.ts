@@ -9,8 +9,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 /**
  * Backups end to end through the console (spec 08 8.3, 17.1, 17.2): the owner adds a
  * destination in Settings → Backups and tests it, adds a backup to a Postgres database, runs it
- * now and watches its row turn Succeeded without a reload, then restores it with the typed
- * name and follows the live log to "Restored". The server is a pretend runner that speaks the
+ * now and watches its row turn Succeeded without a reload, tests a restore of it (spec 53.2),
+ * restores it into a new database (53.4), then over the live one with the typed name, following
+ * the live log to "Restored". The server is a pretend runner that speaks the
  * real protocol over a real WebSocket (test-support/fake-runner.ts); the DinD suite in
  * e2e/backups covers real databases and MinIO.
  *
@@ -176,6 +177,8 @@ describe("backups through the console", () => {
       "Times are in the server's time zone (Europe/Berlin).",
     );
     await dialog.locator("#nz-schedule-keep").fill("2");
+    // Weekly restore tests are on for a new schedule (spec 53.2).
+    expect(await dialog.locator("#nz-schedule-test").isChecked()).toBe(true);
     await dialog.getByRole("button", { name: "Add backup", exact: true }).click();
     expect(await toast("Backup schedule added")).toContain("added");
     const row = page.locator("[data-schedule-row]").first();
@@ -197,6 +200,14 @@ describe("backups through the console", () => {
       marker,
     );
     expect(runner.bucket.size).toBe(1);
+    // The first backup is tested right after it, on the same row.
+    const check = row.locator("[data-test-line]");
+    await row
+      .locator("[data-test-line]", { hasText: "Restore tested just now" })
+      .waitFor({ timeout: 30_000 });
+    expect(await check.getAttribute("title")).toBe("12 tables, 48.0 MB");
+    expect(runner.commands).toContain("restore.test-database");
+    expect(runner.commands).not.toContain("restore.database");
     await page.screenshot({ path: resolve(SHOTS, "e2e-database-backups.png") });
     // The run's log, from the row's menu.
     await row.getByRole("button", { name: /More for/ }).click();
@@ -209,7 +220,74 @@ describe("backups through the console", () => {
     await page.keyboard.press("Escape");
   }, 120_000);
 
-  test("a restore lists this service's backups, needs the typed name, and ends Restored", async () => {
+  test("a restore test is run by hand; a failed one says why, and its log opens", async () => {
+    runner.testAnswer = {
+      result: "failed",
+      reason: "The dump ends too early: the backup file is damaged.",
+    };
+    const row = page.locator("[data-schedule-row]").first();
+    await row.getByRole("button", { name: /More for/ }).click();
+    await page.getByRole("menuitem", { name: "Test restore now" }).click();
+    expect(await toast(/Restore test started/)).toContain("Restore test started");
+    await row
+      .locator("[data-test-line]", { hasText: "Restore test failed just now" })
+      .waitFor({ timeout: 30_000 });
+    expect(await row.locator("[data-test-error]").textContent()).toContain("ends too early");
+    // The backup itself is still a good one.
+    expect(await row.locator("[data-run-pill]").textContent()).toContain("Succeeded");
+    await row.getByRole("button", { name: /More for/ }).click();
+    await page.getByRole("menuitem", { name: "Show last test's log" }).click();
+    await page
+      .locator("#nz-run-log [data-run-log-state]", { hasText: "Failed" })
+      .waitFor({ timeout: 15_000 });
+    expect(await page.locator("#nz-run-log [data-run-log-text]").textContent()).toContain(
+      "Starting a second database",
+    );
+    await page.keyboard.press("Escape");
+    runner.testAnswer = null;
+    // The same after a reload.
+    await page.reload();
+    expect(await row.locator("[data-test-line]").textContent()).toContain("Restore test failed");
+    expect(await row.locator("[data-test-error]").textContent()).toContain("ends too early");
+  }, 120_000);
+
+  test("a restore goes into a new database, which opens from the window", async () => {
+    const row = page.locator("[data-schedule-row]").first();
+    await row.getByRole("button", { name: "Restore", exact: true }).click();
+    const dialog = page.locator("#nz-restore");
+    await dialog.waitFor({ state: "visible" });
+    await dialog.getByRole("button", { name: "Find backups" }).click();
+    await dialog.locator('input[name="restoreKey"]').first().waitFor();
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    // The new database comes first: a name, and nothing to confirm.
+    expect(await dialog.getByLabel("Into a new database").isChecked()).toBe(true);
+    const name = dialog.locator("#nz-restore-new-name");
+    expect(await name.inputValue()).toBe("db copy");
+    expect(await dialog.locator("#nz-restore-confirm").isVisible()).toBe(false);
+    expect(await dialog.locator("[data-restore-warning]").isVisible()).toBe(false);
+    await name.fill("db");
+    await dialog.getByRole("button", { name: "Restore into a new database" }).click();
+    await dialog
+      .locator("[data-restore-new] [data-field-error]:not([hidden])")
+      .waitFor({ timeout: 10_000 });
+    await name.fill("db copy");
+    await page.screenshot({ path: resolve(SHOTS, "e2e-restore-new.png") });
+    await dialog.getByRole("button", { name: "Restore into a new database" }).click();
+    await dialog
+      .locator("[data-restore-state]", { hasText: "Restored" })
+      .waitFor({ timeout: 60_000 });
+    expect(await dialog.locator("[data-restore-log]").textContent()).toContain(
+      "Added the database db copy.",
+    );
+    expect(runner.commands).toContain("restore.new-database");
+    expect(runner.commands).not.toContain("restore.database");
+    await dialog.getByRole("link", { name: "Open the new database" }).click();
+    await page.locator("h1", { hasText: "db copy" }).waitFor({ timeout: 20_000 });
+    expect(page.url()).not.toContain(databasePath);
+    await page.goto(`${stack.consoleUrl}${databasePath}`);
+  }, 120_000);
+
+  test("a restore over the live database needs the typed name, and ends Restored", async () => {
     // A schedule row's Restore opens on its destination and folder (R3-46).
     const row = page.locator("[data-schedule-row]").first();
     await row.getByRole("button", { name: "Restore", exact: true }).click();
@@ -219,19 +297,16 @@ describe("backups through the console", () => {
     await dialog.getByRole("button", { name: "Find backups" }).click();
     await dialog.locator('input[name="restoreKey"]').first().waitFor();
     expect(await dialog.locator('input[name="restoreKey"]').count()).toBe(1);
-    await dialog
-      .getByRole("button", { name: "Restore into database", exact: true })
-      .first()
-      .click();
+    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.getByLabel("Over this database").check();
     // The confirm step names the database the backup goes into, and it can be changed (R3-45).
     const into = dialog.locator("#nz-restore-database");
     expect(await into.inputValue()).toBe("postgres");
-    expect(await dialog.locator("[data-restore-into]").textContent()).toBe("postgres");
     expect(await dialog.locator("[data-restore-warning]").textContent()).toBe(
       "The restore overwrites the data in postgres. It can't be undone.",
     );
     await into.fill("postgres_copy");
-    expect(await dialog.locator("[data-restore-into]").textContent()).toBe("postgres_copy");
+    expect(await dialog.locator("[data-restore-warning]").textContent()).toContain("postgres_copy");
     const go = dialog.locator("[data-restore-go]");
     expect(await go.isDisabled()).toBe(true);
     await dialog.locator("#nz-restore-confirm").fill("dbx");

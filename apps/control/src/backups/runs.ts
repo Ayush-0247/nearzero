@@ -1,8 +1,10 @@
 import {
   AppError,
+  BACKUP_MESSAGES,
   BACKUP_RUN_LABELS,
   type BackupRunStatus,
   RESTORE_RUN_LABELS,
+  TEST_RUN_LABELS,
 } from "@nearzero/shared";
 import { type Selectable, sql, type Transaction } from "kysely";
 import type { WorkspaceAccess } from "../access/grants.ts";
@@ -16,10 +18,14 @@ import type { BackupOperation, BackupRunTable, BackupTrigger } from "./tables.ts
  * Backup and restore runs (spec 08 8.3, 17.2, 23.1): every run is a record with a log, started
  * in the background. Two runs of one schedule never overlap: a new one replaces a waiting one
  * (which is cancelled) and waits behind a running one, which hands over when it ends. One
- * restore at a time goes into a service. Unique indexes in migration 0300 back these rules up.
+ * restore at a time goes into a service. Restore tests (spec 53.2) stand apart: a test never makes
+ * a backup or a restore wait, and waits for neither. Unique indexes in migrations 0300 and 1014
+ * back these rules up.
  */
 
 export const RUN_JOB_KIND = "backups.run";
+/** Restore tests have a job of their own, on lanes of their own (spec 53.2). */
+export const TEST_JOB_KIND = "backups.test";
 /** Each service keeps its newest runs and their logs. */
 export const RUNS_KEPT_PER_SERVICE = 100;
 /** Runs of deleted services are kept this long. */
@@ -41,6 +47,8 @@ export interface RunView {
   volume: string | null;
   file: { key: string; name: string; sizeBytes: number | null } | null;
   error: string | null;
+  /** What a restore test found ("12 tables, 48.0 MB"), once it passed. */
+  note: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -49,6 +57,12 @@ export interface RunView {
   /** Still queued or running. */
   open: boolean;
 }
+
+const RUN_LABELS: Record<BackupOperation, Record<BackupRunStatus, string>> = {
+  backup: BACKUP_RUN_LABELS,
+  restore: RESTORE_RUN_LABELS,
+  test: TEST_RUN_LABELS,
+};
 
 /** Who reads a run (see RunReaders), and what of its error they may read. */
 export interface RunReader {
@@ -62,7 +76,7 @@ export interface RunReader {
  */
 export function runView(row: RunRow, reader?: RunReader): RunView {
   const viewer = reader?.access;
-  const labels = row.operation === "restore" ? RESTORE_RUN_LABELS : BACKUP_RUN_LABELS;
+  const labels = RUN_LABELS[row.operation];
   const started = row.started_at ? new Date(row.started_at) : null;
   const finished = row.finished_at ? new Date(row.finished_at) : null;
   return {
@@ -94,6 +108,7 @@ export function runView(row: RunRow, reader?: RunReader): RunView {
         }
       : null,
     error: reader && row.error !== null ? reader.redact(row.error) : row.error,
+    note: row.note,
     createdAt: new Date(row.created_at).toISOString(),
     startedAt: started?.toISOString() ?? null,
     finishedAt: finished?.toISOString() ?? null,
@@ -348,6 +363,8 @@ export interface NewRun {
    * it: it never runs beside another such run of the same service (R3-48).
    */
   exclusive?: boolean;
+  /** A restore into a new copy (spec 53.4): the service whose backup it is. */
+  copyOf?: string;
 }
 
 export interface RequestedRun {
@@ -367,13 +384,14 @@ export async function enqueueRunJob(
   db: Db | Trx,
   runId: string,
   reason = "request",
+  kind: typeof RUN_JOB_KIND | typeof TEST_JOB_KIND = RUN_JOB_KIND,
 ): Promise<number> {
   const queue = new JobQueue(db as Db, { workerId: "backups" });
   const job = await queue.enqueue({
-    kind: RUN_JOB_KIND,
+    kind,
     payload: { runId },
     maxAttempts: 2,
-    idempotencyKey: `${RUN_JOB_KIND}:${runId}:${reason}`,
+    idempotencyKey: `${kind}:${runId}:${reason}`,
   });
   await db.updateTable("backup_run").set({ job_id: job.id }).where("id", "=", runId).execute();
   return job.id;
@@ -401,6 +419,7 @@ export async function requestScheduleRun(trx: Trx, input: NewRun): Promise<Reque
       updated_at: sql<Date>`now()`,
     })
     .where("schedule_id", "=", input.scheduleId)
+    .where("operation", "=", "backup")
     .where("status", "=", "queued")
     .returning("id")
     .execute();
@@ -408,6 +427,7 @@ export async function requestScheduleRun(trx: Trx, input: NewRun): Promise<Reque
     .selectFrom("backup_run")
     .select("id")
     .where("schedule_id", "=", input.scheduleId)
+    .where("operation", "=", "backup")
     .where("status", "=", "running")
     .executeTakeFirst();
   const run = await insertRun(trx, input);
@@ -415,21 +435,51 @@ export async function requestScheduleRun(trx: Trx, input: NewRun): Promise<Reque
   return { run, replaced: cancelled.length > 0, waiting: running !== undefined };
 }
 
+/** Adds a restore and its job, in the caller's transaction. */
+export async function insertRestoreRun(trx: Trx, input: NewRun): Promise<RunRow> {
+  const run = await insertRun(trx, input);
+  await enqueueRunJob(trx, run.id);
+  return run;
+}
+
 /** Adds a restore; refused while another restore of the service is open. */
 export async function requestRestoreRun(db: Db, input: NewRun): Promise<RunRow> {
   try {
+    return await db.transaction().execute((trx) => insertRestoreRun(trx, input));
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") {
+      throw new AppError("conflict", BACKUP_MESSAGES.restoreRunning);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Marks which job carries a run that waits (for its server, or for its new database to start), so
+ * recovery doesn't take it for one whose job is gone.
+ */
+export async function holdRun(db: Db, runId: string, jobId: number): Promise<void> {
+  await db
+    .updateTable("backup_run")
+    .set({ job_id: jobId })
+    .where("id", "=", runId)
+    .where("status", "=", "queued")
+    .execute();
+}
+
+/**
+ * Adds a restore test of a schedule's file (spec 53.2). Null when one is already open: a schedule
+ * has one at a time.
+ */
+export async function requestTestRun(db: Db, input: NewRun): Promise<RunRow | null> {
+  try {
     return await db.transaction().execute(async (trx) => {
       const run = await insertRun(trx, input);
-      await enqueueRunJob(trx, run.id);
+      await enqueueRunJob(trx, run.id, "request", TEST_JOB_KIND);
       return run;
     });
   } catch (error) {
-    if ((error as { code?: string }).code === "23505") {
-      throw new AppError(
-        "conflict",
-        "A restore of this service is already running. Wait for it to finish.",
-      );
-    }
+    if ((error as { code?: string }).code === "23505") return null;
     throw error;
   }
 }
@@ -460,6 +510,8 @@ async function insertRun(trx: Trx, input: NewRun): Promise<RunRow> {
       requested_by: input.requestedBy,
       request_key: input.requestKey ?? null,
       exclusive: input.exclusive ?? false,
+      into_copy: input.copyOf !== undefined,
+      source_service_id: input.copyOf ?? null,
     })
     .returningAll()
     .executeTakeFirstOrThrow();
@@ -469,7 +521,8 @@ async function insertRun(trx: Trx, input: NewRun): Promise<RunRow> {
  * Whether this run must wait for another run of the same service (R3-48, C1-11): a run that stops
  * the service or restores into it waits while any other run of the service is going (a restore
  * never empties a volume a backup is still reading), and any run waits while such a run is going.
- * Call in the claim's transaction after locking the service's row.
+ * A restore test touches nothing of the service, so nothing waits for one (spec 53.2). Call in
+ * the claim's transaction after locking the service's row.
  */
 async function serviceBusy(
   trx: Trx,
@@ -482,6 +535,7 @@ async function serviceBusy(
     .select("id")
     .where("service_id", "=", serviceId)
     .where("status", "=", "running")
+    .where("operation", "!=", "test")
     .where("id", "!=", runId);
   if (!exclusive) query = query.where("exclusive", "=", true);
   return (await query.executeTakeFirst()) !== undefined;
@@ -521,6 +575,7 @@ export async function claimRun(db: Db, runId: string): Promise<RunRow | "wait" |
         .selectFrom("backup_run")
         .select("id")
         .where("schedule_id", "=", row.schedule_id)
+        .where("operation", "=", "backup")
         .where("status", "=", "running")
         .executeTakeFirst();
       if (running) return "wait" as const;
@@ -536,9 +591,48 @@ export async function claimRun(db: Db, runId: string): Promise<RunRow | "wait" |
   });
 }
 
+/**
+ * Moves a waiting restore test to running, unless another test is running on the same server
+ * (spec 53.2: one at a time, so tests never pile up on a production server).
+ */
+export async function claimTest(db: Db, runId: string): Promise<RunRow | "wait" | null> {
+  return db.transaction().execute(async (trx) => {
+    const row = await trx
+      .selectFrom("backup_run")
+      .select(["id", "status", "server_id"])
+      .where("id", "=", runId)
+      .executeTakeFirst();
+    if (row?.status !== "queued") return null;
+    // One claim at a time per server, so two tests can't both find it free.
+    await sql`select pg_advisory_xact_lock(hashtext(${`backup-test:${row.server_id ?? "host"}`}))`.execute(
+      trx,
+    );
+    let busy = trx
+      .selectFrom("backup_run")
+      .select("id")
+      .where("operation", "=", "test")
+      .where("status", "=", "running");
+    busy =
+      row.server_id === null
+        ? busy.where("server_id", "is", null)
+        : busy.where("server_id", "=", row.server_id);
+    if (await busy.executeTakeFirst()) return "wait" as const;
+    const claimed = await trx
+      .updateTable("backup_run")
+      .set({ status: "running", started_at: sql<Date>`now()`, updated_at: sql<Date>`now()` })
+      .where("id", "=", runId)
+      .where("status", "=", "queued")
+      .returningAll()
+      .executeTakeFirst();
+    return claimed ?? null;
+  });
+}
+
 export interface RunOutcome {
-  status: "succeeded" | "failed";
+  /** "cancelled" is a restore test that couldn't be made: its label is "Not tested". */
+  status: "succeeded" | "failed" | "cancelled";
   error?: string | null;
+  note?: string | null;
   fileKey?: string | null;
   sizeBytes?: number | null;
 }
@@ -557,6 +651,7 @@ export async function finishRun(
     .set({
       status: outcome.status,
       error: outcome.error ?? null,
+      note: outcome.note ?? null,
       ...(outcome.fileKey === undefined ? {} : { file_key: outcome.fileKey }),
       ...(outcome.sizeBytes === undefined ? {} : { size_bytes: outcome.sizeBytes }),
       finished_at: sql<Date>`now()`,
@@ -566,6 +661,8 @@ export async function finishRun(
     .where("status", "=", "running")
     .returningAll()
     .executeTakeFirst();
+  // Nothing waits for a restore test.
+  if (row?.operation === "test") return row;
   if (row?.schedule_id) await handOver(db, row.schedule_id, row.id);
   if (row?.service_id) await handOverService(db, row.service_id, row.id);
   return row ?? null;
@@ -577,6 +674,7 @@ export async function handOver(db: Db, scheduleId: string, after = ""): Promise<
     .selectFrom("backup_run")
     .select("id")
     .where("schedule_id", "=", scheduleId)
+    .where("operation", "=", "backup")
     .where("status", "=", "queued")
     .executeTakeFirst();
   if (!waiting) return;
@@ -592,6 +690,7 @@ export async function handOverService(db: Db, serviceId: string, after: string):
     .selectFrom("backup_run")
     .select("id")
     .where("service_id", "=", serviceId)
+    .where("operation", "!=", "test")
     .where("status", "=", "queued")
     .orderBy("created_at")
     .limit(20)
@@ -638,6 +737,7 @@ export async function latestRuns(
             .selectFrom("backup_run as latest")
             .select("latest.id")
             .where("latest.schedule_id", "in", scheduleIds)
+            .where("latest.operation", "=", "backup")
             .where("latest.status", "not in", ["queued", "running", "cancelled"])
             .distinctOn("latest.schedule_id")
             .orderBy("latest.schedule_id")
@@ -660,7 +760,35 @@ export async function latestRuns(
   return result;
 }
 
-/** Removes runs beyond each service's newest, and old runs of deleted services. */
+/** The latest finished restore test of each schedule, and an open one (spec 53.2). */
+export async function latestTests(
+  db: Db,
+  scheduleIds: string[],
+): Promise<Map<string, { last: RunRow | null; open: RunRow | null }>> {
+  const result = new Map<string, { last: RunRow | null; open: RunRow | null }>();
+  for (const id of scheduleIds) result.set(id, { last: null, open: null });
+  if (scheduleIds.length === 0) return result;
+  const rows = await db
+    .selectFrom("backup_run")
+    .selectAll()
+    .where("schedule_id", "in", scheduleIds)
+    .where("operation", "=", "test")
+    .orderBy("created_at")
+    .execute();
+  for (const row of rows) {
+    const entry = result.get(row.schedule_id as string);
+    if (!entry) continue;
+    if (row.status === "queued" || row.status === "running") entry.open = row;
+    else entry.last = row;
+  }
+  return result;
+}
+
+/**
+ * Removes runs beyond each service's newest, and old runs of deleted services. The newest
+ * finished backup and test of every schedule stay whatever their age: a schedule beside a much
+ * busier one keeps its last run, which late backups are counted from (spec 53.1).
+ */
 export async function pruneRuns(db: Db): Promise<number> {
   const beyond = await db
     .deleteFrom("backup_run")
@@ -675,13 +803,24 @@ export async function pruneRuns(db: Db): Promise<number> {
               sql<number>`row_number() over (partition by service_id order by created_at desc)`.as(
                 "rank",
               ),
+              sql<number>`row_number() over (partition by schedule_id, operation, status in ('succeeded', 'failed') order by created_at desc)`.as(
+                "of_schedule",
+              ),
+              "schedule_id",
             ])
             .where("service_id", "is not", null)
             .as("ranked"),
         )
         .select("ranked.id")
         .where("ranked.rank", ">", RUNS_KEPT_PER_SERVICE)
-        .where("ranked.status", "not in", ["queued", "running"]),
+        .where("ranked.status", "not in", ["queued", "running"])
+        .where((inner) =>
+          inner.or([
+            inner("ranked.schedule_id", "is", null),
+            inner("ranked.of_schedule", ">", 1),
+            inner("ranked.status", "=", "cancelled"),
+          ]),
+        ),
     )
     .executeTakeFirst();
   const orphans = await db

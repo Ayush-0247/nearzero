@@ -1,7 +1,7 @@
 {
   "extends": "astro/tsconfigs/strict",
   "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist"],
+  "exclude": ["dist", "test-artifacts"],
   "compilerOptions": {
     "types": ["bun"],
     "noUncheckedIndexedAccess": true,

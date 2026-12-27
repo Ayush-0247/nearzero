@@ -28,6 +28,7 @@ export interface JobContext {
  * - "schedule": scheduler ticks and short housekeeping, so schedules fire on time;
  * - "deploy": deploys, so a push never waits behind a task run;
  * - "backup": backups and restores;
+ * - "test": restore tests (spec 53.2), fewer lanes, and none a backup waits for;
  * - "task": task runs;
  * - "setup": server setups;
  * - "delete": deleting services and servers, and removing a server's runner;
@@ -40,6 +41,7 @@ export const JOB_LANES = [
   "schedule",
   "deploy",
   "backup",
+  "test",
   "task",
   "setup",
   "delete",

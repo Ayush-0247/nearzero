@@ -423,6 +423,8 @@ export async function endStalled(
 
 // ---- Waiting for the server to be idle
 
+const WORK_WORDS = { backup: "a backup", restore: "a restore", test: "a restore test" } as const;
+
 /**
  * What runs on a server now that an update must not interrupt (spec 32.25 "only while nothing
  * runs"): a build or deploy, a task run, a backup or restore, the daily Docker cleanup, or the
@@ -467,7 +469,7 @@ export async function workOnServer(db: Db, target: string): Promise<string | nul
     .where("status", "=", "running")
     .where("server_id", on, serverId)
     .executeTakeFirst();
-  if (backup) return backup.operation === "restore" ? "a restore" : "a backup";
+  if (backup) return WORK_WORDS[backup.operation];
   const cleanup = await db
     .selectFrom("job")
     .select("id")

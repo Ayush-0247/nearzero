@@ -206,6 +206,21 @@
     white-space: normal;
   }
 
+  /* The last restore test, under a schedule's last run (spec 53.2). */
+  .nz-table .nz-backup-check {
+    margin-top: 2px;
+  }
+
+  /* These give way first, so a row's buttons stay in view. */
+  .nz-table :is(.nz-backup-check, [data-run-when]) {
+    max-width: 18rem;
+    white-space: normal;
+  }
+
+  .nz-table .nz-backup-check[data-status="fail"] {
+    color: var(--nz-danger-text);
+  }
+
   .nz-backup-volume {
     flex-wrap: wrap;
     gap: 4px 12px;

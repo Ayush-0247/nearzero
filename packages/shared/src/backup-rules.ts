@@ -6,6 +6,8 @@
  */
 
 import { ACCESS_MESSAGES } from "./access.ts";
+import { formatBytes } from "./bytes.ts";
+import { SERVICE_NAME_MAX } from "./project-rules.ts";
 
 // ---- Destinations (spec 17.1)
 
@@ -818,6 +820,31 @@ export const RESTORE_RUN_LABELS: Record<BackupRunStatus, string> = {
   cancelled: "Cancelled",
 };
 
+/** Restore tests (spec 53.2): one that couldn't be made is "Not tested", never a failure. */
+export const TEST_RUN_LABELS: Record<BackupRunStatus, string> = {
+  queued: "Waiting",
+  running: "Testing",
+  succeeded: "Passed",
+  failed: "Failed",
+  cancelled: "Not tested",
+};
+
+/**
+ * What a restore test found, like "12 tables, 48.0 MB" (spec 53.2): what came out of the backup and
+ * how big it is unpacked. `items` is null when there is nothing to count.
+ */
+export function restoreTestFound(
+  kind: "database" | "volume",
+  serviceKind: string,
+  items: number | null,
+  bytes: number,
+): string {
+  const size = formatBytes(bytes);
+  if (items === null) return size;
+  const word = kind === "volume" ? "file" : serviceKind === "mongodb" ? "collection" : "table";
+  return `${items.toLocaleString("en-US")} ${word}${items === 1 ? "" : "s"}, ${size}`;
+}
+
 export function keepWords(keep: number | null): string {
   if (keep === null) return "Keeps all";
   return `Keeps last ${keep}`;
@@ -829,6 +856,9 @@ export const BACKUP_MESSAGES = {
   cantUseDestinations:
     'Backing up needs the "Back up to the workspace\'s destinations" permission. Ask an owner or admin.',
   notRunYet: "Not run yet",
+  testStarted: "Restore test started. The row shows its result when it finishes.",
+  testRunning: "A restore test of this schedule is already running.",
+  nothingToTest: "There's no backup to test yet. Run the backup first.",
   runStarted: "Backup started. The row shows its result when it finishes.",
   runQueued: "Backup queued. It starts when the running one ends.",
   runReplaced: "A backup was already waiting; this one takes its place.",
@@ -841,6 +871,7 @@ export const BACKUP_MESSAGES = {
   libsqlRestoreLimit:
     "A libSQL SQL dump restores up to 512 MB of SQL. Backups of a libSQL with namespaces are archives of its data folder and restore at any size.",
   restoreStarted: "Restore started. Follow it in the log.",
+  restoreNewOnlyDatabases: "Only a database's backup can be restored into a new one.",
   otherService: "This backup belongs to another service.",
   wrongFileKind: "That file isn't a backup of this kind. Pick one from the list.",
   restoreRunning: "A restore of this service is already running. Wait for it to finish.",
@@ -900,6 +931,12 @@ export function systemDatabaseMessage(name: string): string {
 /** The restore's warning, naming the database it overwrites (R3-45). */
 export function restoreIntoWarning(database: string): string {
   return `The restore overwrites the data in ${database}. It can't be undone.`;
+}
+
+/** What a new database made from a backup is called at first (spec 53.4): "db copy", "db copy 2". */
+export function copyName(name: string, number = 1): string {
+  const suffix = number === 1 ? " copy" : ` copy ${number}`;
+  return `${name.slice(0, SERVICE_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
 }
 
 export function confirmServiceNameMessage(name: string): string {

@@ -408,7 +408,10 @@ async function resetTwoFactor(
 }
 
 /** Runs one command and returns the exit code. */
-/** Long work running on the Nearzero host now, which its runner carries out (C2-10). */
+/**
+ * Long work running on the Nearzero host now, which its runner carries out (C2-10). A restore
+ * test isn't counted: nothing waits for one, and the runner's next start clears it away (53.2).
+ */
 export async function hostWork(
   services: ControlServices,
 ): Promise<{ taskRuns: number; backups: number; restores: number }> {

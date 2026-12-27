@@ -11,12 +11,17 @@ import FormError from "../ui/FormError.astro";
  * backups" lists only this service's own files (G1), choose one, "Restore into database" /
  * "Restore into volume", type the service name, then follow the live log until it ends as
  * "Restored" or "Restore failed". client/backups.ts moves through the steps.
+ *
+ * A database's backup can also go into a new database beside this one (spec 53.4): that choice
+ * comes first, changes nothing here and so asks for a name instead of the confirmation.
  */
 interface Props {
   panel: BackupsPanelView;
+  /** The new database's page, with __new__ where its id goes. */
+  newServicePath: string;
 }
 
-const { panel } = Astro.props;
+const { panel, newServicePath } = Astro.props;
 const database = panel.kind === "database";
 const destinations = panel.destinations.map((item, index) => ({
   value: item.id,
@@ -35,6 +40,7 @@ const warning = database
   : BACKUP_MESSAGES.restoreVolumeWarning;
 // Which database the backup goes into (R3-45); libSQL has one database per service.
 const named = database && panel.service.kind !== "libsql";
+const offersNew = panel.newDatabaseName !== null;
 ---
 
 <Dialog id="nz-restore" title={`Restore ${panel.service.name}`} wide>
@@ -43,6 +49,7 @@ const named = database && panel.service.kind !== "libsql";
     data-service-id={panel.service.id}
     data-service-name={panel.service.name}
     data-default-database={panel.defaultDatabase ?? ""}
+    data-new-service-path={newServicePath}
   >
     <form class="nz-form" data-restore-find data-scripted novalidate>
       <FormError />
@@ -71,43 +78,79 @@ const named = database && panel.service.kind !== "libsql";
         <legend class="nz-visually-hidden">Backups</legend>
       </fieldset>
       <div class="nz-form-actions">
-        <Button variant="primary" data-restore-next disabled>{intoLabel}</Button>
+        <Button variant="primary" data-restore-next disabled>{offersNew ? "Continue" : intoLabel}</Button>
       </div>
     </div>
 
     <form class="nz-form mt-3" data-restore-confirm data-scripted hidden novalidate>
       <FormError />
-      <p class="nz-inline-note" data-restore-warning>{warning}</p>
+      <p>
+        Restore <code class="nz-code" data-restore-chosen></code>
+      </p>
       {
-        named && (
-          <Field
-            id="nz-restore-database"
-            name="database"
-            label="Restore into database"
-            hint="The database the backup was dumped from. Type another to load it there instead; one that doesn't exist yet is made."
-            autocomplete="off"
-            spellcheck="false"
-            data-restore-database
-          />
+        offersNew && (
+          <>
+            <fieldset class="nz-choice-list">
+              <legend class="nz-visually-hidden">Where the backup goes</legend>
+              <label class="nz-choice">
+                <input type="radio" name="where" value="new" checked data-restore-where />
+                <span>
+                  <span class="font-medium">Into a new database</span>
+                  <span class="nz-dim">{panel.service.name} stays as it is.</span>
+                </span>
+              </label>
+              <label class="nz-choice">
+                <input type="radio" name="where" value="over" data-restore-where />
+                <span>
+                  <span class="font-medium">Over this database</span>
+                  <span class="nz-dim">Replaces the data in {panel.service.name}.</span>
+                </span>
+              </label>
+            </fieldset>
+            <div data-restore-new>
+              <Field
+                id="nz-restore-new-name"
+                name="newName"
+                label="Name"
+                value={panel.newDatabaseName ?? ""}
+                hint="A new database in this environment, on the same server, with the same image and settings and its own password."
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+          </>
         )
       }
+      <div class="nz-form" data-restore-over hidden={offersNew}>
+        <p class="nz-inline-note" data-restore-warning>{warning}</p>
+        {
+          named && (
+            <Field
+              id="nz-restore-database"
+              name="database"
+              label="Restore into database"
+              hint="The database the backup was dumped from. Type another to load it there instead; one that doesn't exist yet is made."
+              autocomplete="off"
+              spellcheck="false"
+              data-restore-database
+            />
+          )
+        }
+        <div data-field>
+          <label for="nz-restore-confirm" class="nz-label">Type the service name to confirm</label>
+          <input id="nz-restore-confirm" name="confirm" class="nz-input" autocomplete="off" spellcheck="false" />
+          <p class="nz-field-error" data-field-error hidden></p>
+        </div>
+      </div>
       {
         panel.service.kind === "libsql" && (
           <p class="nz-dim">{BACKUP_MESSAGES.libsqlRestoreLimit}</p>
         )
       }
-      <p>
-        Restore <code class="nz-code" data-restore-chosen></code> into
-        {named ? <strong data-restore-into /> : panel.service.name}.
-      </p>
-      <div data-field>
-        <label for="nz-restore-confirm" class="nz-label">Type the service name to confirm</label>
-        <input id="nz-restore-confirm" name="confirm" class="nz-input" autocomplete="off" spellcheck="false" />
-        <p class="nz-field-error" data-field-error hidden></p>
-      </div>
       <div class="nz-dialog-foot">
         <Button variant="outline" data-restore-back>Back</Button>
-        <Button variant="danger" type="submit" data-restore-go disabled>{intoLabel}</Button>
+        {offersNew && <Button variant="primary" type="submit" data-restore-go-new>Restore into a new database</Button>}
+        <Button variant="danger" type="submit" data-restore-go disabled hidden={offersNew}>{intoLabel}</Button>
       </div>
     </form>
 
@@ -115,6 +158,7 @@ const named = database && panel.service.kind !== "libsql";
       <p class="font-medium" data-restore-state aria-live="polite">Restoring…</p>
       <pre class="nz-run-log" data-restore-log tabindex="0" aria-label="Restore log"></pre>
       <div class="nz-dialog-foot">
+        {offersNew && <Button variant="outline" href={newServicePath} data-restore-open-new hidden>Open the new database</Button>}
         <Button variant="primary" data-dialog-close>Close</Button>
       </div>
     </div>

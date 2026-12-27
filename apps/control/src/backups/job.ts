@@ -4,30 +4,42 @@ import {
   type BackupFileEntry,
   backupFileName,
   backupPrefix,
-  type DatabaseBackupKind,
-  type DatabaseKind,
   formatBytes,
   isBackupFileName,
+  isDeploymentOpen,
   isLegacyFileOf,
   newestFirst,
   VERSION,
   type VolumeUserContainer,
 } from "@nearzero/shared";
 import { z } from "zod";
+import { requestDeploy } from "../deploys/queue.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import type { Logger } from "../log.ts";
-import { HubStopping, targetOf } from "../runners/hub.ts";
+import { HubStopping, RunnerCommandError, targetOf } from "../runners/hub.ts";
 import { serverRestarting } from "../server-setup/server-restart-state.ts";
-import { readDatabaseSettings } from "../service-runtime/databases.ts";
 import { Cancelled, NotResumable, reasonOf, ServerOps } from "../service-runtime/server-ops.ts";
-import { loadService, type ServiceRow, secretsContext } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
-import { type LoadedDestination, loadDestination } from "./destinations.ts";
+import type { LoadedDestination } from "./destinations.ts";
 import { emitBackupEvent } from "./events.ts";
 import { checkRestoreKey, fileKindOf } from "./files.ts";
+import { testAfterBackup } from "./restore-tests.ts";
+import {
+  archivesDataFolder,
+  databaseParams,
+  destinationOf,
+  oldRunnerMessage,
+  openDatabaseSecrets,
+  RunFailure,
+  rolesSource,
+  runningContainer,
+  serviceWithSecrets,
+  workKey,
+} from "./run-work.ts";
 import {
   claimRun,
   finishRun,
+  holdRun,
   publishStatus,
   RUN_JOB_KIND,
   RunLog,
@@ -51,113 +63,8 @@ import {
  * Keep N prunes the schedule's older files only after a successful upload.
  */
 
-class RunFailure extends Error {}
-
 export const STOPPED_MESSAGE =
   "The control plane stopped while this run was in progress. Run it again.";
-
-/** The key a run's work goes under on its runner, so a restart can follow it again (B2-20). */
-function workKey(runId: string): string {
-  return `backup:${runId}`;
-}
-
-interface Secrets {
-  password?: string;
-  rootPassword?: string;
-}
-
-type ServiceWithSecrets = ServiceRow & { secrets_sealed: string | null };
-
-function openDatabaseSecrets(services: ControlServices, row: ServiceWithSecrets): Secrets {
-  if (!row.secrets_sealed) return {};
-  const opened = services.secrets.open(row.secrets_sealed, secretsContext(row.id));
-  if (!opened.ok) {
-    throw new RunFailure(
-      "This database's password was saved with another install secret and can't be read any more.",
-    );
-  }
-  return JSON.parse(opened.value) as Secrets;
-}
-
-async function serviceWithSecrets(
-  services: ControlServices,
-  run: RunRow,
-): Promise<ServiceWithSecrets> {
-  if (!run.service_id) throw new RunFailure("The service was deleted.");
-  const row = await loadService(services.db, run.workspace_id, run.service_id);
-  if (!row) throw new RunFailure("The service was deleted.");
-  const sealed = await services.db
-    .selectFrom("service")
-    .select("secrets_sealed")
-    .where("id", "=", row.id)
-    .executeTakeFirstOrThrow();
-  return { ...row, secrets_sealed: sealed.secrets_sealed };
-}
-
-async function destinationOf(services: ControlServices, run: RunRow): Promise<LoadedDestination> {
-  if (!run.destination_id) throw new RunFailure("The destination was deleted.");
-  try {
-    return await loadDestination(services, run.workspace_id, run.destination_id);
-  } catch (error) {
-    if (error instanceof AppError && error.code === "not_found") {
-      throw new RunFailure("The destination was deleted.");
-    }
-    throw new RunFailure(reasonOf(error));
-  }
-}
-
-async function runningContainer(ops: ServerOps, serviceId: string): Promise<string> {
-  const containers = await ops.serviceContainers(serviceId);
-  const running = containers.find((container) => container.state === "running");
-  if (!running) throw new RunFailure(BACKUP_MESSAGES.notRunning);
-  return running.id;
-}
-
-interface DatabaseParams {
-  kind: DatabaseBackupKind;
-  database: string | null;
-  user: string | null;
-  password: string;
-  rootPassword: string | null;
-  port: number;
-  dataVolume: string;
-}
-
-/**
- * How the runner reaches the database. A backup dumps the schedule's database, or the
- * service's own; a restore loads into exactly the run's database (R3-45: for MongoDB, none named
- * means every database the file holds, not the service's own).
- */
-function databaseParams(
-  row: ServiceRow,
-  secrets: Secrets,
-  database: string | null,
-  exact = false,
-): DatabaseParams {
-  const kind = row.kind as DatabaseBackupKind;
-  const settings = readDatabaseSettings(row.kind as DatabaseKind, row.settings, row.app_name);
-  return {
-    kind,
-    database:
-      kind === "libsql"
-        ? null
-        : exact && kind === "mongodb"
-          ? database
-          : (database ?? settings.databaseName),
-    user: settings.user,
-    password: secrets.password ?? "",
-    rootPassword: secrets.rootPassword ?? null,
-    port: settings.port,
-    dataVolume: settings.dataVolume,
-  };
-}
-
-/** libSQL with namespaces is backed up as an archive of its data folder (R3-51). */
-function archivesDataFolder(row: ServiceRow): boolean {
-  return (
-    row.kind === "libsql" && readDatabaseSettings("libsql", row.settings, row.app_name).namespaces
-  );
-}
 
 const sizeWords = (bytes: number): string => formatBytes(bytes);
 
@@ -328,12 +235,113 @@ async function backup(
   return { status: "succeeded", fileKey: result.key, sizeBytes: result.bytes };
 }
 
+/** The new database's last deploy: what a restore into it waits for (spec 53.4). */
+async function lastDeploy(services: ControlServices, serviceId: string) {
+  return services.db
+    .selectFrom("deployment")
+    .select(["status", "error"])
+    .where("service_id", "=", serviceId)
+    .orderBy("created_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+}
+
+const deployNew = (services: ControlServices, run: RunRow, serviceId: string) =>
+  requestDeploy(services.db, {
+    workspaceId: run.workspace_id,
+    serviceId,
+    trigger: "manual",
+    requestedBy: run.requested_by,
+    title: "New database for a backup",
+  });
+
+/**
+ * Whether a restore into a new database still waits for it to start. Its first look asks for the
+ * deploy; a deploy that ended, however it ended, lets the restore go on and say so.
+ */
+async function newDatabaseStarting(services: ControlServices, run: RunRow): Promise<boolean> {
+  if (!run.into_copy || !run.service_id) return false;
+  const last = await lastDeploy(services, run.service_id);
+  if (last) return isDeploymentOpen(last.status);
+  try {
+    await deployNew(services, run, run.service_id);
+  } catch {
+    // Its server is being deleted, say: the restore itself asks again and records why.
+    return false;
+  }
+  const log = await RunLog.open(services.db, run);
+  log.line(`Added the database ${run.service_name}. The backup is loaded once it has started.`);
+  await log.flush();
+  return true;
+}
+
+/** Loads a backup of one database into the new one made for it (spec 53.4). */
+async function restoreIntoNew(
+  services: ControlServices,
+  run: RunRow,
+  log: RunLog,
+  ops: ServerOps,
+): Promise<RunOutcome> {
+  const row = await serviceWithSecrets(services, run);
+  const key = run.file_key as string;
+  if (!run.source_service_id) {
+    throw new RunFailure(
+      "The database this backup belongs to was deleted, so the backup wasn't loaded.",
+    );
+  }
+  const source = await serviceWithSecrets(services, run, run.source_service_id);
+  // The file is checked against the database it was picked from again before anything runs (G2).
+  checkRestoreKey(source, key);
+  const deploy = await lastDeploy(services, row.id);
+  if (!deploy) await deployNew(services, run, row.id);
+  if (!deploy || deploy.status === "failed" || deploy.status === "cancelled") {
+    throw new RunFailure(
+      `${row.name} didn't start, so the backup wasn't loaded. ${
+        deploy?.error ?? "See its Deployments."
+      }`,
+    );
+  }
+  const destination = await destinationOf(services, run);
+  log.hide([destination.runner.accessKeyId, destination.runner.secretAccessKey]);
+  const container = await runningContainer(ops, row.id);
+  const live = openDatabaseSecrets(services, source);
+  const params = databaseParams(row, openDatabaseSecrets(services, row), run.database_name, true);
+  log.hide([params.password, params.rootPassword, live.password, live.rootPassword]);
+  log.line(`Restoring ${key} from ${destination.name} into the new database ${row.name}.`);
+  const running = (await ops.serviceContainers(source.id)).find((item) => item.state === "running");
+  try {
+    const result = (await ops.stream(
+      "restore.new-database",
+      {
+        runId: run.id,
+        ...params,
+        sourceDatabase: run.source_database,
+        container,
+        destination: destination.runner,
+        key,
+        rolesFrom: rolesSource(source, live, running?.id),
+      },
+      (text) => log.output(text),
+      12 * 3_600_000,
+      { key: workKey(run.id) },
+    )) as { bytes: number };
+    log.line(`Restored ${key} (${sizeWords(result?.bytes ?? 0)}).`);
+    return { status: "succeeded", fileKey: key, sizeBytes: result?.bytes ?? null };
+  } catch (error) {
+    if (error instanceof RunnerCommandError && error.runnerCode === "unsupported") {
+      throw new RunFailure(oldRunnerMessage("restoring into a new database"));
+    }
+    throw error;
+  }
+}
+
 async function restore(
   services: ControlServices,
   run: RunRow,
   log: RunLog,
   ops: ServerOps,
 ): Promise<RunOutcome> {
+  if (run.into_copy) return restoreIntoNew(services, run, log, ops);
   const row = await serviceWithSecrets(services, run);
   const key = run.file_key as string;
   // The file is checked against the service's prefixes again before anything runs (G2).
@@ -495,6 +503,7 @@ export async function executeRun(
   if (finished) {
     await emitBackupEvent(services.db, log, finished);
     await publishStatus(services.db, run.id);
+    await testAfterBackup(services, log, finished);
   }
   return finished;
 }
@@ -522,12 +531,15 @@ export function runBackupJob(services: ControlServices) {
         }
         return;
       }
+      if (current.status !== "queued") return;
       // One that hasn't started waits while Nearzero restarts its server (spec 46.7).
-      if (
-        current.status === "queued" &&
-        (await serverRestarting(services.db, targetOf(current.server_id), log))
-      ) {
+      if (await serverRestarting(services.db, targetOf(current.server_id), log)) {
+        await holdRun(services.db, runId, job.id);
         throw new DeferJob(10_000, "the server is restarting");
+      }
+      if (await newDatabaseStarting(services, current)) {
+        await holdRun(services.db, runId, job.id);
+        throw new DeferJob(3_000, "the new database is starting");
       }
       const claimed = await claimRun(services.db, runId);
       // Cancelled or finished meanwhile, or waiting for a run of its schedule to end (that run

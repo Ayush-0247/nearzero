@@ -32,6 +32,7 @@ import {
 } from "./destinations.ts";
 import { listServiceFiles, startRestore } from "./files.ts";
 import { RunReaders } from "./readers.ts";
+import { testRestoreNow } from "./restore-tests.ts";
 import { type RunEvent, type RunRow, type RunView, readRunLog, runBus, runView } from "./runs.ts";
 import {
   backupsPanel,
@@ -185,6 +186,13 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
     const actor = await workspaceActorFor(c, services);
     const key = requestKeyOf(c.req.header("idempotency-key"));
     return c.json(await runScheduleNow(services, actor, c.req.param("id"), key), 202);
+  });
+
+  // Test restore now (spec 53.2): the schedule's newest file, on the service's own server.
+  app.post("/backup-schedules/:id/test", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const key = requestKeyOf(c.req.header("idempotency-key"));
+    return c.json(await testRestoreNow(services, actor, c.req.param("id"), key), 202);
   });
 
   app.get("/services/:serviceId/backup-runs", async (c) => {

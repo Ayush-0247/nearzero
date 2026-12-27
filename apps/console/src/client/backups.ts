@@ -1,6 +1,6 @@
 import { restoreIntoWarning } from "@nearzero/shared/browser";
 import { apiErrorFrom, unreachableError } from "../lib/api-error.ts";
-import { pillOfRun, sizeText } from "../lib/backups.ts";
+import { pillOfRun, sizeText, testLine } from "../lib/backups.ts";
 import type { BackupRunView } from "../lib/data/backups.ts";
 import { plainLog } from "../lib/log-text.ts";
 import { randomId } from "../lib/random-id.ts";
@@ -292,7 +292,35 @@ function openSchedule(trigger: HTMLElement): void {
 
 // ---------- Rows that follow their runs
 
+/** The restore test's line under a schedule's last run (spec 53.2). */
+function setTest(run: BackupRunView): void {
+  const row = document.querySelector<HTMLElement>(
+    `[data-schedule-row="${CSS.escape(run.scheduleId ?? "")}"]`,
+  );
+  const shown = row?.querySelector<HTMLElement>("[data-test-line]");
+  if (!row || !shown) return;
+  const line = testLine(run, "just now");
+  shown.hidden = false;
+  shown.textContent = line.text;
+  shown.title = line.detail;
+  shown.dataset.status = pillOfRun(run);
+  const error = row.querySelector<HTMLElement>("[data-test-error]");
+  if (error) {
+    error.hidden = !(run.status === "failed" && run.error);
+    error.textContent = run.status === "failed" ? (run.error ?? "") : "";
+  }
+  const log = row.querySelector<HTMLElement>('[data-run-log-of="test"]');
+  if (log) {
+    log.hidden = false;
+    log.dataset.runLog = run.id;
+  }
+}
+
 function setRow(run: BackupRunView): void {
+  if (run.operation === "test") {
+    setTest(run);
+    return;
+  }
   if (!run.scheduleId || run.operation !== "backup") return;
   const row = document.querySelector<HTMLElement>(
     `[data-schedule-row="${CSS.escape(run.scheduleId)}"]`,
@@ -322,7 +350,8 @@ function setRow(run: BackupRunView): void {
     error.hidden = !(run.status === "failed" && run.error);
     error.textContent = run.status === "failed" ? (run.error ?? "") : "";
   }
-  for (const link of row?.querySelectorAll<HTMLElement>("[data-run-log]") ?? [])
+  for (const link of row?.querySelectorAll<HTMLElement>("[data-run-log]:not([data-run-log-of])") ??
+    [])
     link.dataset.runLog = run.id;
 }
 
@@ -347,13 +376,14 @@ function followRows(): void {
   });
 }
 
-async function runNow(button: HTMLElement): Promise<void> {
+async function runNow(button: HTMLElement, what: "run" | "test"): Promise<void> {
   if (button.getAttribute("aria-disabled") === "true") return;
-  const id = button.dataset.backupRun ?? "";
+  button.closest<HTMLElement>("[popover]")?.hidePopover();
+  const id = button.dataset[what === "run" ? "backupRun" : "backupTest"] ?? "";
   button.setAttribute("aria-disabled", "true");
   try {
     const answer = await startRun<{ run: BackupRunView; message: string }>(
-      `/backup-schedules/${encodeURIComponent(id)}/run`,
+      `/backup-schedules/${encodeURIComponent(id)}/${what}`,
       {},
     );
     setRow(answer.run);
@@ -473,8 +503,13 @@ function openRestore(trigger: HTMLElement): void {
   restoreStep(root, "find");
   const list = root.querySelector<HTMLElement>("[data-restore-list]");
   for (const item of list?.querySelectorAll(".nz-choice") ?? []) item.remove();
-  const confirm = root.querySelector<HTMLInputElement>("#nz-restore-confirm");
-  if (confirm) confirm.value = "";
+  // Back to the first choice, its offered name, and nothing confirmed.
+  root.querySelector<HTMLFormElement>("form[data-restore-confirm]")?.reset();
+  const go = root.querySelector<HTMLButtonElement>("[data-restore-go]");
+  if (go) go.disabled = true;
+  const open = root.querySelector<HTMLElement>("[data-restore-open-new]");
+  if (open) open.hidden = true;
+  showRestoreWhere(root);
   let fill: RestoreFill = {};
   try {
     fill = trigger.dataset.restoreFill
@@ -498,13 +533,29 @@ function openRestore(trigger: HTMLElement): void {
   openDialog(dialog, trigger);
 }
 
+/** Whether the backup goes into a new database (spec 53.4) rather than over this one. */
+function intoNew(root: HTMLElement): boolean {
+  return root.querySelector<HTMLInputElement>("[data-restore-where]:checked")?.value === "new";
+}
+
+/** Shows what the chosen way asks for: the new database's name, or the confirmation. */
+function showRestoreWhere(root: HTMLElement): void {
+  const isNew = intoNew(root);
+  const show = (selector: string, shown: boolean) => {
+    const part = root.querySelector<HTMLElement>(selector);
+    if (part) part.hidden = !shown;
+  };
+  show("[data-restore-new]", isNew);
+  show("[data-restore-go-new]", isNew);
+  show("[data-restore-over]", !isNew);
+  show("[data-restore-go]", !isNew);
+}
+
 /** Names the database the restore goes into in the confirm step (R3-45). */
 function showRestoreTarget(root: HTMLElement): void {
   const input = root.querySelector<HTMLInputElement>("[data-restore-database]");
   if (!input) return;
   const name = input.value.trim() || input.placeholder;
-  const into = root.querySelector<HTMLElement>("[data-restore-into]");
-  if (into) into.textContent = name;
   const warning = root.querySelector<HTMLElement>("[data-restore-warning]");
   if (warning) warning.textContent = restoreIntoWarning(name);
 }
@@ -580,21 +631,40 @@ async function startRestore(form: HTMLFormElement): Promise<void> {
   if (!root || !chosen) return;
   const confirm = form.querySelector<HTMLInputElement>('[name="confirm"]');
   const database = form.querySelector<HTMLInputElement>("[data-restore-database]");
-  const go = form.querySelector<HTMLButtonElement>("[data-restore-go]");
+  const isNew = intoNew(root);
+  const name = form.querySelector<HTMLInputElement>('[name="newName"]');
+  const go = form.querySelector<HTMLButtonElement>(
+    isNew ? "[data-restore-go-new]" : "[data-restore-go]",
+  );
+  if (go?.disabled) return;
   if (go) go.disabled = true;
   clearErrors(form);
   try {
-    const answer = await startRun<{ run: BackupRunView; message: string }>(
-      `/services/${encodeURIComponent(root.dataset.serviceId ?? "")}/restores`,
-      {
-        destinationId: root.dataset.destinationId,
-        key: chosen.value,
-        confirm: confirm?.value ?? "",
-        ...(root.dataset.volume ? { volume: root.dataset.volume } : {}),
-        ...(database?.value.trim() ? { database: database.value.trim() } : {}),
-      },
-    );
+    const answer = await startRun<{
+      run: BackupRunView;
+      message: string;
+      newService?: { id: string; name: string };
+    }>(`/services/${encodeURIComponent(root.dataset.serviceId ?? "")}/restores`, {
+      destinationId: root.dataset.destinationId,
+      key: chosen.value,
+      ...(isNew
+        ? { newName: name?.value ?? "" }
+        : {
+            confirm: confirm?.value ?? "",
+            ...(root.dataset.volume ? { volume: root.dataset.volume } : {}),
+            ...(database?.value.trim() ? { database: database.value.trim() } : {}),
+          }),
+    });
+    if (go && isNew) go.disabled = false;
     restoreStep(root, "progress");
+    const open = root.querySelector<HTMLAnchorElement>("[data-restore-open-new]");
+    if (open && answer.newService) {
+      open.href = (root.dataset.newServicePath ?? "").replace(
+        "__new__",
+        encodeURIComponent(answer.newService.id),
+      );
+      open.hidden = false;
+    }
     const text = root.querySelector<HTMLElement>("[data-restore-log]");
     const state = root.querySelector<HTMLElement>("[data-restore-state]");
     if (text && state) {
@@ -663,7 +733,13 @@ export function initBackups(): void {
     const run = target?.closest<HTMLElement>("[data-backup-run]");
     if (run) {
       event.preventDefault();
-      void runNow(run);
+      void runNow(run, "run");
+      return;
+    }
+    const check = target?.closest<HTMLElement>("[data-backup-test]");
+    if (check) {
+      event.preventDefault();
+      void runNow(check, "test");
       return;
     }
     const log = target?.closest<HTMLElement>("[data-run-log]");
@@ -698,8 +774,12 @@ export function initBackups(): void {
         database.placeholder = source || "every database in the backup";
         showRestoreTarget(root);
       }
+      showRestoreWhere(root);
       restoreStep(root, "confirm");
-      root.querySelector<HTMLInputElement>("#nz-restore-confirm")?.focus();
+      (
+        root.querySelector<HTMLInputElement>("[data-restore-where]:checked") ??
+        root.querySelector<HTMLInputElement>("#nz-restore-confirm")
+      )?.focus();
       return;
     }
     const back = target?.closest<HTMLElement>("[data-restore-back]");
@@ -714,6 +794,10 @@ export function initBackups(): void {
     const target = event.target;
     if (target instanceof HTMLSelectElement && target.matches("[data-destination-provider]")) {
       providerChanged(target);
+    }
+    if (target instanceof HTMLInputElement && target.matches("[data-restore-where]")) {
+      const root = restoreRoot();
+      if (root) showRestoreWhere(root);
     }
     if (target instanceof HTMLSelectElement && target.matches("[data-schedule-preset]")) {
       const form = target.closest<HTMLFormElement>("[data-schedule-form]");

@@ -584,6 +584,7 @@ export const AUDIT_LINES: Record<string, Line> = {
   "backup-schedule.taken-over": ["Backup schedule taken over", () => "Took over a backup schedule"],
   "backup-schedule.deleted": ["Backup schedule deleted", () => "Deleted a backup schedule"],
   "backup.run-requested": ["Backup started", () => "Started a backup"],
+  "backup.test-requested": ["Restore test started", () => "Started a restore test"],
   "backup.restore-requested": [
     "Restore started",
     (d, t) => `Started restoring ${t ?? "a service"} from ${str(d.destination) ?? "a backup"}`,
