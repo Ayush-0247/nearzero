@@ -158,16 +158,27 @@ async function create(name: string, body: Record<string, unknown>): Promise<void
  * points here. example.com gets no real certificate, so nobody checks it (-k).
  */
 const VISIT = `-sSkL -m 10 --resolve ${SHOP}:80:127.0.0.1 --resolve ${SHOP}:443:127.0.0.1`;
-const shop = (flags = "") =>
-  onServer(`curl ${VISIT} ${flags} http://${SHOP}/`).then(({ out }) => out);
+const shop = (path = "") => onServer(`curl ${VISIT} http://${SHOP}/${path}`).then(({ out }) => out);
 
-async function shopServes(text: string, flags = ""): Promise<void> {
+async function shopServes(text: string, path = ""): Promise<void> {
+  let said = "";
   await eventually(
-    `${SHOP} to answer "${text}"`,
-    async () => (await shop(flags)).includes(text),
+    `${SHOP}/${path} to answer "${text}"`,
+    async () => {
+      said = await shop(path);
+      return said.includes(text);
+    },
     90_000,
-  );
+  ).catch((error) => {
+    throw new Error(`${(error as Error).message}. It last said:\n${said.slice(0, 600)}`);
+  });
 }
+
+/**
+ * Where nginx names its version: at the foot of its own "not found" page. Its Server header says
+ * nearzero on every address (spec 10.11).
+ */
+const NO_PAGE = "no-such-page";
 
 const databaseContainer = `$(docker ps -q --filter label=dev.nearzero.service=SERVICE | head -n 1)`;
 const sql = (statement: string) =>
@@ -434,10 +445,10 @@ describe("the last public release, as people have it", () => {
       // A second version, so the first is one to go back to after the upgrade.
       await must("PATCH", `/services/${ids.web}`, { settings: { image: V2 } });
       await deploy("web");
-      await shopServes("nginx/1.29", "-I");
+      await shopServes("nginx/1.29", NO_PAGE);
       await shopServes(PAGE);
 
-      await create("db", { kind: "postgres", settings: { user: "shop", database: "shop" } });
+      await create("db", { kind: "postgres", settings: { user: "shop", databaseName: "shop" } });
       await deploy("db");
       await sql("create table orders (id serial primary key, cents int not null)");
       await sql("insert into orders (cents) select n from generate_series(1, 5000) n");
@@ -461,7 +472,7 @@ describe("the last public release, as people have it", () => {
         `docker pull -q ${MINIO_IMAGE} >/dev/null && docker pull -q ${TOOLS_IMAGE} >/dev/null`,
       );
       await mustOnServer(
-        `docker run -d --name nz-minio --restart always -p 9000:9000 -e MINIO_ROOT_USER=${MINIO.user} -e MINIO_ROOT_PASSWORD=${MINIO.password} -e MINIO_DEFAULT_BUCKETS=${MINIO.bucket} ${MINIO_IMAGE}`,
+        `docker run -d --name nz-minio --restart always -p 9000:9000 -e MINIO_ROOT_USER=${MINIO.user} -e MINIO_ROOT_PASSWORD=${MINIO.password} ${MINIO_IMAGE}`,
       );
       const gateway = (
         await mustOnServer(
@@ -473,6 +484,9 @@ describe("the last public release, as people have it", () => {
         "MinIO to answer",
         async () => (await onServer(`curl -sf ${endpoint}/minio/health/live`)).code === 0,
         90_000,
+      );
+      await mustOnServer(
+        `docker run --rm -e RCLONE_CONFIG_M_TYPE=s3 -e RCLONE_CONFIG_M_PROVIDER=Minio -e RCLONE_CONFIG_M_ACCESS_KEY_ID=${MINIO.user} -e RCLONE_CONFIG_M_SECRET_ACCESS_KEY=${MINIO.password} -e RCLONE_CONFIG_M_ENDPOINT=${endpoint} ${TOOLS_IMAGE} mkdir m:${MINIO.bucket}`,
       );
       const added = await must<{ destination: { id: string } }>("POST", "/backup-destinations", {
         name: "MinIO",
@@ -610,7 +624,7 @@ describe("upgrading it to this source", () => {
         {},
       );
       await finished("web-rollback", deployment.id);
-      await shopServes("nginx/1.28", "-I");
+      await shopServes("nginx/1.28", NO_PAGE);
       await deploy("web");
       await shopServes(PAGE);
       await deploy("db");
