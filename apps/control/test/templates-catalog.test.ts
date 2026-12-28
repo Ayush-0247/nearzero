@@ -145,7 +145,7 @@ for (const template of TEMPLATES) {
   });
 }
 
-describe("who gets an account (spec 56.2)", () => {
+describe("who gets in, and with what key (spec 56.2)", () => {
   const settings = (id: string) => {
     const template = findTemplate(id);
     if (!template) throw new Error(`no template ${id}`);
@@ -156,13 +156,17 @@ describe("who gets an account (spec 56.2)", () => {
   test("NocoDB takes people by invitation once it has its administrator", () => {
     expect(settings("nocodb").NC_INVITE_ONLY_SIGNUP).toBe("true");
     // Without a key the passwords of connected databases are kept as they are typed.
-    expect(settings("nocodb").NC_CONNECTION_ENCRYPT_KEY).toBe(`\${ENCRYPT_KEY:?}`);
+    expect(settings("nocodb").NC_CONNECTION_ENCRYPT_KEY).toBe("$" + "{ENCRYPT_KEY:?}");
   });
 
   test("Gitea's administrator approves every later account", () => {
     expect(settings("gitea").GITEA__service__REGISTER_MANUAL_CONFIRM).toBe("true");
     // Gitea ignores the approval when accounts are confirmed by email.
     expect(settings("gitea")).not.toHaveProperty("GITEA__service__REGISTER_EMAIL_CONFIRM");
+  });
+
+  test("Grafana never uses the key that is printed in its own code", () => {
+    expect(settings("grafana").GF_SECURITY_SECRET_KEY).toBe("$" + "{SECRET_KEY:?}");
   });
 
   test("Vaultwarden, whose people sign up themselves, says how to close it", () => {

@@ -204,7 +204,7 @@ export const TEMPLATES: readonly Template[] = [
     website: "https://grafana.com/oss/grafana/",
     firstVisit: "Sign in as admin with ADMIN_PASSWORD from Variables.",
     file: grafana,
-    secrets: { ADMIN_PASSWORD: "password" },
+    secrets: { ADMIN_PASSWORD: "password", SECRET_KEY: "hex-64" },
   },
   {
     id: "uptime-kuma",

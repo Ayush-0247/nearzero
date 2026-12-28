@@ -42,6 +42,8 @@ services:
   redis:
     image: redis:8.4.10-alpine
     restart: unless-stopped
+    # A webhook is only here until its flow runs, so the queue is saved every second.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     volumes:
       - queue:/data
     healthcheck:

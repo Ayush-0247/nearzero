@@ -7,6 +7,9 @@ services:
       GF_SERVER_ROOT_URL: ${NEARZERO_URL}
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      # Encrypts the passwords of data sources. Without one Grafana uses a key that is public.
+      # Never change it afterwards.
+      GF_SECURITY_SECRET_KEY: ${SECRET_KEY:?}
       GF_ANALYTICS_REPORTING_ENABLED: "false"
     volumes:
       - grafana:/var/lib/grafana
