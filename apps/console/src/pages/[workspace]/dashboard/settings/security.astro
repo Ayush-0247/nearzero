@@ -28,12 +28,12 @@ import { consoleOrigin } from "../../../../lib/page-meta.ts";
 import { peerOf } from "../../../../lib/peer.ts";
 import { settingsPath, settingsVisibility, ssoSettingsPath } from "../../../../lib/routes.ts";
 
-// Settings → Sign-in & security (spec 49.2): two-factor for everyone, single sign-on and SCIM
-// provisioning, how long people stay signed in, and the files an access review or an audit asks
-// for. Each part says how things stand and has the one button that changes it, one line each;
-// what a status means opens on the status (50.16). Whatever affects other people asks first and
-// names them. Owners and admins see it; single sign-on and session
-// length change only in the hands of this server's administrators.
+// Settings → Sign-in & security (spec 49.2, 61.6), from what every workspace uses to what a
+// company adds: two-factor sign-in, how long people stay signed in, single sign-on, the provider
+// adding and removing people (SCIM), and the files an access review or an audit asks for. Each
+// card says what it is for in one line, then how things stand, each with the button that changes
+// it. Whatever affects other people asks first and names them. Owners and admins see it; single
+// sign-on and session length change only in the hands of this server's administrators.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const { workspace } = ctx;
@@ -77,17 +77,14 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
         <CardHead
           title="Two-factor sign-in"
           id="nz-sec-2fa"
-          info="A second step after the password: a code from an app on the person's phone."
+          text="A second step after the password: a code from an app on the person's phone."
         />
         <dl class="nz-sec-facts">
-          <SecurityFact label={`Everyone in ${workspace.name}`}>
-            <InfoTip
-              text={twoFactor.required
-                ? "Nobody opens the workspace without it."
-                : "Each person decides for themselves, in Profile."}
-            >
-              <StatusPill slot="trigger" status={twoFactor.required ? "ok" : "idle"} label={twoFactor.required ? "Required" : "Optional"} />
-            </InfoTip>
+          <SecurityFact label="Who needs it">
+            <StatusPill status={twoFactor.required ? "ok" : "idle"} label={twoFactor.required ? "Required" : "Optional"} />
+            <span class="nz-dim">{twoFactor.required
+              ? `Nobody opens ${workspace.name} without it.`
+              : "Each person decides for themselves, in Profile."}</span>
             <Fragment slot="action">
               {twoFactor.required ? (
                 <Button variant="outline" data-dialog-open="nz-sec-2fa-optional">Make it optional</Button>
@@ -96,7 +93,7 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
               ) : null}
             </Fragment>
           </SecurityFact>
-          <SecurityFact label="Turned on by">
+          <SecurityFact label="Who has it on">
             {twoFactor.without.length === 0 ? (
               <span>{twoFactor.covered} of {peopleText(twoFactor.total)}</span>
             ) : (
@@ -114,11 +111,44 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
         )}
       </section>
 
+      {security.sessions.canChange && (
+        <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-sessions">
+          <CardHead
+            title="Staying signed in"
+            id="nz-sec-sessions"
+            text="How long a browser stays signed in without being used. It applies at once, to every workspace on this server."
+          />
+          <form class="nz-form nz-sp-form nz-sec-sessions" data-api="PUT /workspace/security/sessions" data-validate novalidate>
+            <FormError />
+            <div class="nz-sec-fact">
+              <span class="nz-dim" aria-hidden="true">Sign people out after</span>
+              <div class="nz-sec-pick">
+                <Field
+                  id="nz-sec-hours"
+                  as="select"
+                  name="hours"
+                  label="Sign people out after"
+                  hideLabel
+                  wrapClass="nz-sec-narrow"
+                  data-json="number"
+                  options={SESSION_LENGTH_CHOICES.map((choice) => ({
+                    value: String(choice.hours),
+                    label: `${choice.label} without activity`,
+                    selected: choice.hours === security.sessions.hours,
+                  }))}
+                />
+                <Button variant="outline" type="submit">Save</Button>
+              </div>
+            </div>
+          </form>
+        </section>
+      )}
+
       <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-sso" id="single-sign-on">
         <CardHead
           title="Single sign-on"
           id="nz-sec-sso"
-          info="People sign in with the account your company already gave them, through Okta, Microsoft Entra ID, Google Workspace or any other provider that speaks OpenID Connect or SAML."
+          text="People sign in with the account your company already gave them: Okta, Microsoft Entra ID, Google Workspace, or any provider that speaks OpenID Connect or SAML."
         />
         {!connection ? (
           !canChange ? (
@@ -144,15 +174,8 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
             )}
             <dl class="nz-sec-facts">
               <SecurityFact label={connection.name}>
-                <InfoTip
-                  text={`${providerKindLabel(connection.kind)}, for addresses at ${connection.domains.join(", ")}. ${
-                    connection.enabled
-                      ? `The sign-in page shows "Continue with ${connection.name}".`
-                      : `The sign-in page shows no button for ${connection.name} until you turn it on.`
-                  }`}
-                >
-                  <StatusPill slot="trigger" status={connection.enabled ? "ok" : "idle"} label={connection.enabled ? "On" : "Off"} />
-                </InfoTip>
+                <StatusPill status={connection.enabled ? "ok" : "idle"} label={connection.enabled ? "On" : "Off"} />
+                <span class="nz-dim">{providerKindLabel(connection.kind)}, for {connection.domains.join(", ")}</span>
                 <Fragment slot="action">
                   {canChange && (
                     <>
@@ -168,14 +191,11 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
                 </Fragment>
               </SecurityFact>
               {connection.enabled && (
-                <SecurityFact label={`Everyone in ${workspace.name}`}>
-                  <InfoTip
-                    text={sso.required
-                      ? `Members and admins open it only through ${connection.name}. The owner can still use a password.`
-                      : "People may use a password instead."}
-                  >
-                    <StatusPill slot="trigger" status={sso.required ? "ok" : "idle"} label={sso.required ? "Required" : "Optional"} />
-                  </InfoTip>
+                <SecurityFact label="Who needs it">
+                  <StatusPill status={sso.required ? "ok" : "idle"} label={sso.required ? "Required" : "Optional"} />
+                  <span class="nz-dim">{sso.required
+                    ? "Everyone but the owner, who can still use a password."
+                    : "People may use a password instead."}</span>
                   <Fragment slot="action">
                     {canChange && (sso.required ? (
                       <Button variant="outline" data-dialog-open="nz-sec-sso-optional">Make it optional</Button>
@@ -186,13 +206,10 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
                 </SecurityFact>
               )}
               <SecurityFact label="Used by">
-                <InfoTip
-                  text={connection.addPeople
-                    ? `New people join as ${connection.newCustomRole?.name ?? (connection.newRole === "admin" ? "admins" : "members")} the first time they sign in${connection.policies.length > 0 ? `, with ${connection.policies.map((policy) => policy.name).join(", ")}` : ""}.`
-                    : "Only people who were added or invited get in."}
-                >
-                  <span slot="trigger">{connection.people === 0 ? "Nobody yet" : peopleText(connection.people)}</span>
-                </InfoTip>
+                <span>{connection.people === 0 ? "Nobody yet" : peopleText(connection.people)}</span>
+                <span class="nz-dim">{connection.addPeople
+                  ? `New people join as ${connection.newCustomRole?.name ?? (connection.newRole === "admin" ? "admins" : "members")} the first time they sign in${connection.policies.length > 0 ? `, with ${connection.policies.map((policy) => policy.name).join(", ")}` : ""}.`
+                  : "Only people who were added or invited get in."}</span>
               </SecurityFact>
               {!next && (
                 <SecurityFact label="Last test">
@@ -255,19 +272,20 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
           <CardHead
             title="Automatic user provisioning (SCIM)"
             id="nz-sec-scim"
-            info={`${connection.name} adds people to ${workspace.name} when they join your company, and removes them within moments when they leave.`}
+            text={`${connection.name} adds people to ${workspace.name} when they join your company, and removes them within moments when they leave.`}
           />
           <dl class="nz-sec-facts">
             <SecurityFact label="Provisioning">
               {!connection.scim.on ? (
-                <InfoTip text="People are added here by hand, or when they first sign in.">
-                  <StatusPill slot="trigger" status="idle" label="Off" />
-                </InfoTip>
+                <>
+                  <StatusPill status="idle" label="Off" />
+                  <span class="nz-dim">People are added here by hand, or when they first sign in.</span>
+                </>
               ) : connection.scim.lastUsedAt ? (
-                <InfoTip>
-                  <StatusPill slot="trigger" status="ok" label="On" />
-                  Manages {peopleText(connection.scim.people)}. Last heard from <Time date={connection.scim.lastUsedAt} now={now} />.
-                </InfoTip>
+                <>
+                  <StatusPill status="ok" label="On" />
+                  <span class="nz-dim">Manages {peopleText(connection.scim.people)}. Last heard from <Time date={connection.scim.lastUsedAt} now={now} format="sentence" />.</span>
+                </>
               ) : (
                 <>
                   <StatusPill status="ok" label="On" />
@@ -295,56 +313,24 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
         </section>
       )}
 
-      {security.sessions.canChange && (
-        <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-sessions">
-          <CardHead
-            title="Staying signed in"
-            id="nz-sec-sessions"
-            info="How long a browser stays signed in without being used. It applies to every workspace on this server, and at once."
-          />
-          <form class="nz-form nz-sp-form" data-api="PUT /workspace/security/sessions" data-validate novalidate>
-            <FormError />
-            <Field
-              id="nz-sec-hours"
-              as="select"
-              name="hours"
-              label="Sign people out after"
-              wrapClass="nz-sec-narrow"
-              data-json="number"
-              options={SESSION_LENGTH_CHOICES.map((choice) => ({
-                value: String(choice.hours),
-                label: `${choice.label} without activity`,
-                selected: choice.hours === security.sessions.hours,
-              }))}
-            />
-            <div class="nz-form-actions">
-              <Button variant="primary" type="submit">Save</Button>
-            </div>
-          </form>
-        </section>
-      )}
-
       <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-audits">
         <CardHead
-          title="For audits and access reviews"
+          title="Files for audits and access reviews"
           id="nz-sec-audits"
-          info="What an auditor asks for in a SOC 2 or ISO 27001 audit, or a customer in a security review. The report itself always comes from the auditor; these files are the evidence."
+          text="What an auditor asks for in a SOC 2 or ISO 27001 audit, or a customer in a security review."
+          info="The report itself always comes from the auditor; these files are the evidence."
         />
         <dl class="nz-sec-facts">
           <SecurityFact label="Access report">
-            <InfoTip text={`Everyone who can open ${workspace.name}: role, access, how they sign in, two-factor and when they were last here.`}>
-              <span slot="trigger" class="nz-dim">CSV</span>
-            </InfoTip>
+            <span class="nz-dim">Everyone who can open {workspace.name}: role, access, how they sign in and when they were last here.</span>
             <Fragment slot="action">
-              <Button variant="outline" href="/api/v1/workspace/security/access-report" download>Download</Button>
+              <Button variant="outline" href="/api/v1/workspace/security/access-report" download>Download CSV</Button>
             </Fragment>
           </SecurityFact>
           <SecurityFact label="Audit log">
-            <InfoTip text="Who did what, when and from where.">
-              <span slot="trigger" class="nz-dim">CSV or JSON Lines</span>
-            </InfoTip>
+            <span class="nz-dim">Who did what, when and from where.</span>
             <Fragment slot="action">
-              <Button variant="outline" href={settingsPath(workspace.slug, "audit-log")}>Open</Button>
+              <Button variant="outline" href={settingsPath(workspace.slug, "audit-log")}>Open audit log</Button>
             </Fragment>
           </SecurityFact>
         </dl>

@@ -347,14 +347,13 @@
   }
 
   /* ---------- Members & access ---------- */
-  /* The invitation-email banner: a 6px status dot, the words, the action (spec 21.10). */
+  /* Whether invitations are emailed, across from their heading: a 6px status dot, the words,
+     the action (spec 61.3). */
   .nz-email-strip {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px 12px;
-    margin-bottom: 14px;
-    padding: 10px 12px;
+    gap: 4px 10px;
   }
 
   .nz-email-dot {
@@ -376,10 +375,38 @@
     gap: 6px;
   }
 
-  /* The member filter and Add user on one row, 16px above the Members section. */
-  .nz-people-tools {
-    flex-wrap: nowrap;
-    margin-bottom: 16px;
+  /* A list's heading with what acts on it across from it: the filter and Add user for the
+     members, whether they are emailed for the invitations (spec 61.3). */
+  .nz-people-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+    margin-bottom: 10px;
+  }
+
+  .nz-people-head > .nz-people-heading {
+    flex: 1 1 auto;
+  }
+
+  .nz-people-head > .nz-toolbar-search {
+    flex: 0 1 18rem;
+  }
+
+  .nz-people-problem {
+    margin-bottom: 8px;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-people-head > .nz-people-heading {
+      flex-basis: 100%;
+    }
+
+    .nz-people-head > .nz-toolbar-search {
+      flex: 1 1 0;
+    }
   }
 
   /* Member and invitation avatars: a light square with bold dark initials. */
@@ -391,26 +418,20 @@
     font-weight: 600;
   }
 
-  .nz-people-tools .nz-toolbar-search {
-    flex: 1 1 auto;
-  }
-
-  /* Section headings with a small grey count: 8px above their table or line, and 24px below the
-     section before them. The no-match line's own 12px padding counts toward those 24px. */
+  /* Section headings with a small grey count, 28px below the section before them. The no-match
+     line's own 12px padding counts toward those. */
   .nz-people-heading {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 8px;
   }
 
-  .nz-table-wrap + .nz-people-heading,
-  [data-people-no-match] + .nz-people-heading {
-    margin-top: 24px;
+  [data-people-no-match] + .nz-people-head {
+    margin-top: 28px;
   }
 
-  [data-people-no-match]:not([hidden]) + .nz-people-heading {
-    margin-top: 12px;
+  [data-people-no-match]:not([hidden]) + .nz-people-head {
+    margin-top: 16px;
   }
 
   .nz-people-heading .nz-count,
@@ -453,13 +474,30 @@
     text-align: center;
   }
 
-  /* The title with New policy across from it, then cards two to a row. */
+  /* Roles, then access policies (spec 61.3): what each is for under its heading, its button
+     across from it, then cards two to a row. */
+  .nz-access-part + .nz-access-part {
+    margin-top: 32px;
+  }
+
   .nz-policies-intro {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin: 12px 0 8px;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .nz-policies-intro > :first-child {
+    min-width: 0;
+  }
+
+  .nz-policies-intro > .nz-btn {
+    flex: none;
+  }
+
+  .nz-policies-none {
+    padding: 28px 16px;
   }
 
   .nz-policy-grid {
@@ -1009,25 +1047,16 @@
     flex: 1 1 14rem;
   }
 
-  /* Agent policies (spec 19.9, 21.10): the intro, full-width group cards whose rows put the
-     switch beside the label, a red Production heading, and Save changes at the bottom left. */
+  /* Agent policies (spec 19.9, 21.10, 61.4): one group's card at a time, its rows with the switch
+     across from the label, a red Production heading, and Save changes at the bottom left with
+     what waits or when it was last saved beside it. */
   .nz-agent-policies {
     display: flex;
     flex-direction: column;
   }
 
-  .nz-agent-saved {
-    margin-top: 4px;
-    font-size: 11px;
-  }
-
   .nz-agent-group {
-    margin-top: 11px;
     padding: 14px 20px 2px;
-  }
-
-  .nz-agent-policies > .nz-agent-group:first-of-type {
-    margin-top: 0;
   }
 
   .nz-agent-group-title {

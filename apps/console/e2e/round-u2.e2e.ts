@@ -414,7 +414,7 @@ describe("Add user with policies (spec 32.6)", () => {
     ).toEqual(["Developers", "Release managers", "Support"]);
     // Closing brings the page's lists up to date.
     await dialog.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("tab", { name: /Access policies\s*3/ }).waitFor();
+    await page.getByRole("tab", { name: /Roles and access\s*6/ }).waitFor();
     await made.close();
   }, 120_000);
 

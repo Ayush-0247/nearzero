@@ -11,7 +11,7 @@ import {
   plural,
 } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
-import { calendarTime } from "../../../../lib/time.ts";
+import { sentenceTime } from "../../../../lib/time.ts";
 
 // Firewall → Overview (spec 37.2, 50.12): what the chosen server's firewall can do, as a list
 // anyone can read. Each protection says what it is for, whether it is on, and has one button to
@@ -105,7 +105,7 @@ const strict = state ? (state.view?.published?.strict ?? state.strict) : null;
             </div>
             <div class="nz-fw-protection-state">
               <StatusPill kind="text" status={strictOn ? "ok" : "idle"} label={strictOn ? "On" : "Off"} />
-              {strictOn && strictUntil && <span class="nz-dim">Until {calendarTime(strictUntil, now)}</span>}
+              {strictOn && strictUntil && <span class="nz-dim">Until {sentenceTime(strictUntil, now)}</span>}
             </div>
             <div class="nz-fw-protection-action">
               <Button variant="outline" data-dialog-open="nz-fw-strict" disabled={!editable} title={editable ? undefined : NO_EDIT}>

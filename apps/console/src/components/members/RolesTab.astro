@@ -11,9 +11,9 @@ import Button from "../ui/Button.astro";
 import InfoTip from "../ui/InfoTip.astro";
 
 /**
- * Members & access → Roles (spec 51.9, 60.5): one card per role, the three every workspace has
- * first, each with what it lets people do, what it adds, and who has it. The cards look like
- * Access policies' beside them.
+ * The roles on Members & access → Roles and access (spec 51.9, 60.5, 61.3): one card per role,
+ * the three every workspace has first, each with what it lets people do, what it adds, and who
+ * has it. The cards look like the access policies' below them.
  */
 interface Props {
   roles: WorkspaceRole[];
@@ -54,16 +54,12 @@ const builtIn = [
 ];
 ---
 
-<div data-roles>
+<section class="nz-access-part" aria-labelledby="nz-roles-heading" data-roles>
   <div class="nz-policies-intro">
-    <span class="nz-with-tip">
-      <h2 class="nz-subtitle">Roles <span class="nz-count">{builtIn.length + roles.length}</span></h2>
-      <InfoTip
-        label="About roles"
-        size={12}
-        text="A role says what someone may do. What they do it with, the projects, servers and Git accounts they're given, comes from access policies."
-      />
-    </span>
+    <div>
+      <h2 id="nz-roles-heading" class="nz-subtitle">Roles <span class="nz-count">{builtIn.length + roles.length}</span></h2>
+      <p class="nz-dim">What someone may do. Everyone has one role.</p>
+    </div>
     {canManage && <Button variant="primary" data-role-new>New role</Button>}
   </div>
   <div class="nz-policy-grid">
@@ -122,4 +118,4 @@ const builtIn = [
       ))
     }
   </div>
-</div>
+</section>

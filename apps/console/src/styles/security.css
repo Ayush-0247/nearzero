@@ -325,7 +325,17 @@
   }
 
   .nz-sec-narrow {
+    flex: 0 1 20rem;
+    min-width: 0;
     max-width: 20rem;
+  }
+
+  /* A choice with its Save right beside it. */
+  .nz-sec-pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
   }
 
   .nz-sec-names {

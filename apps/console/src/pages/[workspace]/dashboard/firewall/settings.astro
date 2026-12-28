@@ -5,7 +5,7 @@ import Field from "../../../../components/ui/Field.astro";
 import InfoTip from "../../../../components/ui/InfoTip.astro";
 import { listText, NO_EDIT, STRICT_DURATIONS } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
-import { calendarTime } from "../../../../lib/time.ts";
+import { sentenceTime } from "../../../../lib/time.ts";
 
 // Firewall → Settings: where the chosen server's router takes each visitor's address from (the
 // connection, or a proxy in front such as Cloudflare, trusted only from its address ranges), the
@@ -99,7 +99,7 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
             <p>
               <span class="nz-fw-strict-dot" aria-hidden="true"></span>
               {strictUntil
-                ? `On until ${calendarTime(strictUntil, new Date())}`
+                ? `On until ${sentenceTime(strictUntil, new Date())}`
                 : "Off"}
             </p>
             <Button variant="outline" data-dialog-open="nz-fw-strict" disabled={!editable} title={editable ? undefined : NO_EDIT}>{strictUntil ? "Turn off" : "Turn on now"}</Button>

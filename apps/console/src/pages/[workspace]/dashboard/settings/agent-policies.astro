@@ -14,17 +14,19 @@ import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import InfoTip from "../../../../components/ui/InfoTip.astro";
+import Segmented from "../../../../components/ui/Segmented.astro";
 import Switch from "../../../../components/ui/Switch.astro";
+import Time from "../../../../components/ui/Time.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { policyName } from "../../../../lib/agent-policy-rules.ts";
+import { AGENT_GROUP_TABS, policyName } from "../../../../lib/agent-policy-rules.ts";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { AgentPolicySettings } from "../../../../lib/data/index.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
-import { fullDate, relativeTime } from "../../../../lib/time.ts";
 
-// Settings → Agent policies (spec 19.9, 21.10): what the Agent may change in this workspace, by
-// group, with Production on its own behind a typed phrase. One Save for the page. Rows show the
-// policy names without their bracketed notes; the descriptions say what each one covers.
+// Settings → Agent policies (spec 19.9, 21.10, 61.4): what the Agent may change in this
+// workspace, one group at a time with the switcher in the title bar, Production behind a typed
+// phrase. One Save for all of them, which says where changes wait or when they were last saved.
+// Rows show the policy names without their bracketed notes; the ⓘs say what each one covers.
 // Leaving with unsaved changes asks first (B3-17, client/navigation.ts).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
@@ -42,15 +44,29 @@ if (allowed) {
     failure = error.message;
   }
 }
-const groups = AGENT_POLICY_GROUPS.filter((group) => group !== "Production").map((group) => ({
+const groups = AGENT_POLICY_GROUPS.map((group) => ({
+  ...AGENT_GROUP_TABS[group],
   group,
   keys: AGENT_POLICY_KEYS.filter((key) => AGENT_POLICIES[key].group === group),
 }));
+const asked = Astro.url.searchParams.get("group");
+const shown = groups.find((item) => item.id === asked)?.id ?? groups[0]?.id ?? "projects";
 const switches = settings?.switches;
-const now = new Date();
 ---
 
 <SettingsLayout ctx={ctx} current="agent-policies" info="What the Agent may change here. Reading projects, servers, deployments and logs is always allowed. Every change is checked against these policies and against the role of the person asking, so the Agent can never do more than that person could in the console.">
+  {
+    settings && (
+      <Segmented
+        slot="actions"
+        id="nz-agent-groups"
+        label="Agent policies"
+        selected={shown}
+        tabs={groups.map(({ id, label }) => ({ id, label }))}
+        data-tab-param="group"
+      />
+    )
+  }
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} />
@@ -58,60 +74,57 @@ const now = new Date();
       <LoadFailed detail={failure} />
     ) : (
       <form method="post" class="nz-agent-policies" data-agent-policies data-api="PUT /workspace/agent-policies" data-api-manual data-saved={JSON.stringify(settings.switches)} novalidate>
-        {!settings.usingDefaults && settings.savedAt && (
-          <p class="nz-dim nz-agent-saved">
-            <span title={fullDate(new Date(settings.savedAt))}>
-              Saved {relativeTime(new Date(settings.savedAt), now)}
-              {settings.savedBy && ` by ${settings.savedBy.name}`}
-            </span>
-          </p>
-        )}
-        <FormError class="mt-3" />
-        {groups.map(({ group, keys }) => (
-          <section class="nz-card nz-agent-group" aria-label={group}>
-            <span class="nz-with-tip">
-              <h2 class="nz-agent-group-title">{group}</h2>
-              {group === "SSH keys" && <InfoTip label="About SSH keys" size={12} text={AGENT_POLICY_SSH_KEYS_INTRO} />}
-            </span>
-            <div class="nz-switch-list">
-              {keys.map((key) => (
-                <Switch
-                  id={`nz-agent-${key.replace(/\W/g, "-")}`}
-                  label={policyName(key)}
-                  description={AGENT_POLICY_DESCRIPTIONS[key]}
-                  checked={switches?.[key] ?? false}
-                  data-agent-policy={key}
-                />
-              ))}
-            </div>
-            {group === "Apps and services" && (
-              <p class="nz-inline-note mt-2" data-agent-notice aria-live="polite" hidden></p>
-            )}
-          </section>
-        ))}
-        <section class="nz-card nz-agent-group nz-production" aria-label="Production">
-          <h2 class="nz-agent-group-title nz-agent-group-title--danger">Production</h2>
-          <Switch
-            id="nz-agent-production"
-            label={policyName("production")}
-            description={AGENT_POLICY_DESCRIPTIONS.production}
-            checked={settings.switches.production}
-            data-agent-policy="production"
-          />
-          <div class="mt-3" data-production-phrase hidden>
-            <Field
-              id="nz-agent-production-phrase"
-              name="productionConfirmation"
-              label={`Type ${PRODUCTION_CONFIRMATION_PHRASE} to allow it`}
-              autocomplete="off"
-              spellcheck="false"
-              placeholder={PRODUCTION_CONFIRMATION_PHRASE}
-            />
-          </div>
-        </section>
+        <FormError />
+        <div class="nz-tab-panels">
+          {groups.map(({ id, group, keys }) => (
+            <section
+              class:list={["nz-card nz-agent-group", id === "production" && "nz-production"]}
+              role="tabpanel"
+              id={`nz-agent-groups-panel-${id}`}
+              aria-labelledby={`nz-agent-groups-tab-${id}`}
+              hidden={id !== shown}
+            >
+              <span class="nz-with-tip">
+                <h2 class:list={["nz-agent-group-title", id === "production" && "nz-agent-group-title--danger"]}>{group}</h2>
+                {group === "SSH keys" && <InfoTip label="About SSH keys" size={12} text={AGENT_POLICY_SSH_KEYS_INTRO} />}
+              </span>
+              <div class="nz-switch-list">
+                {keys.map((key) => (
+                  <Switch
+                    id={`nz-agent-${key.replace(/\W/g, "-")}`}
+                    label={policyName(key)}
+                    description={AGENT_POLICY_DESCRIPTIONS[key]}
+                    checked={switches?.[key] ?? false}
+                    data-agent-policy={key}
+                  />
+                ))}
+              </div>
+              {group === "Apps and services" && (
+                <p class="nz-inline-note mt-2" data-agent-notice aria-live="polite" hidden></p>
+              )}
+              {id === "production" && (
+                <div class="mt-3" data-production-phrase hidden>
+                  <Field
+                    id="nz-agent-production-phrase"
+                    name="productionConfirmation"
+                    label={`Type ${PRODUCTION_CONFIRMATION_PHRASE} to allow it`}
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder={PRODUCTION_CONFIRMATION_PHRASE}
+                  />
+                </div>
+              )}
+            </section>
+          ))}
+        </div>
         <div class="nz-save-bar nz-agent-save">
           <Button variant="primary" type="submit" disabled data-agent-save>Save changes</Button>
           <span class="nz-dim" data-agent-unsaved data-leave-guard hidden>You have unsaved changes.</span>
+          {!settings.usingDefaults && settings.savedAt && (
+            <span class="nz-dim" data-agent-last-saved>
+              Last saved <Time date={settings.savedAt} format="sentence" />{settings.savedBy && ` by ${settings.savedBy.name}`}
+            </span>
+          )}
         </div>
       </form>
     )

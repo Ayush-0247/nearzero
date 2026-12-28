@@ -971,7 +971,7 @@ describe("the Agent chat", () => {
     }
   }, 400_000);
 
-  test("an owner reads everyone's sessions, page by page; a member sees only their own (spec 60.7)", async () => {
+  test("an owner reads everyone's sessions, page by page; a member sees only their own (spec 60.7, 61.1)", async () => {
     const email = "mia@example.com";
     const password = "member-password-1";
     const added = await agent.owner.call<{ member: { person: { id: string } } }>(
@@ -1001,7 +1001,12 @@ describe("the Agent chat", () => {
       // The same list is in the phone's slide-over too; this is the one beside the chat.
       const beside = mine.page.locator(".nz-secondary--sessions");
       const everyone = beside.getByRole("list", { name: "Everyone else's sessions" });
+      const theirsTab = beside.getByRole("tab", { name: "Everyone else" });
+      // The list opens on the owner's own; the switch is under New session.
+      expect(await everyone.isVisible()).toBe(false);
+      await theirsTab.click();
       await everyone.waitFor();
+      expect(await beside.getByRole("list", { name: "Your sessions" }).isVisible()).toBe(false);
       expect(await everyone.locator(".nz-session").count()).toBe(50);
       const row = everyone.locator(`[data-session="${sent.session.id}"]`);
       expect((await row.locator(".nz-session-author").textContent())?.trim()).toBe("Mia Moreno");
@@ -1013,11 +1018,18 @@ describe("the Agent chat", () => {
         "This is Mia Moreno's session.",
       );
       expect(await mine.page.locator("#nz-composer-input").isDisabled()).toBe(true);
+      expect(await theirsTab.getAttribute("aria-selected")).toBe("true");
       await beside.getByRole("button", { name: "Show more" }).click();
       await everyone.locator(".nz-session").nth(55).waitFor();
       expect(await everyone.locator(".nz-session").count()).toBe(56);
       expect(await beside.getByRole("button", { name: "Show more" }).count()).toBe(0);
       await mine.page.screenshot({ path: resolve(SHOTS, "e2e-everyone.png") });
+      // Someone else's chat opened by its address is on the list it's in; the arrow keys switch.
+      await mine.page.reload();
+      await everyone.waitFor();
+      await theirsTab.press("ArrowLeft");
+      await beside.getByRole("list", { name: "Your sessions" }).waitFor();
+      expect(await everyone.isVisible()).toBe(false);
 
       await theirs.context.addCookies([
         { name: "nz_session", value: mia.sessionToken(), url: base },
@@ -1026,7 +1038,8 @@ describe("the Agent chat", () => {
       await theirs.page
         .locator(`.nz-secondary--sessions [data-session="${sent.session.id}"]`)
         .waitFor();
-      expect(await theirs.page.locator(".nz-sessions-heading").count()).toBe(0);
+      // Nobody shared one with them, so there is nothing to switch to.
+      expect(await theirs.page.locator(".nz-sessions-switch").count()).toBe(0);
     } finally {
       await mine.context.close();
       await theirs.context.close();

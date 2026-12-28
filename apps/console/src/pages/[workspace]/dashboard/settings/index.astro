@@ -31,7 +31,8 @@ import {
   sourceUrl,
 } from "../../../../lib/routes.ts";
 
-// About Nearzero (spec 18.2, 32.5, 60.8): a switcher with one part at a time. Overview is
+// About Nearzero (spec 18.2, 32.5, 60.8): one part at a time, with the switcher in the title bar
+// (61.2). Overview is
 // everyone's: the version, the server IP (instance administrators can correct it), the console's
 // public URL (its domain is set up under Settings → Domain) and, for administrators, whether apps
 // may run on Nearzero's own server and which workspaces may use it (spec 58.1). Monitoring,
@@ -74,6 +75,7 @@ const domainPage = settingsVisibility(ctx.access).domain ? settingsPath(slug, "d
   {
     admin && (
       <LinkTabs
+        slot="actions"
         label="About Nearzero"
         class="nz-segmented nz-about-views"
         items={ABOUT_VIEWS.map((item) => ({

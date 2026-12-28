@@ -1,12 +1,13 @@
 ---
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
+import SecurityFact from "../../../../components/settings/SecurityFact.astro";
 import Button from "../../../../components/ui/Button.astro";
+import CardHead from "../../../../components/ui/CardHead.astro";
 import CopyButton from "../../../../components/ui/CopyButton.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
-import Icon from "../../../../components/ui/Icon.astro";
 import InfoTip from "../../../../components/ui/InfoTip.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
@@ -18,12 +19,12 @@ import { dashboardContext } from "../../../../lib/page.ts";
 import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 import { fullDate } from "../../../../lib/time.ts";
 
-// Settings → Domain (spec 32.5, 10.9, 45.3): Nearzero's addresses in one table. The console's own
-// hostname with its status, Check again, Change and, until it has HTTPS, Remove (45.4); under it
-// the DNS record to add with Copy, the certificate and when DNS was last asked (again every 15
-// seconds while it's on its way, client/about.ts); then the domain apps get automatic hostnames
-// under. Connecting or changing the hostname opens the form under the table. For instance
-// administrators; everyone else gets the hub's refusal.
+// Settings → Domain (spec 32.5, 10.9, 45.3, 61.5): two cards, one per address. This console's own
+// hostname with its status, Check again, Change and, until it has HTTPS, Remove (45.4). While its
+// record isn't live, the record to add, with Copy; then DNS and the certificate on a line each,
+// asked again every 15 seconds while they're on their way (client/about.ts). Connecting a hostname
+// is the card's own form; changing one opens it there. Then the domain apps get automatic
+// hostnames under. For instance administrators; everyone else gets the hub's refusal.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const visible = settingsVisibility(ctx.access).domain;
@@ -55,177 +56,131 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
     ) : !about || !view ? (
       <LoadFailed detail={failure} />
     ) : (
-      <div class="nz-console-domain" data-console-domain>
+      <div class="nz-sp nz-console-domain" data-console-domain>
         <section
-          class="nz-card nz-addr"
+          class="nz-card nz-sp-card"
           aria-labelledby="nz-addr-title"
           data-console-domain-state={view.state}
           data-console-domain-watch={watch ? view.state : undefined}
         >
-          <header class="nz-addr-head">
-            <span class="nz-addr-icon" aria-hidden="true"><Icon name="domains" /></span>
-            <div class="nz-addr-heading">
-              <span class="nz-with-tip">
-                <h2 class="nz-addr-title" id="nz-addr-title">Nearzero's addresses</h2>
-                <InfoTip label="About Nearzero's addresses" size={12} text="Point a hostname at this server and Nearzero gets a free certificate from Let's Encrypt, then renews it on its own." />
-              </span>
-            </div>
-          </header>
+          <CardHead
+            title="This console"
+            id="nz-addr-title"
+            text="The address people open Nearzero at, with a free HTTPS certificate that renews itself."
+          >
+            <StatusPill slot="status" status={view.pill.status} label={view.pill.label} />
+            {canConfigure && view.hostname && (
+              <div class="nz-addr-actions">
+                {view.state !== "ready" && (
+                  <Button variant="outline" data-console-domain-check>Check again</Button>
+                )}
+                <Button
+                  variant="outline"
+                  aria-controls="nz-console-domain-edit"
+                  aria-expanded="false"
+                  data-console-domain-edit
+                >
+                  Change
+                </Button>
+                {canRemove && (
+                  <Button variant="ghost" data-dialog-open="nz-console-domain-remove">Remove</Button>
+                )}
+              </div>
+            )}
+          </CardHead>
 
-          <div class="nz-addr-table">
-            <table>
-              <caption class="nz-visually-hidden">Nearzero's addresses and where each stands</caption>
-              <thead>
-                <tr>
-                  <th scope="col">For</th>
-                  <th scope="col">Domain</th>
-                  <th scope="col">Status</th>
-                  <th scope="col"><span class="nz-visually-hidden">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="nz-addr-row" data-addr-row="console">
-                  <th scope="row">
-                    <span class="nz-addr-for">Dashboard</span>
-                    <span class="nz-addr-sub nz-dim">This console</span>
-                  </th>
-                  <td data-label="Domain">
-                    {view.hostname ? (
-                      view.url ? (
-                        <UrlRow url={view.url} />
-                      ) : (
-                        <span class="nz-url nz-addr-host">
-                          <span class="nz-url-text nz-code" title={view.hostname}>{view.hostname}</span>
-                          <CopyButton text={view.hostname} what="hostname" />
-                        </span>
-                      )
-                    ) : (
-                      <span class="nz-dim">Not connected</span>
-                    )}
-                  </td>
-                  <td data-label="Status">
-                    <StatusPill status={view.pill.status} label={view.pill.label} />
-                  </td>
-                  <td class="nz-addr-actions">
-                    {canConfigure && view.hostname && view.state !== "ready" && (
-                      <Button variant="outline" data-console-domain-check>Check again</Button>
-                    )}
-                    {canConfigure && view.hostname && (
-                      <Button
-                        variant="ghost"
-                        aria-controls="nz-console-domain-edit"
-                        aria-expanded="false"
-                        data-console-domain-edit
-                      >
-                        Change
-                      </Button>
-                    )}
-                    {canRemove && view.hostname && (
-                      <Button variant="ghost" data-dialog-open="nz-console-domain-remove">Remove</Button>
-                    )}
-                  </td>
-                </tr>
-                {
-                  view.hostname && (
-                    <tr class="nz-addr-detail">
-                      <td colspan="4">
-                        <div class="nz-addr-panel">
-                          <p class="nz-addr-summary" data-console-domain-summary>{view.summary}</p>
-                          {view.record && (
-                            <div class="nz-console-domain-record" data-console-domain-record>
-                              <p class="nz-hint nz-console-domain-record-hint">
-                                {view.state === "ready"
-                                  ? "The record this address uses. Keep it as it is."
-                                  : "Add this record where the domain's DNS is managed, with the proxy off (DNS only). This page checks again by itself and moves on once it's live, usually within minutes."}
-                              </p>
-                              <dl class="nz-record-fields">
-                                <div class="nz-record-field">
-                                  <dt class="nz-eyebrow">Type</dt>
-                                  <dd><span class="nz-code">{view.record.type}</span></dd>
-                                </div>
-                                <div class="nz-record-field">
-                                  <dt class="nz-eyebrow">Name</dt>
-                                  <dd>
-                                    <span class="nz-code nz-record-value" title={view.record.name}>{view.record.name}</span>
-                                    <CopyButton text={view.record.name} what="record name" />
-                                  </dd>
-                                </div>
-                                <div class="nz-record-field">
-                                  <dt class="nz-eyebrow">Value</dt>
-                                  <dd>
-                                    {view.record.value ? (
-                                      <>
-                                        <span class="nz-code nz-record-value">{view.record.value}</span>
-                                        <CopyButton text={view.record.value} what="record value" />
-                                      </>
-                                    ) : (
-                                      <span class="nz-dim">Unknown</span>
-                                    )}
-                                  </dd>
-                                </div>
-                              </dl>
-                              {view.addressUnknown && (
-                                <p class="nz-inline-note nz-warn-note">
-                                  {view.addressUnknown} <a class="nz-text-link" href={aboutPath}>Open About Nearzero</a>
-                                </p>
-                              )}
-                              {view.warnings.map((warning) => (
-                                <p class="nz-inline-note nz-warn-note" data-console-domain-warning>{warning}</p>
-                              ))}
-                            </div>
+          {
+            view.hostname && (
+              <>
+                <div class="nz-addr-host">
+                  {view.url ? (
+                    <UrlRow url={view.url} />
+                  ) : (
+                    <span class="nz-url">
+                      <span class="nz-url-text nz-code" title={view.hostname}>{view.hostname}</span>
+                      <CopyButton text={view.hostname} what="hostname" />
+                    </span>
+                  )}
+                </div>
+                {view.state !== "ready" && (
+                  <p class="nz-addr-summary" data-console-domain-summary>{view.summary}</p>
+                )}
+                {view.record && view.state === "dns" && (
+                  <div class="nz-console-domain-record" data-console-domain-record>
+                    <p class="nz-dim">
+                      Add this record where the domain's DNS is managed, with the proxy off (DNS only). This page
+                      checks again by itself and moves on once it's live, usually within minutes.
+                    </p>
+                    <dl class="nz-record-fields">
+                      <div class="nz-record-field">
+                        <dt class="nz-eyebrow">Type</dt>
+                        <dd><span class="nz-code">{view.record.type}</span></dd>
+                      </div>
+                      <div class="nz-record-field">
+                        <dt class="nz-eyebrow">Name</dt>
+                        <dd>
+                          <span class="nz-code nz-record-value" title={view.record.name}>{view.record.name}</span>
+                          <CopyButton text={view.record.name} what="record name" />
+                        </dd>
+                      </div>
+                      <div class="nz-record-field">
+                        <dt class="nz-eyebrow">Value</dt>
+                        <dd>
+                          {view.record.value ? (
+                            <>
+                              <span class="nz-code nz-record-value">{view.record.value}</span>
+                              <CopyButton text={view.record.value} what="record value" />
+                            </>
+                          ) : (
+                            <span class="nz-dim">Unknown</span>
                           )}
-                          <dl class="nz-addr-facts">
-                            <div>
-                              <dt>Certificate</dt>
-                              <dd data-console-domain-certificate>
-                                {about.checklist.consoleAddress.certificateExpires ? (
-                                  <span title={fullDate(new Date(about.checklist.consoleAddress.certificateExpires))}>{view.certificate}</span>
-                                ) : (
-                                  view.certificate
-                                )}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>Checked</dt>
-                              <dd>
-                                <span data-console-domain-checked aria-live="polite">{view.checked ?? "Not yet"}</span>
-                                {watch && <span class="nz-addr-live"><span class="nz-addr-live-dot" aria-hidden="true" />Checking every 15 seconds</span>}
-                              </dd>
-                            </div>
-                          </dl>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                }
-                <tr class="nz-addr-row" data-addr-row="apps">
-                  <th scope="row">
-                    <span class="nz-addr-for">Automatic hostnames</span>
-                    <span class="nz-addr-sub nz-dim">For apps</span>
-                  </th>
-                  <td data-label="Domain">
-                    {about.platformDomain ? (
-                      <span class="nz-url nz-addr-host">
-                        <span class="nz-url-text nz-code" title={about.platformDomain}>{about.platformDomain}</span>
-                        <CopyButton text={about.platformDomain} what="domain" />
-                      </span>
-                    ) : (
-                      <span class="nz-dim">None</span>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+                {view.addressUnknown && (
+                  <p class="nz-inline-note nz-warn-note">
+                    {view.addressUnknown} <a class="nz-text-link" href={aboutPath}>Open About Nearzero</a>
+                  </p>
+                )}
+                {view.warnings.map((warning) => (
+                  <p class="nz-inline-note nz-warn-note" data-console-domain-warning>{warning}</p>
+                ))}
+                <dl class="nz-sec-facts">
+                  <SecurityFact label="DNS">
+                    {view.record && view.state !== "dns" && (
+                      <span class="nz-code" data-console-domain-live-record>{view.record.type} {view.record.name} → {view.record.value ?? "unknown"}</span>
                     )}
-                  </td>
-                  <td data-label="Status">
-                    <StatusPill status="idle" label={about.platformDomain ? "Set at install" : "Off"} />
-                  </td>
-                  <td class="nz-addr-actions"></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                    <span
+                      class:list={[view.state !== "dns" && "nz-dim"]}
+                      data-console-domain-checked
+                      aria-live="polite"
+                    >{view.checked ?? "Not checked yet"}</span>
+                    {watch && <span class="nz-addr-live"><span class="nz-addr-live-dot" aria-hidden="true" />Checking every 15 seconds</span>}
+                  </SecurityFact>
+                  <SecurityFact label="Certificate">
+                    <span data-console-domain-certificate>
+                      {about.checklist.consoleAddress.certificateExpires ? (
+                        <span title={fullDate(new Date(about.checklist.consoleAddress.certificateExpires))}>{view.certificate}</span>
+                      ) : (
+                        view.certificate
+                      )}
+                    </span>
+                  </SecurityFact>
+                </dl>
+              </>
+            )
+          }
+
+          {
+            !view.hostname && !canConfigure && <p class="nz-dim">Not connected.</p>
+          }
 
           {
             canConfigure && (
-              <div class="nz-addr-edit" id="nz-console-domain-edit" hidden={Boolean(view.hostname)} data-console-domain-form>
-                <span class="nz-with-tip nz-addr-edit-head">
+              <div class:list={["nz-addr-edit", !view.hostname && "nz-addr-edit--first"]} id="nz-console-domain-edit" hidden={Boolean(view.hostname)} data-console-domain-form>
+                <span class="nz-with-tip">
                   <h3 class="nz-addr-edit-title">{view.hostname ? "Change the hostname" : "Connect a domain"}</h3>
                   <InfoTip
                     label="About connecting a domain"
@@ -278,7 +233,25 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
               </div>
             )
           }
+        </section>
 
+        <section class="nz-card nz-sp-card" aria-labelledby="nz-addr-apps">
+          <CardHead
+            title="Automatic hostnames for apps"
+            id="nz-addr-apps"
+            text={about.platformDomain
+              ? "Every app gets an address under this domain, so it opens before it has a domain of its own."
+              : "Off. Apps have only the domains you give them."}
+          />
+          {about.platformDomain && (
+            <div class="nz-addr-host">
+              <span class="nz-url">
+                <span class="nz-url-text nz-code" title={about.platformDomain}>{about.platformDomain}</span>
+                <CopyButton text={about.platformDomain} what="domain" />
+              </span>
+              <span class="nz-dim">Set when Nearzero was installed</span>
+            </div>
+          )}
         </section>
 
         {

@@ -10,7 +10,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { canStartDrag, dropIndex, moveIndex, passedThreshold } from "../../lib/agent/ordering.ts";
-import type { SessionView } from "../../lib/agent/types.ts";
+import type { SessionSide, SessionView } from "../../lib/agent/types.ts";
+import { measureGlide } from "../../lib/glide.ts";
 import { fullDate, pastTime, shortPastTime } from "../../lib/time.ts";
 import { Icon, Tip, useAgent, useNow, useStore } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
@@ -19,30 +20,15 @@ import { usePresence } from "./motion.tsx";
  * The sessions list (spec 19.5): "New session" on top, then up to 50 of the person's sessions
  * (a working indicator, the title, the time of the last message), each with a ⋯ menu (Rename,
  * Move up, Move down, Share with workspace, Delete…), rename by double-click, dragging to
- * reorder, and every failure in a line under "New session". Other people's follow, with their
- * names: the ones they shared, or every one for an owner (60.7).
+ * reorder, and every failure in a line under "New session". A switcher under it goes to other
+ * people's, each with whose it is: the ones they shared, or every one for an owner (60.7, 61.1).
  */
 
-/** How fast a long name glides past, in pixels a second: slow enough to read. */
-const GLIDE_SPEED = 40;
-
-/**
- * A name longer than its line is cut with "…"; pointing at the row, or reaching it with the
- * keyboard, glides the rest of it past and back (spec 51.7). The style sheet runs the glide;
- * this only says how far and how long. For someone who asked for less motion nothing moves, and
- * the whole name is the row's tip instead.
- */
+/** Pointing at a row, or reaching it with the keyboard, glides a long name past (spec 51.7). */
 function glide(link: HTMLElement): void {
   const title = link.querySelector<HTMLElement>(".nz-session-title");
   const words = title?.firstElementChild;
-  if (!title || !(words instanceof HTMLElement)) return;
-  const hidden = Math.ceil(words.getBoundingClientRect().width - title.clientWidth);
-  title.toggleAttribute("data-long", hidden > 0);
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  link.title = hidden > 0 && still ? (words.textContent ?? "") : "";
-  if (hidden <= 0) return;
-  title.style.setProperty("--glide", `${-hidden}px`);
-  title.style.setProperty("--glide-time", `${Math.max(2.4, (2 * hidden) / GLIDE_SPEED + 1.6)}s`);
+  if (title && words instanceof HTMLElement) measureGlide(title, words, link);
 }
 
 const DELETE_WORDS = (title: string) =>
@@ -492,6 +478,8 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
   const loadingShared = useAgent((state) => state.loadingShared);
   const currentId = useAgent((state) => state.chat.id);
   const listError = useAgent((state) => state.listError);
+  // With nobody else's to show there is one list and no switcher.
+  const side = useAgent((state) => (state.shared.length > 0 ? state.side : "mine"));
   const liveHere = useAgent((state) => {
     const last = state.chat.turns.at(-1);
     return last?.live && (last.state === "working" || last.state === "waiting")
@@ -501,7 +489,23 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  const switcher = useRef<HTMLDivElement>(null);
   const shown = sessions.slice(0, 50);
+
+  // The switcher is a tab list like any other (client/misc.ts moves between its parts by click
+  // and by arrow keys); this only follows it.
+  const others = shared.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the switcher comes and goes with them
+  useEffect(() => {
+    const tabs = switcher.current;
+    if (!tabs) return;
+    const follow = (event: Event) => {
+      const tab = (event as CustomEvent<HTMLElement>).detail;
+      store.setSide(tab.dataset.segment === "others" ? "others" : "mine");
+    };
+    tabs.addEventListener("nz:tab-change", follow);
+    return () => tabs.removeEventListener("nz:tab-change", follow);
+  }, [others, store]);
 
   dragRef.current = drag;
   const shownRef = useRef(shown);
@@ -587,6 +591,23 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
     return 0;
   };
 
+  // Drawn twice, beside the chat and in the phone's slide-over: each has its own ids.
+  const tabId = (part: SessionSide) => `nz-sessions-${variant}-tab-${part}`;
+  const panelId = (part: SessionSide) => `nz-sessions-${variant}-panel-${part}`;
+  const parts: { id: SessionSide; label: string }[] = [
+    { id: "mine", label: "Yours" },
+    { id: "others", label: everyChat ? "Everyone else" : "Shared" },
+  ];
+  const panel = (part: SessionSide) =>
+    others
+      ? {
+          id: panelId(part),
+          role: "tabpanel",
+          "aria-labelledby": tabId(part),
+          hidden: side !== part,
+        }
+      : { id: panelId(part) };
+
   return (
     <div className={`nz-sessions nz-sessions--${variant}`}>
       <div className="nz-sessions-new">
@@ -616,12 +637,42 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
             </button>
           </p>
         )}
+        {others && (
+          <div className="nz-sessions-switch">
+            <div
+              ref={switcher}
+              className="nz-tabs nz-segmented"
+              role="tablist"
+              aria-label="Whose sessions"
+              data-panels-fade=""
+            >
+              {parts.map((part) => (
+                <button
+                  key={part.id}
+                  type="button"
+                  role="tab"
+                  id={tabId(part.id)}
+                  className="nz-tab nz-segment"
+                  aria-controls={panelId(part.id)}
+                  aria-selected={side === part.id}
+                  tabIndex={side === part.id ? 0 : -1}
+                  data-segment={part.id}
+                >
+                  {part.label}
+                </button>
+              ))}
+            </div>
+            {everyChat && (
+              <Tip label="About everyone's sessions" text={AGENT_MESSAGES.everyChatHint} />
+            )}
+          </div>
+        )}
       </div>
-      <div className="nz-sessions-list">
-        {shown.length === 0 && shared.length === 0 ? (
-          <p className="nz-sessions-empty">{AGENT_MESSAGES.noSessions}</p>
-        ) : (
-          <>
+      <div className="nz-sessions-list nz-tab-panels">
+        <div {...panel("mine")}>
+          {shown.length === 0 ? (
+            <p className="nz-sessions-empty">{AGENT_MESSAGES.noSessions}</p>
+          ) : (
             <ul
               ref={list}
               className="nz-session-items"
@@ -643,46 +694,40 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
                 />
               ))}
             </ul>
-            {shared.length > 0 && (
-              <>
-                <p className="nz-sessions-heading">
-                  {everyChat ? "Everyone else's sessions" : "Shared with the workspace"}
-                  {everyChat && (
-                    <Tip label="About everyone's sessions" text={AGENT_MESSAGES.everyChatHint} />
-                  )}
-                </p>
-                <ul
-                  className="nz-session-items"
-                  aria-label={everyChat ? "Everyone else's sessions" : "Shared sessions"}
-                >
-                  {shared.map((session, index) => (
-                    <SessionRow
-                      key={session.id}
-                      session={session}
-                      index={index}
-                      count={shared.length}
-                      current={session.id === currentId}
-                      runningHere={false}
-                      mine={false}
-                      dragging={false}
-                      offset={0}
-                      onPointerDown={() => {}}
-                    />
-                  ))}
-                </ul>
-                {moreShared && (
-                  <button
-                    type="button"
-                    className="nz-btn nz-btn--ghost nz-btn--block nz-sessions-more"
-                    disabled={loadingShared}
-                    onClick={() => void store.loadMoreShared()}
-                  >
-                    {loadingShared ? "Loading…" : "Show more"}
-                  </button>
-                )}
-              </>
+          )}
+        </div>
+        {others && (
+          <div {...panel("others")}>
+            <ul
+              className="nz-session-items"
+              aria-label={everyChat ? "Everyone else's sessions" : "Shared sessions"}
+            >
+              {shared.map((session, index) => (
+                <SessionRow
+                  key={session.id}
+                  session={session}
+                  index={index}
+                  count={shared.length}
+                  current={session.id === currentId}
+                  runningHere={false}
+                  mine={false}
+                  dragging={false}
+                  offset={0}
+                  onPointerDown={() => {}}
+                />
+              ))}
+            </ul>
+            {moreShared && (
+              <button
+                type="button"
+                className="nz-btn nz-btn--ghost nz-btn--block nz-sessions-more"
+                disabled={loadingShared}
+                onClick={() => void store.loadMoreShared()}
+              >
+                {loadingShared ? "Loading…" : "Show more"}
+              </button>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>

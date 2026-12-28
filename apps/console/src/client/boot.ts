@@ -28,6 +28,7 @@ import { initForms } from "./forms.ts";
 import { initGitImport } from "./git-import.ts";
 import { initGitProviders } from "./git-providers.ts";
 import { initGitSource } from "./git-source.ts";
+import { initGlide } from "./glide.ts";
 import { initPixelGlow } from "./glow.ts";
 import { initHostDeploys } from "./host-deploys.ts";
 import { initHoverTips } from "./hover-tips.ts";
@@ -123,6 +124,7 @@ function boot(): void {
   initHoverTips();
   initTabs();
   initTabGlider();
+  initGlide();
   initSidebarToggle();
   initPixelGlow();
   initAuthShowcase();

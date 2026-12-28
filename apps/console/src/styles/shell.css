@@ -943,6 +943,14 @@
     margin-top: 8px;
   }
 
+  /* The settings menu is all groups, so their names stand out from the entries (spec 61.2). */
+  .nz-settings-links > .nz-nav-group {
+    color: var(--nz-text);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+  }
+
   /* In Dusk the settings menu's current entry is neutral, not blue. */
   :root[data-theme="dusk"] .nz-settings-links .nz-nav-item[aria-current="page"] {
     background: var(--nz-hover);
@@ -975,15 +983,34 @@
     padding-bottom: calc(32px + 12dvh);
   }
 
-  /* The page's title lines up with its body, 32px in. */
+  /* The page's title lines up with its body, 32px in, and what is at its right with the body's
+     right edge, also where a very wide screen is wider than the body gets. */
   .nz-settings-main > .nz-strip--settings {
-    padding: 20px 32px;
+    padding: 20px max(32px, calc(100% - 1400px - 32px)) 20px 32px;
   }
 
   /* A button in the title strip (Add Notification) is 26px against the title's 24px line: it
      keeps the strip at 65px (48px on phones), level with the Settings strip beside it. */
   .nz-settings-main > .nz-strip--settings > .nz-btn {
     margin-block: -1px;
+  }
+
+  /* A page in parts has its switcher at the title's right (spec 61.2), 32px against the title's
+     24px line. Where the two don't fit side by side the switcher goes under the title. */
+  .nz-settings-main > .nz-strip--title:has(> .nz-tabs) {
+    flex-wrap: wrap;
+    row-gap: 16px;
+  }
+
+  .nz-settings-main > .nz-strip--title > .nz-tabs.nz-segmented {
+    flex: none;
+    margin-block: -4px;
+    align-self: center;
+  }
+
+  .nz-strip--title > .nz-segmented > .nz-tab {
+    justify-content: center;
+    white-space: nowrap;
   }
 
   .nz-section {

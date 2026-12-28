@@ -88,17 +88,22 @@
     color: var(--nz-text-dim);
   }
 
-  .nz-sessions-heading {
+  /* Yours, or everyone else's (spec 61.1): the switcher takes the column's width under
+     "+ New session", with what the second one holds behind the ⓘ at its end. */
+  .nz-sessions-switch {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin: 12px 8px 4px 18px;
-    color: var(--nz-text-faint);
-    font-size: 11px;
+    gap: 6px;
   }
 
-  :root[data-tone="dark"] .nz-sessions-heading {
-    color: var(--nz-text-dim);
+  .nz-sessions-switch > .nz-tabs.nz-segmented {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nz-sessions-switch .nz-segment {
+    padding-inline: 6px;
   }
 
   .nz-session-items {
@@ -185,9 +190,9 @@
     margin-top: calc((1lh - 6px) / 2);
   }
 
-  /* Someone else's has no grip to drag it by: its title starts where one's own do. */
+  /* Someone else's has no grip to drag it by: it starts where the row's fill does. */
   .nz-session-row > .nz-session-link:first-child {
-    padding-left: 18px;
+    padding-left: 8px;
   }
 
   .nz-session-link:focus-visible {
@@ -237,23 +242,6 @@
       > span:first-child {
       display: inline-block;
       animation: nz-glide var(--glide-time, 4s) linear 300ms infinite;
-    }
-  }
-
-  @keyframes nz-glide {
-    0%,
-    8% {
-      transform: none;
-    }
-
-    46%,
-    58% {
-      transform: translateX(var(--glide, 0));
-    }
-
-    96%,
-    100% {
-      transform: none;
     }
   }
 

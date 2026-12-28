@@ -13,8 +13,8 @@ import EmptyState from "../ui/EmptyState.astro";
 import InfoTip from "../ui/InfoTip.astro";
 
 /**
- * Members & access → Access policies (spec 04 4.7): what policies are, New policy, and one card
- * per policy with what it allows, what it reaches and who has it.
+ * The access policies on Members & access → Roles and access (spec 04 4.7, 61.3): what policies
+ * are for, New policy, and one card per policy with what it allows, what it reaches and who has it.
  */
 interface Props {
   policies: AccessPolicy[];
@@ -30,38 +30,29 @@ const deleteText = (policy: AccessPolicy) => {
 };
 ---
 
-<div data-policies>
-  {
-    policies.length > 0 && (
-      <div class="nz-policies-intro">
-        <span class="nz-with-tip">
-          <h2 class="nz-subtitle">Access policies <span class="nz-count">{policies.length}</span></h2>
-          <InfoTip
-            label="About access policies"
-            size={12}
-            text="A policy is a set of permissions you define once and give to as many members as you like. A member gets everything their policies grant, plus anything you give them directly. Owners and admins don't need policies; they reach everything."
-          />
-        </span>
-        {
-          canManage && (
-            <Button variant="primary" data-policy-new>New policy</Button>
-          )
-        }
-      </div>
-    )
-  }
+<section class="nz-access-part" aria-labelledby="nz-policies-heading" data-policies>
+  <div class="nz-policies-intro">
+    <div>
+      <span class="nz-with-tip">
+        <h2 id="nz-policies-heading" class="nz-subtitle">Access policies <span class="nz-count">{policies.length}</span></h2>
+        <InfoTip
+          label="About access policies"
+          size={12}
+          text="Make a policy once and give it to as many members as you like. A member gets everything their policies grant, plus anything you give them directly. Owners and admins don't need policies: they reach everything."
+        />
+      </span>
+      <p class="nz-dim">What members reach: which projects, servers and Git accounts.</p>
+    </div>
+    {canManage && <Button variant={policies.length === 0 ? "outline" : "primary"} data-policy-new>New policy</Button>}
+  </div>
   {
     policies.length === 0 ? (
       <EmptyState
+        class="nz-card nz-policies-none"
         title="No access policies yet"
         text={`Start with one like "Developers": they can create projects and services and reach every server, and you give it to each developer you invite.`}
       >
-        {canManage && (
-          <div class="flex flex-wrap justify-center gap-2">
-            <Button variant="outline" data-policy-new>New policy</Button>
-            <Button variant="primary" data-policy-example>Start with Developers</Button>
-          </div>
-        )}
+        {canManage && <Button variant="primary" data-policy-example>Start with Developers</Button>}
       </EmptyState>
     ) : (
       <div class="nz-policy-grid">
@@ -107,4 +98,4 @@ const deleteText = (policy: AccessPolicy) => {
       </div>
     )
   }
-</div>
+</section>

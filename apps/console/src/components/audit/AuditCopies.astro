@@ -42,11 +42,11 @@ const full = copies.length >= view.limit;
                     <span class="nz-fold-row-value" data-audit-copy-state="waiting">{state.text}</span>
                   ) : state.kind === "sent" ? (
                     <span class="nz-fold-row-value" data-audit-copy-state="sent">
-                      {state.text} <Time date={state.at} now={now} />, {state.sent}
+                      {state.text} <Time date={state.at} now={now} format="sentence" />, {state.sent}
                     </span>
                   ) : (
                     <span class="nz-audit-copy-failing" data-audit-copy-state="failing">
-                      {state.text} <Time date={state.at} now={now} />. {state.reason}
+                      {state.text} <Time date={state.at} now={now} format="sentence" />. {state.reason}
                     </span>
                   )}
                 </div>

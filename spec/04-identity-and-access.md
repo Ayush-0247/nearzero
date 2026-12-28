@@ -112,7 +112,7 @@ Reached from **Profile** in the user menu (1.0 adds this link; today the page ha
 
 Names, new passwords, access given while adding someone, adding someone who was removed, and who may change whose account are in [60](60-easier-every-day.md) 60.1 to 60.5.
 
-**Page**: Settings → "Members & access", for owners and admins (people with any member-management right). Tabs "People (n)" and "Access policies (n)".
+**Page**: Settings → "Members & access", for owners and admins (people with any member-management right). Two parts, "People" and "Roles and access" ([61](61-calmer-settings.md) 61.3).
 
 **Invitation emails strip** (top of the page)
 - "Invitation emails are on" / "… are off", with the detail: "Sent from <sender> with your Resend key <masked>.", "Sent with this server's email settings.", or "New invitations give you a link to send yourself" (plus "You can also add people with a password" where allowed).
@@ -138,7 +138,7 @@ Names, new passwords, access given while adding someone, adding someone who was 
 - **Set a password** is allowed only when the person adding is an owner or admin of this workspace, is an instance administrator, and the workspace has a real name (not the personal placeholder). Refusals: "Only owners and admins can add people with a password.", "Only this server's administrators can add people with a password. Send an invitation instead.", "Give this workspace its own name before adding people with a password." Password: 8 to 128 characters, no leading or trailing space, "Show", "Generate" (16 characters without look-alike letters). An existing account: "X already has an account on this server. Send an invitation instead…". Result: copyable sign-in details (address, email, password). The person finishes their profile on first sign-in.
 - Inviting as owner is refused: "Cannot invite a user with the owner role".
 
-**Access policies tab**
+**Access policies** (in "Roles and access")
 - Intro: what policies are; owners and admins don't need them. "New policy". Empty state suggests a "Developers" example.
 - Card: name, description, Can (first two capabilities "and N more", or "No extra permissions"), Projects ("All projects", "No projects", or "N projects, M environments"), Servers, Git ("All Git accounts", "Shared Git accounts", "N Git accounts"), holders ("Given to A, B, C and N more" or "Not given to anyone yet."). Edit and Delete ("X is given to N people. They lose what it grants; anything given to them directly stays.").
 - Policy dialog: Name (required, up to 60 characters, unique: "There is already a policy called "X"."), Description (up to 240), "What it allows" (capabilities by group), "Projects and environments" (a tree of project → environment → service, with "All projects, environments and services, including new ones"; ticking a child ticks its parents, unticking a parent unticks its children), "Servers" (with "All servers, including new ones"), "Git accounts" (with "All Git accounts, including other people's private ones"; accounts shared with everyone are shown ticked and locked with "Shared with everyone"). "Save policy".

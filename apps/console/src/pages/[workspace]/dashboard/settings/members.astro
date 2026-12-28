@@ -1,5 +1,4 @@
 ---
-import EmailStrip from "../../../../components/members/EmailStrip.astro";
 import MemberDialogs from "../../../../components/members/MemberDialogs.astro";
 import PeopleTab from "../../../../components/members/PeopleTab.astro";
 import PoliciesTab from "../../../../components/members/PoliciesTab.astro";
@@ -8,13 +7,14 @@ import RoleDialogs from "../../../../components/members/RoleDialogs.astro";
 import RolesTab from "../../../../components/members/RolesTab.astro";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
-import Tabs from "../../../../components/ui/Tabs.astro";
+import Segmented from "../../../../components/ui/Segmented.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 
-// Settings → Members & access (spec 04 4.7): the invitation emails strip, then People,
-// Roles (spec 51.9) and Access policies. For owners and admins; everyone else gets the hub's refusal.
+// Settings → Members & access (spec 04 4.7, 61.3): People, and Roles and access (the roles, spec
+// 51.9, with the access policies under them), with the switcher in the title bar. For owners and
+// admins; everyone else gets the hub's refusal.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const { data, access, workspace } = ctx;
@@ -48,8 +48,9 @@ if (allowed) {
     failure = error.message;
   }
 }
+// The roles and the policies had a tab each: their addresses open the page that has both now.
 const asked = Astro.url.searchParams.get("tab");
-const tab = asked === "policies" || asked === "roles" ? asked : "people";
+const tab = asked === "access" || asked === "policies" || asked === "roles" ? "access" : "people";
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 // The policy and member access dialogs fill themselves from this (client/members.ts).
 const policyData = json(
@@ -74,37 +75,51 @@ const roleData = json(
 
 <SettingsLayout ctx={ctx} current="members">
   {
+    loaded && (
+      <Segmented
+        slot="actions"
+        id="nz-members-tabs"
+        label="Members and access"
+        data-tab-param="tab"
+        selected={tab}
+        tabs={[
+          { id: "people", label: "People", count: loaded.members.list.length + loaded.invitations.length },
+          { id: "access", label: "Roles and access", count: 3 + loaded.roles.length + loaded.policies.length },
+        ]}
+      />
+    )
+  }
+  {
     !allowed ? (
       <NoAccess workspace={workspace.slug} />
     ) : !loaded ? (
       <LoadFailed detail={failure} />
     ) : (
       <div class="nz-members" data-members>
-        <EmailStrip settings={loaded.email} />
-        <Tabs
-          id="nz-members-tabs"
-          label="Members and access"
-          selected={tab}
-          tabs={[
-            { id: "people", label: "People", count: loaded.members.list.length + loaded.invitations.length },
-            { id: "roles", label: "Roles", count: 3 + loaded.roles.length },
-            { id: "policies", label: "Access policies", count: loaded.policies.length },
-          ]}
-        >
-          <PeopleTab
-            slot="people"
-            members={loaded.members.list}
-            invitations={loaded.invitations}
-            viewerRole={access.role}
-          />
-          <RolesTab
-            slot="roles"
-            roles={loaded.roles}
-            members={loaded.members.list}
-            canManage={access.can.managePolicies}
-          />
-          <PoliciesTab slot="policies" policies={loaded.policies} canManage={access.can.managePolicies} />
-        </Tabs>
+        <div class="nz-tab-panels">
+          <div
+            role="tabpanel"
+            id="nz-members-tabs-panel-people"
+            aria-labelledby="nz-members-tabs-tab-people"
+            hidden={tab !== "people"}
+          >
+            <PeopleTab
+              members={loaded.members.list}
+              invitations={loaded.invitations}
+              email={loaded.email}
+              viewerRole={access.role}
+            />
+          </div>
+          <div
+            role="tabpanel"
+            id="nz-members-tabs-panel-access"
+            aria-labelledby="nz-members-tabs-tab-access"
+            hidden={tab !== "access"}
+          >
+            <RolesTab roles={loaded.roles} members={loaded.members.list} canManage={access.can.managePolicies} />
+            <PoliciesTab policies={loaded.policies} canManage={access.can.managePolicies} />
+          </div>
+        </div>
         <script is:inline type="application/json" id="nz-policies-data" set:html={policyData} />
         <script is:inline type="application/json" id="nz-roles-data" set:html={roleData} />
       </div>

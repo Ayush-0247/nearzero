@@ -137,6 +137,13 @@ export function calendarTime(date: Date, now: Date = new Date(), timeZone?: stri
   return `${dayText}, ${clock}`;
 }
 
+/** A calendar time inside a sentence (spec 61.4): "Last saved today, 8:23 PM". */
+export function sentenceTime(date: Date, now: Date = new Date(), timeZone?: string): string {
+  return calendarTime(date, now, timeZone).replace(/^(?:Today|Yesterday)/, (day) =>
+    day.toLowerCase(),
+  );
+}
+
 /**
  * When a chat message was sent or answered (spec 35.2), in the person's own time zone:
  * "Just now", "45 seconds ago", "12 minutes ago" and "3 hours ago" for the first 23 hours, then

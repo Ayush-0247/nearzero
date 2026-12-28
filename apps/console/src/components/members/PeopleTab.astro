@@ -2,7 +2,7 @@
 import type { Role } from "@nearzero/shared";
 import { stopsOnRemovalText } from "@nearzero/shared/browser";
 import { accessCell, accessNote, invitationStatus, roleLabel } from "../../lib/access-text.ts";
-import type { Member, WorkspaceInvitation } from "../../lib/data/index.ts";
+import type { EmailSettings, Member, WorkspaceInvitation } from "../../lib/data/index.ts";
 import Avatar from "../ui/Avatar.astro";
 import Button from "../ui/Button.astro";
 import InfoTip from "../ui/InfoTip.astro";
@@ -11,19 +11,23 @@ import MenuItem from "../ui/MenuItem.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import TableWrap from "../ui/TableWrap.astro";
 import Time from "../ui/Time.astro";
+import EmailStrip from "./EmailStrip.astro";
 
 /**
- * Members & access → People (spec 04 4.7, 60.2): the filter, Add user, the members table with
- * what each person reaches and a menu per row, and the invitations table.
+ * Members & access → People (spec 04 4.7, 60.2, 61.3): the members, with the filter and Add user
+ * across from their heading, what each person reaches and a menu per row; then the invitations,
+ * with whether they go out by email across from theirs.
  */
 interface Props {
   members: Member[];
   invitations: WorkspaceInvitation[];
+  /** How invitations go out, said beside them. */
+  email: EmailSettings;
   /** The signed-in person's role here: owners and admins differ in what they may change. */
   viewerRole: Role;
 }
 
-const { members, invitations, viewerRole } = Astro.props;
+const { members, invitations, email, viewerRole } = Astro.props;
 const now = new Date();
 
 function actionsFor(member: Member) {
@@ -59,15 +63,14 @@ const fill = (member: Member) =>
 ---
 
 <div data-people>
-  <div class="nz-toolbar nz-people-tools">
+  <div class="nz-people-head">
+    <h2 class="nz-subtitle nz-people-heading">Members <span class="nz-count">{members.length}</span></h2>
     <label class="nz-toolbar-search">
       <span class="nz-visually-hidden">Filter by name or email</span>
       <input class="nz-input nz-input--filled" type="search" placeholder="Filter by name or email" data-people-filter autocomplete="off" />
     </label>
     <Button variant="primary" data-dialog-open="nz-add-user">Add user</Button>
   </div>
-
-  <h2 class="nz-subtitle nz-people-heading">Members <span class="nz-count">{members.length}</span></h2>
   <TableWrap label="Members">
     <thead>
       <tr>
@@ -193,7 +196,17 @@ const fill = (member: Member) =>
   </TableWrap>
   <p class="nz-empty-line" data-people-no-match hidden>No one matches this filter.</p>
 
-  <h2 class="nz-subtitle nz-people-heading">Invitations <span class="nz-count">{invitations.length}</span></h2>
+  <div class="nz-people-head">
+    <h2 class="nz-subtitle nz-people-heading">Invitations <span class="nz-count">{invitations.length}</span></h2>
+    <EmailStrip settings={email} />
+  </div>
+  {
+    email.serverProblem && email.source !== "workspace" && (
+      <p class="nz-inline-error nz-people-problem" data-server-email-problem>
+        This server's email settings can't be used: {email.serverProblem}
+      </p>
+    )
+  }
   {
     invitations.length === 0 ? (
       <p class="nz-dim" data-invitations-empty>No pending invitations.</p>
@@ -220,7 +233,7 @@ const fill = (member: Member) =>
                     <div class="min-w-0">
                       <p class="nz-truncate">{invitation.email}</p>
                       <p class="nz-dim" title={invitation.lastEmailedAt ? undefined : "Not emailed: share its link with Copy link."}>
-                        Sent <Time date={invitation.lastEmailedAt ?? invitation.createdAt} now={now} />
+                        Sent <Time date={invitation.lastEmailedAt ?? invitation.createdAt} now={now} format="sentence" />
                       </p>
                     </div>
                   </div>

@@ -31,6 +31,7 @@ import type {
   SentMessage,
   SessionDetail,
   SessionList,
+  SessionSide,
   SessionView,
   TurnModel,
   WireEvent,
@@ -124,6 +125,8 @@ export interface AgentState {
   /** An owner's: the list above holds everyone's chats, not only the shared ones. */
   everyChat: boolean;
   loadingShared: boolean;
+  /** Which of the two lists shows; with no one else's, one's own whatever this says. */
+  side: SessionSide;
   listError: string | null;
   chat: Conversation;
   composer: {
@@ -201,6 +204,8 @@ export class AgentStore {
       moreShared: initial.list.moreShared,
       everyChat: initial.list.everyChat,
       loadingShared: false,
+      // A page opened on someone else's chat shows the list that chat is in.
+      side: detail && !detail.session.mine ? "others" : "mine",
       listError: initial.detailError,
       chat: {
         id: detail?.session.id ?? null,
@@ -494,6 +499,10 @@ export class AgentStore {
     } catch (error) {
       if (!quiet) this.showListError(failureWords(error));
     }
+  }
+
+  setSide(side: SessionSide): void {
+    if (side !== this.state.side) this.#set({ side });
   }
 
   /** The next of other people's chats, below the ones shown. */
@@ -1148,6 +1157,8 @@ export class AgentStore {
       sessions: listed
         ? this.state.sessions.map((item) => (item.id === session.id ? session : item))
         : [session, ...this.state.sessions],
+      // A chat just started shows in its list, also when someone else's were being read.
+      side: listed ? this.state.side : "mine",
     });
     this.#setAddress(session.id);
     // From the start: the few events written before the answer arrived replay in order.

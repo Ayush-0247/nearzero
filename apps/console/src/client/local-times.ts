@@ -1,4 +1,4 @@
-import { calendarTime, dateTime } from "../lib/time.ts";
+import { calendarTime, dateTime, sentenceTime } from "../lib/time.ts";
 
 /**
  * Times the server rendered in the person's time zone (from the `nz_tz` cookie) are redrawn in
@@ -10,7 +10,13 @@ function redraw(): void {
   for (const element of document.querySelectorAll<HTMLTimeElement>("time[data-time-format]")) {
     const date = new Date(element.dateTime);
     if (Number.isNaN(date.getTime())) continue;
-    const text = element.dataset.timeFormat === "full" ? dateTime(date) : calendarTime(date, now);
+    const { timeFormat } = element.dataset;
+    const text =
+      timeFormat === "full"
+        ? dateTime(date)
+        : timeFormat === "sentence"
+          ? sentenceTime(date, now)
+          : calendarTime(date, now);
     const target = element.querySelector<HTMLElement>("[data-time-text]") ?? element;
     if (target.textContent !== text) target.textContent = text;
   }

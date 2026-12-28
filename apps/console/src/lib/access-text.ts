@@ -41,7 +41,7 @@ export function roleSummary(permissions: readonly RolePermission[]): string {
   return `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more`;
 }
 
-/** What a role lets them do with the services they're given, for the Roles tab. */
+/** What a role lets them do with the services they're given, for the roles' cards. */
 export function roleServicesText(permissions: readonly RolePermission[]): string {
   const everyday = permissions.filter((key) => Object.hasOwn(EVERYDAY_RIGHTS, key));
   if (everyday.length === 0) return "See the ones they're given";

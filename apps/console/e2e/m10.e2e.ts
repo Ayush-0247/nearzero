@@ -299,6 +299,12 @@ describe("M10 through the console", () => {
     const row = page.locator("[data-channel-row]", { hasText: "Ops hook" });
     await row.waitFor();
     expect(await row.textContent()).toContain("Failed deploys, Server alerts");
+    // A name and its events keep to one line each (spec 61.7).
+    const lines = await row
+      .locator("[data-glide]")
+      .evaluateAll((cells) => cells.map((cell) => cell.getClientRects().length));
+    expect(lines).toEqual([1, 1]);
+    expect(await row.locator("[data-glide]").first().getAttribute("data-long")).toBeNull();
     expect(await page.content()).not.toContain("e2e-header-secret");
   }, 120_000);
 

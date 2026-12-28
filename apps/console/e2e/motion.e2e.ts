@@ -479,7 +479,7 @@ describe("interface motion (spec 21.7)", () => {
 
     // A tab strip: the active tab's underline slides over 180ms.
     await open(page, `/${agent.workspace}/dashboard/settings/members`);
-    await page.getByRole("tab", { name: /Access policies/ }).click();
+    await page.getByRole("tab", { name: /Roles and access/ }).click();
     expect(await running(page, ".nz-tab-glider")).toEqual({ transform: 180 });
     expect(await durations(page, ".nz-tab-glider")).toBe("0.18s");
     await checkMidway("tabs");
@@ -559,7 +559,7 @@ describe("interface motion (spec 21.7)", () => {
     // The tab strip's glider: none is made, and its rule takes no time either.
     await open(page, `/${agent.workspace}/dashboard/settings/members`);
     expect(await durations(page, ".nz-tab")).toMatch(zero);
-    await page.getByRole("tab", { name: /Access policies/ }).click();
+    await page.getByRole("tab", { name: /Roles and access/ }).click();
     expect(await page.locator(".nz-tab-glider").count()).toBe(0);
     expect(
       await page.evaluate(() => {

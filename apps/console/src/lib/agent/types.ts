@@ -45,6 +45,9 @@ export interface SessionView {
   hiddenNotice?: string | null;
 }
 
+/** Whose sessions the list shows: the viewer's own, or other people's (spec 61.1). */
+export type SessionSide = "mine" | "others";
+
 export interface SessionList {
   sessions: SessionView[];
   /** Other people's chats: the shared ones, or every one for an owner (spec 60.7). */

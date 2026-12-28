@@ -10,6 +10,7 @@ import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
+import Glide from "../../../../components/ui/Glide.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
@@ -19,7 +20,8 @@ import { settingsVisibility } from "../../../../lib/routes.ts";
 
 // Settings → Notifications (spec 15.1): the workspace's notification
 // channels, for owners and admins or people with "Manage notification channels". Add
-// Notification sits in the title strip (spec 32.26). Secrets are never shown; client/channels.ts
+// Notification sits in the title strip (spec 32.26). A name and its events keep to one line each
+// and glide past when pointed at (61.7). Secrets are never shown; client/channels.ts
 // runs the dialogs and Test notification. A channel whose person left says it stopped, with Take
 // over for people who may manage it (spec 32.28f).
 const ctx = await dashboardContext(Astro);
@@ -68,20 +70,20 @@ const can = list?.can ?? { create: false, update: false, delete: false };
           </EmptyState>
         ) : (
           <>
-            <TableWrap label="Notification channels" class="nz-settings-table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col" class="nz-col-optional">Type</th>
-                  <th scope="col">Events</th>
-                  <th scope="col" class="nz-col-actions">Actions</th>
+            <TableWrap label="Notification channels" class="nz-settings-table nz-channels-table" explicitRoles>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Name</th>
+                  <th scope="col" role="columnheader" class="nz-col-optional">Type</th>
+                  <th scope="col" role="columnheader">Events</th>
+                  <th scope="col" role="columnheader" class="nz-col-actions">Actions</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {list.channels.map((channel) => (
-                  <tr data-channel-row={channel.id}>
-                    <td class="nz-channel-name-cell">
-                      <p class="font-medium">{channel.name}</p>
+                  <tr role="row" data-channel-row={channel.id}>
+                    <td role="cell" class="nz-glide-cell nz-channel-name-cell">
+                      <Glide text={channel.name} class="font-medium" />
                       {channel.sendsFor.left && (
                         <div class="nz-person-left">
                           <p class="nz-small nz-inline-error" data-channel-stopped>
@@ -104,9 +106,11 @@ const can = list?.can ?? { create: false, update: false, delete: false };
                       {channel.lastFailure && <p class="nz-small nz-inline-error" title={channel.lastFailureAt ?? undefined}>{channel.lastFailure}</p>}
                       {!channel.readable && <p class="nz-small nz-inline-error">{NOTIFICATION_MESSAGES.keysUnreadable}</p>}
                     </td>
-                    <td class="nz-dim nz-col-optional">{channel.typeLabel}</td>
-                    <td class="nz-channel-events-cell">{channel.eventsText}</td>
-                    <td class="nz-cell-actions">
+                    <td role="cell" class="nz-dim nz-col-optional">{channel.typeLabel}</td>
+                    <td role="cell" class="nz-glide-cell nz-channel-events-cell">
+                      <Glide text={channel.eventsText} />
+                    </td>
+                    <td role="cell" class="nz-cell-actions">
                       <div class="nz-backup-actions">
                         {can.update && (
                           <Button variant="ghost" data-channel-open="edit" data-channel={JSON.stringify(channel)}>

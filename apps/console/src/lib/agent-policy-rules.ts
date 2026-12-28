@@ -13,6 +13,19 @@ import {
 
 const CONFIGURE: AgentPolicy = "services.configure";
 
+/** A group on the page's switcher: its id in the address (`?group=`) and a name short enough
+ *  for the five to share a phone's width. The card under it carries the full name. */
+export const AGENT_GROUP_TABS: Record<
+  (typeof AGENT_POLICIES)[AgentPolicy]["group"],
+  { id: string; label: string }
+> = {
+  Projects: { id: "projects", label: "Projects" },
+  "Apps and services": { id: "apps", label: "Apps" },
+  "SSH keys": { id: "ssh-keys", label: "SSH keys" },
+  "Servers and access": { id: "servers", label: "Servers" },
+  Production: { id: "production", label: "Production" },
+};
+
 /** Turning on Import from Git or Assign domains turns on Create and configure; turning that off turns both off. */
 export function applySwitch(
   switches: AgentPolicySwitches,
@@ -80,4 +93,16 @@ export function changedSwitches(
     if (next[key] !== saved[key]) changed[key] = next[key];
   }
   return changed;
+}
+
+function groupOf(key: AgentPolicy): string {
+  return AGENT_POLICIES[key].group;
+}
+
+/** "Unsaved changes in Projects and SSH keys.": one Save covers groups that aren't on show. */
+export function unsavedText(changed: Partial<AgentPolicySwitches>): string {
+  const groups = new Set((Object.keys(changed) as AgentPolicy[]).map(groupOf));
+  // By the names on the tabs, so each is easy to find.
+  const tabs = Object.entries(AGENT_GROUP_TABS).filter(([group]) => groups.has(group));
+  return `Unsaved changes in ${joinNames(tabs.map(([, tab]) => tab.label))}.`;
 }

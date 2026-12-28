@@ -4,6 +4,7 @@ import {
   dependencyNotice,
   needsProductionPhrase,
   productionPhraseMatches,
+  unsavedText,
 } from "../lib/agent-policy-rules.ts";
 import {
   AGENT_POLICY_KEYS,
@@ -140,12 +141,24 @@ function syncProduction(form: HTMLFormElement): void {
   const next = readSwitches(form);
   const phrase = form.querySelector<HTMLElement>("[data-production-phrase]");
   if (phrase) phrase.hidden = !needsProductionPhrase(saved, next);
-  const unchanged = Object.keys(changedSwitches(saved, next)).length === 0;
+  const changed = changedSwitches(saved, next);
+  const unchanged = Object.keys(changed).length === 0;
   const pending = form.querySelector<HTMLElement>("[data-agent-unsaved]");
-  if (pending) pending.hidden = unchanged;
+  if (pending) {
+    pending.hidden = unchanged;
+    if (!unchanged) pending.textContent = unsavedText(changed);
+  }
+  // When it was last saved gives way to what isn't.
+  const last = form.querySelector<HTMLElement>("[data-agent-last-saved]");
+  if (last) last.hidden = !unchanged;
   // "Save changes" stays dimmed until something changes.
   const save = form.querySelector<HTMLButtonElement>("[data-agent-save]");
   if (save) save.disabled = unchanged;
+}
+
+/** The phrase is asked for on Production, also when Save was pressed with another group on show. */
+function showProductionGroup(): void {
+  document.getElementById("nz-agent-groups-tab-production")?.click();
 }
 
 async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
@@ -158,6 +171,7 @@ async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
     const input = form.querySelector<HTMLInputElement>('[name="productionConfirmation"]');
     const value = input?.value ?? "";
     if (!productionPhraseMatches(value)) {
+      showProductionGroup();
       clearErrors(form);
       const slot = input?.closest("[data-field]")?.querySelector<HTMLElement>("[data-field-error]");
       if (input && slot) {
@@ -179,7 +193,9 @@ async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
     syncProduction(form);
     await refreshPage();
   } catch (error) {
-    showErrors(form, asApiError(error));
+    const problem = asApiError(error);
+    if (problem.field("productionConfirmation")) showProductionGroup();
+    showErrors(form, problem);
   } finally {
     form.removeAttribute("data-busy");
     for (const button of form.querySelectorAll('button[type="submit"]'))

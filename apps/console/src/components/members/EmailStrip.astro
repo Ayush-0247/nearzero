@@ -1,6 +1,6 @@
 ---
 import type { EmailSettings } from "../../lib/data/index.ts";
-import { fullDate, relativeTime } from "../../lib/time.ts";
+import { relativeTime } from "../../lib/time.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import FormError from "../ui/FormError.astro";
@@ -8,9 +8,9 @@ import InfoTip from "../ui/InfoTip.astro";
 import EmailFields from "./EmailFields.astro";
 
 /**
- * The invitation emails strip at the top of Members & access (spec 04 4.7), with its dialog:
- * a Resend key or SMTP settings (decision D4) and the sender, saved with a test email, and
- * Remove (falls back to links).
+ * Whether invitations go out by email (spec 04 4.7, 61.3): one line across from the Invitations
+ * heading, with its dialog: a Resend key or SMTP settings (decision D4) and the sender, saved
+ * with a test email, and Remove (falls back to links).
  */
 interface Props {
   settings: EmailSettings;
@@ -25,56 +25,41 @@ const manageLabel =
       ? "Use your own Resend key"
       : "Set up email";
 const detail = /[.!?]$/.test(settings.detail) ? settings.detail : `${settings.detail}.`;
-const now = new Date();
+const about = [
+  detail,
+  !settings.on && settings.canAddWithPassword ? "You can also add people with a password." : "",
+  saved
+    ? `Saved ${relativeTime(new Date(saved.savedAt))}${saved.savedBy ? ` by ${saved.savedBy.name}` : ""}.`
+    : "",
+  settings.canManage ? "" : "An owner or admin can set this up.",
+]
+  .filter(Boolean)
+  .join(" ");
 ---
 
-<section class="nz-card nz-email-strip" aria-labelledby="nz-email-strip-title" data-email-strip>
-  <span class="nz-email-dot" data-on={settings.on ? "true" : "false"} aria-hidden="true"></span>
-  <div class="min-w-0 flex-1">
-    <span class="nz-with-tip">
-      <span id="nz-email-strip-title" class="font-medium">
-        {settings.on ? "Invitation emails are on" : "Invitation emails are off"}
-      </span>
-      <InfoTip
-        label="About invitation emails"
-        size={12}
-        text={`${detail}${!settings.on && settings.canAddWithPassword ? " You can also add people with a password." : ""}`}
-      />
+<div class="nz-email-strip" role="group" aria-labelledby="nz-email-strip-title" data-email-strip>
+  <span class="nz-with-tip">
+    <span class="nz-email-dot" data-on={settings.on ? "true" : "false"} aria-hidden="true"></span>
+    <span id="nz-email-strip-title">
+      {settings.on ? "Invitation emails are on" : "Invitation emails are off"}
     </span>
-    {
-      settings.serverProblem && settings.source !== "workspace" && (
-        <p class="nz-small text-danger" data-server-email-problem>
-          This server's email settings can't be used: {settings.serverProblem}
-        </p>
-      )
-    }
-    {
-      saved && (
-        <p class="nz-small nz-dim" title={fullDate(new Date(saved.savedAt))}>
-          Saved {relativeTime(new Date(saved.savedAt), now)}{saved.savedBy && ` by ${saved.savedBy.name}`}
-        </p>
-      )
-    }
-  </div>
-  <div class="nz-email-strip-actions">
-    {
-      settings.canManage ? (
-        <>
-          {saved && (
-            <Button variant="ghost" data-dialog-open="nz-email-remove">
-              Remove
-            </Button>
-          )}
-          <Button variant="outline" data-dialog-open="nz-email-dialog">
-            {manageLabel}
+    <InfoTip label="About invitation emails" size={12} text={about} />
+  </span>
+  {
+    settings.canManage && (
+      <div class="nz-email-strip-actions">
+        {saved && (
+          <Button variant="ghost" data-dialog-open="nz-email-remove">
+            Remove
           </Button>
-        </>
-      ) : (
-        <p class="nz-dim">An owner or admin can set this up.</p>
-      )
-    }
-  </div>
-</section>
+        )}
+        <Button variant="outline" data-dialog-open="nz-email-dialog">
+          {manageLabel}
+        </Button>
+      </div>
+    )
+  }
+</div>
 
 {
   settings.canManage && (

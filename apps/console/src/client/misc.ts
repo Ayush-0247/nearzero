@@ -14,7 +14,9 @@ export function scrollCurrentIntoView(): void {
 /**
  * Arrow keys, Home and End move between in-place tabs; selecting shows the matching panel. A tab
  * list marked `data-panels-fade` fades its panels (client/panel-fade.ts). A change of tab fires
- * `nz:tab-change` on the tab list, with the chosen tab as `detail`.
+ * `nz:tab-change` on the tab list, with the chosen tab as `detail`. A switcher with
+ * `data-tab-param` keeps its open part in the address under that name (the first part needs
+ * none), so a refresh after a change stays on it.
  */
 export function initTabs(): void {
   const select = (tab: HTMLElement) => {
@@ -32,6 +34,14 @@ export function initTabs(): void {
       else panel.hidden = !selected;
     }
     if (!changed) return;
+    const param = list.getAttribute("data-tab-param");
+    if (param) {
+      const url = new URL(location.href);
+      const first = list.querySelector('[role="tab"]') === tab;
+      if (first || !tab.dataset.segment) url.searchParams.delete(param);
+      else url.searchParams.set(param, tab.dataset.segment);
+      history.replaceState(history.state, "", url);
+    }
     list.dispatchEvent(new CustomEvent("nz:tab-change", { detail: tab, bubbles: true }));
   };
   document.addEventListener("click", (event) => {

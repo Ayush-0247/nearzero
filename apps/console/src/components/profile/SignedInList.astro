@@ -51,7 +51,7 @@ const now = new Date();
               />
             </p>
             <p class="nz-dim">
-              Last used <Time date={session.lastUsedAt} now={now} />
+              Last used <Time date={session.lastUsedAt} now={now} format="sentence" />
             </p>
           </div>
           {!session.current && (

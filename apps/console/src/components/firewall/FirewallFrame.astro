@@ -12,7 +12,7 @@ import {
 } from "../../lib/firewall.ts";
 import type { FirewallPage } from "../../lib/firewall-page.ts";
 import { dashboardPath, FIREWALL_SECTIONS } from "../../lib/routes.ts";
-import { calendarTime, relativeTime } from "../../lib/time.ts";
+import { relativeTime, sentenceTime } from "../../lib/time.ts";
 import NoAccessShell from "../settings/NoAccessShell.astro";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
@@ -158,7 +158,7 @@ const canManageServers =
               data-fw-strict-button
               data-on={strictUntil ? "true" : undefined}
               disabled={!editable}
-              title={`${strictUntil ? `Strict mode: on until ${calendarTime(strictUntil, now)}` : "Strict mode: off"}${editable ? "" : `. ${NO_EDIT}`}`}
+              title={`${strictUntil ? `Strict mode: on until ${sentenceTime(strictUntil, now)}` : "Strict mode: off"}${editable ? "" : `. ${NO_EDIT}`}`}
             >
               {strictUntil && <span class="nz-btn-dot" aria-hidden="true" />}
               {strictUntil ? "Strict mode on" : "Strict mode"}
@@ -222,7 +222,7 @@ const canManageServers =
           <Dialog
             id="nz-fw-strict"
             title="Strict mode"
-            description={`Every domain on ${server.name} gets ${plural(strictNow.perSecond, "request", "requests")} a second and ${strictNow.atOnce} at once per address until ${calendarTime(strictUntil, now)}. It turns itself off then.`}
+            description={`Every domain on ${server.name} gets ${plural(strictNow.perSecond, "request", "requests")} a second and ${strictNow.atOnce} at once per address until ${sentenceTime(strictUntil, now)}. It turns itself off then.`}
           >
             <form class="nz-form" data-scripted data-fw-strict-form data-off novalidate>
               <p class="nz-hint">Turning it off applies at once.</p>

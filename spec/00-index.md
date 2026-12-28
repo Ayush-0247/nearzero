@@ -76,6 +76,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 58 | [58-one-server.md](58-one-server.md) | After 1.4.11 (2026-12-27): apps on Nearzero's own server, for a smaller install with one server, off until an administrator turns it on |
 | 59 | [59-more-places-for-backups.md](59-more-places-for-backups.md) | After 1.4.12 (2026-12-28): backups to Azure, SFTP and more S3 providers, one backup without a schedule, and several destinations at once |
 | 60 | [60-easier-every-day.md](60-easier-every-day.md) | After 1.4.12 (2026-12-28): adding someone who was removed, names, passwords and access given while adding, a simpler status page, Settings in groups with Traefik beside its server, owners reading every Agent chat, variables that are never lost, and an app that isn't answering said as such |
+| 61 | [61-calmer-settings.md](61-calmer-settings.md) | After 1.4.13 (2026-12-28): whose chats are listed is a switch, switchers in the title bar, Roles and Access policies in one part, and easier Domain, Sign-in & security, Agent policies and Notifications pages |
 
 ## Changes from today's product at a glance
 

@@ -1,0 +1,14 @@
+---
+/**
+ * Text on one line, cut with "…" where it doesn't fit; pointing at it glides the rest past and
+ * back (spec 61.7, client/glide.ts). In a table, its cell takes the class `nz-glide-cell`.
+ */
+interface Props {
+  text: string;
+  class?: string;
+}
+
+const { text, class: className } = Astro.props;
+---
+
+<span class:list={["nz-glide", className]} data-glide><span>{text}</span></span>

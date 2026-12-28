@@ -17,16 +17,76 @@
     color: var(--nz-text-dim);
   }
 
-  /* A channel's name (with its delivery problem) and events wrap, so Edit and Delete stay in
-     view (spec 32.26); table cells otherwise keep to one line. */
-  .nz-table .nz-channel-name-cell,
-  .nz-table .nz-channel-events-cell {
+  /* A channel's name and events keep to one line each (spec 61.7) and share the width the other
+     cells leave, so Edit and Delete stay in view; a delivery problem under the name wraps. */
+  .nz-channel-name-cell {
+    width: 34%;
+  }
+
+  .nz-table .nz-channel-name-cell {
     white-space: normal;
     overflow-wrap: break-word;
   }
 
   .nz-channel-events-cell {
+    width: 44%;
+  }
+
+  .nz-channel-events-cell {
     color: var(--nz-text-dim);
+  }
+
+  /* On phones a channel's name has the width its buttons leave, and its events are under it. */
+  @media (max-width: 639.98px) {
+    .nz-channels-table .nz-table,
+    .nz-channels-table .nz-table tbody {
+      display: block;
+    }
+
+    .nz-channels-table .nz-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .nz-channels-table .nz-table tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px 12px;
+      align-items: start;
+      padding: 12px;
+      border-bottom: 1px solid var(--nz-line);
+    }
+
+    .nz-channels-table .nz-table tbody tr:last-child {
+      border-bottom: 0;
+    }
+
+    .nz-channels-table .nz-table tbody tr td {
+      display: block;
+      width: auto;
+      height: auto;
+      max-width: none;
+      padding: 0;
+      border: 0;
+    }
+
+    .nz-channels-table .nz-table tbody tr td.nz-col-optional {
+      display: none;
+    }
+
+    .nz-channels-table .nz-table tbody tr td.nz-channel-events-cell {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+
+    .nz-channels-table .nz-cell-actions .nz-backup-actions {
+      margin: -4px -8px -4px 0;
+    }
   }
 
   /* A channel or schedule whose person left (spec 32.28f): what it says, and Take over beside

@@ -418,7 +418,7 @@ async function saveInlinePolicy(root: HTMLElement, form: HTMLFormElement): Promi
     return;
   }
   clearInlineErrors(box);
-  // The Access policies tab's own route and rules: a name and capabilities, reaching nothing
+  // New policy's own route and rules: a name and capabilities, reaching nothing
   // until projects, servers, Git accounts and the other kinds are chosen there (spec 32.13).
   const capabilities = Array.from(box.querySelectorAll<HTMLInputElement>("[data-capability]"))
     .filter((input) => input.checked)
@@ -746,7 +746,6 @@ async function savePolicy(form: HTMLFormElement): Promise<void> {
     }
     showToast(fields.policyId ? "Policy saved" : "Policy created", { tone: "success" });
     form.closest("dialog")?.close();
-    rememberTab("policies");
     await refreshPage();
   } catch (error) {
     showErrors(form, asApiError(error));
@@ -838,7 +837,6 @@ async function saveRole(form: HTMLFormElement): Promise<void> {
     }
     showToast(fields.roleId ? "Role saved" : "Role created", { tone: "success" });
     form.closest("dialog")?.close();
-    rememberTab("roles");
     await refreshPage();
   } catch (error) {
     showErrors(form, asApiError(error));
@@ -850,14 +848,6 @@ async function saveRole(form: HTMLFormElement): Promise<void> {
 }
 
 // ---------- Wiring
-
-/** Keeps the open tab in the address, so reloading after a change stays on it. */
-function rememberTab(tab: "people" | "roles" | "policies"): void {
-  const url = new URL(location.href);
-  if (tab === "people") url.searchParams.delete("tab");
-  else url.searchParams.set("tab", tab);
-  history.replaceState(history.state, "", url);
-}
 
 export function initMembers(): void {
   document.addEventListener("input", (event) => {
@@ -973,12 +963,6 @@ export function initMembers(): void {
       const found = policies().find((policy) => policy.id === edit.dataset.policyEdit);
       if (found) openPolicy(edit, found);
       return;
-    }
-    const tab = target.closest<HTMLElement>('#nz-members-tabs [role="tab"]');
-    if (tab) {
-      rememberTab(
-        tab.id.endsWith("-policies") ? "policies" : tab.id.endsWith("-roles") ? "roles" : "people",
-      );
     }
   });
 

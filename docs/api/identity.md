@@ -249,7 +249,7 @@ interface Delivery { emailed: boolean; reason?: string; link: string }
 
 Refusals (spec wording): "Cannot invite a user with the owner role" (400), "User is already a member of this workspace" (409), "This email already has a pending invitation. Send it again or copy its link from the list." (409; an expired one is replaced instead), "No link to copy: this server has no console address set." (409; nothing is created), "This invitation was just sent. Try again in N seconds." (429; the 30 s wait starts only after an email went out), "Access policies are for members only: …" (400), "A policy in the list isn't in this workspace any more. Reload the page and try again." (409), 100-member limit (409).
 
-Add user's "New policy" (spec 32.6) is `POST /workspace/policies` with `{ name, capabilities }` (the Access policies tab's route and rules), followed by `POST /workspace/invitations` or `POST /workspace/members` with the new policy's id among `policyIds`: two calls, so a policy made for an invitation that then fails stays.
+Add user's "New policy" (spec 32.6) is `POST /workspace/policies` with `{ name, capabilities }` (the same route and rules as New policy under Roles and access), followed by `POST /workspace/invitations` or `POST /workspace/members` with the new policy's id among `policyIds`: two calls, so a policy made for an invitation that then fails stays.
 
 Roles: "You cannot change your own role", "The owner role is nontransferable", "Only the workspace owner can change admin roles. Ask the owner to make this change." Admins may promote members; promoting drops the member's policies and direct grants.
 
