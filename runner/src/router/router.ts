@@ -114,6 +114,9 @@ export function certificatesOwnerConfig(image: string, user: string): Record<str
 /** Where the router writes its request log inside its container (spec 13.1). */
 export const ACCESS_LOG_MOUNT = "/var/log/nearzero-router";
 
+/** An app's container: the app's own name, then the first eight digits of its deployment. */
+const DEPLOYED_CONTAINER = /^(.+)-[0-9a-f]{8}$/;
+
 /** How long a decision about HTTP/3 stands while the router runs without it (R3-22). */
 const HTTP3_RECHECK_MS = 5 * 60_000;
 
@@ -840,9 +843,10 @@ export class Router {
     return true;
   }
 
-  async write(routes: readonly RouteSpec[]): Promise<{ written: string[] }> {
+  async write(asked: readonly RouteSpec[]): Promise<{ written: string[] }> {
     await this.files.prepare();
     const written: string[] = [];
+    const routes = await this.#whereTheyRun(asked);
     for (const route of routes) {
       const previous = this.#routes.get(route.key);
       for (const hostname of previous?.hostnames ?? []) {
@@ -854,6 +858,51 @@ export class Router {
     }
     await this.#writeFirewall();
     return { written };
+  }
+
+  /**
+   * The routes, each sent to a container that is there (spec 64.2). Nearzero's data restored from
+   * an older file names the container an app had then, and a deploy since has replaced it: visitors
+   * go to the app's running container instead of a "Bad Gateway". A container that is only stopped
+   * is still the app's, so its route stays as asked.
+   */
+  async #whereTheyRun(routes: readonly RouteSpec[]): Promise<readonly RouteSpec[]> {
+    if (!routes.some((route) => DEPLOYED_CONTAINER.test(route.upstream.host))) return routes;
+    try {
+      const names = new Set<string>();
+      const running = new Map<string, { name: string; created: number }>();
+      for (const container of await this.#docker.listContainers()) {
+        for (const listed of container.Names) {
+          const name = listed.replace(/^\//, "");
+          names.add(name);
+          const app = DEPLOYED_CONTAINER.exec(name)?.[1];
+          if (!app || container.State !== "running") continue;
+          if (!container.Labels?.[NEARZERO_LABELS.service]) continue;
+          // Two run only while a deploy switches them, and the older one is the one that serves.
+          const other = running.get(app);
+          if (!other || container.Created < other.created) {
+            running.set(app, { name, created: container.Created });
+          }
+        }
+      }
+      return routes.map((route) => {
+        const { host } = route.upstream;
+        const app = names.has(host) ? undefined : DEPLOYED_CONTAINER.exec(host)?.[1];
+        const found = app ? running.get(app) : undefined;
+        if (!found) return route;
+        this.#log.info("a route's container is gone; using the app's running one", {
+          route: route.key,
+          asked: host,
+          container: found.name,
+        });
+        return { ...route, upstream: { ...route.upstream, host: found.name } };
+      });
+    } catch (error) {
+      this.#log.warn("couldn't check which containers the routes go to", {
+        error: (error as Error).message,
+      });
+      return routes;
+    }
   }
 
   /** Writes a route's file, keeping the certificates it was written with for the Firewall. */

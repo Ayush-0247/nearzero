@@ -22,6 +22,8 @@ Then the install command of this source runs, without any setting that names ano
 
 The documented steps return the install to the release before, with the data saved before the upgrade: name that release's image in `/opt/nearzero/.env`, `nearzero restore-db` the file, and run that release's installer. The apps keep running, a deploy works, and the install upgrades again.
 
+The saved data names the container each app had then. A deploy made after the file was saved has replaced that container, so the server's runner sends the address to the app's running one instead (`#whereTheyRun`, `runner/src/router/router.ts`): only when the named container is gone, and only to a container of the same app. On the Nearzero host an older installer puts the older runner back, so an app there that was deployed since needs a deploy.
+
 The order matters. An older installer never replaces a newer official image (3.2), and an older version refuses a database a newer one has changed.
 
 ## 64.3 Older releases

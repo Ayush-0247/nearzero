@@ -440,6 +440,81 @@ describe("the certificate hold (spec 10.7)", () => {
   });
 });
 
+describe("a route whose container a later deploy replaced (64.2)", () => {
+  const container = (name: string, more: Record<string, unknown> = {}) => ({
+    Id: name,
+    Names: [`/${name}`],
+    Image: "nginx",
+    State: "running",
+    Status: "Up",
+    Labels: { "dev.nearzero.service": "service-1" },
+    Created: 100,
+    ...more,
+  });
+
+  /** Where the route goes, with these containers on the server. */
+  async function goesTo(containers: unknown[] | Error, host = "shop-x1-aaaaaaaa") {
+    const router = new Router(
+      {
+        listContainers: async () => {
+          if (containers instanceof Error) throw containers;
+          return containers;
+        },
+      } as unknown as DockerClient,
+      {
+        directory: dir,
+        hostDirectory: dir,
+        image: "traefik:v3.7.18",
+        acmeEmail: "",
+        httpPort: 80,
+        httpsPort: 443,
+        network: "nearzero-edge",
+      },
+      silentLog,
+      async () => [],
+    );
+    await router.sync([route({ certificate: "none", upstream: { host, port: 80 } })]);
+    const file = await readFile(join(dir, "route-web.yml"), "utf8");
+    return /url: "http:\/\/([^:"]+):80"/.exec(file)?.[1];
+  }
+
+  test("goes to the app's running container when the one it names is gone", async () => {
+    expect(await goesTo([container("shop-x1-bbbbbbbb"), container("blog-y2-cccccccc")])).toBe(
+      "shop-x1-bbbbbbbb",
+    );
+  });
+
+  test("two are running: the older one, which serves until a deploy is done", async () => {
+    const newer = container("shop-x1-cccccccc", { Created: 200 });
+    expect(await goesTo([newer, container("shop-x1-bbbbbbbb")])).toBe("shop-x1-bbbbbbbb");
+  });
+
+  test("stays as asked when its container is there, also when it is stopped", async () => {
+    const other = container("shop-x1-bbbbbbbb");
+    expect(await goesTo([other, container("shop-x1-aaaaaaaa")])).toBe("shop-x1-aaaaaaaa");
+    expect(await goesTo([other, container("shop-x1-aaaaaaaa", { State: "exited" })])).toBe(
+      "shop-x1-aaaaaaaa",
+    );
+  });
+
+  test("never goes to another app's container, a stopped one, or one that isn't a service's", async () => {
+    for (const other of [
+      container("shop-x1-more-bbbbbbbb"),
+      container("shop-bbbbbbbb"),
+      container("shop-x1-bbbbbbbb", { State: "exited" }),
+      container("shop-x1-bbbbbbbb", { Labels: null }),
+    ]) {
+      expect(await goesTo([other])).toBe("shop-x1-aaaaaaaa");
+    }
+    // A Compose service's address is a name of its own that a deploy keeps.
+    expect(await goesTo([container("shop-x1-bbbbbbbb")], "shop-x1-web")).toBe("shop-x1-web");
+  });
+
+  test("Docker not answering changes nothing", async () => {
+    expect(await goesTo(new Error("no Docker"))).toBe("shop-x1-aaaaaaaa");
+  });
+});
+
 describe("the router under SELinux (C2-08)", () => {
   /** A Docker Engine that records the router it is asked to create. */
   function engine(selinux: boolean | null) {
