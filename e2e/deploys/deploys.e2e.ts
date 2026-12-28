@@ -682,7 +682,7 @@ describe("deploying to a server through its runner", () => {
     expect(Date.now() - began).toBeLessThan(listenWait.timeoutMs);
     const againLog = await deployLog(again.id);
     expect(againLog).toContain(
-      "The running version accepts no connections, so the new one isn't checked for a listening port.",
+      "The running version accepts no connections, so this one goes live without waiting for it to listen.",
     );
     expect(againLog).not.toContain("Waiting for the app to listen");
     expect(await runningOf(again.id)).not.toBe("");

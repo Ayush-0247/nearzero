@@ -703,7 +703,7 @@ The owner asked for every bug to be found and fixed before the first stable rele
 
 - **Workers, bots and UDP servers deploy again.** 32.27b fails a deploy when nothing listens, but every app gets an automatic hostname, so an app that never serves web traffic failed every deploy and every Reload, and a new one could never get past its first deploy.
   - Nothing listening fails a deploy only when the version being replaced accepted TCP connections on some port when the deploy began. That keeps the check for a web app whose new version is stuck.
-  - When the version being replaced listens on no TCP port, the check is skipped without waiting, and the log says once: "The running version accepts no connections, so the new one isn't checked for a listening port."
+  - When the version being replaced listens on no TCP port, the check is skipped without waiting, and the log says once: "The running version accepts no connections, so this one goes live without waiting for it to listen."
   - (Since [60](60-easier-every-day.md) 60.10 the log's last line and the console say when an app that went live this way isn't answering.)
   - On a first deploy, or when no previous version runs, the check waits as before. If nothing listens after the wait, traffic moves anyway, the deploy succeeds, and the log says: "Nothing in the new version accepts connections on port 3000, so <hostname> answers Bad Gateway. That's expected for a worker or a bot: remove its hostname on Domains so it isn't given one."
   - A typed port, a hostname's own port, or a loopback-only listener still fails as in 32.27b, since those are always mistakes.
