@@ -376,7 +376,11 @@ export const AUDIT_LINES: Record<string, Line> = {
   "environment.created": ["Environment added", named("Added the environment")],
   "environment.updated": ["Environment changed", named("Changed the environment")],
   "environment.deleted": ["Environment deleted", named("Deleted the environment")],
-  "service.created": ["Service added", named("Added the service")],
+  "service.created": [
+    "Service added",
+    (d, t) =>
+      `${named("Added the service")(d, t)}${d.publicPort ? `, open to the internet on port ${d.publicPort}` : ""}`,
+  ],
   "service.updated": ["Service settings changed", verb("Changed the settings of")],
   "service.source-changed": ["Service source changed", verb("Changed the source of")],
   "service.delete-started": [

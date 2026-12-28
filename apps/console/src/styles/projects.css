@@ -294,6 +294,13 @@
     width: min(32rem, calc(100vw - 2rem));
   }
 
+  /* Who can connect: both answers on one line where they fit (spec 65.1). */
+  .nz-db-who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+  }
+
   .nz-type-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr));

@@ -25,12 +25,12 @@ Six types: **PostgreSQL, MySQL, MariaDB, MongoDB, Redis, libSQL**. Each runs as 
 **On create**
 - The database gets its own data volume (also when the Agent creates it).
 - A database redeploy is stop-first (one data volume can't be shared by two copies), with a short gap.
-- It gets a **public port automatically**: a free port from 20000 to 29999 on its server. If none is free, it is created private with a note.
+- It is **private** unless the person picks **Anyone with the password** under **Who can connect?** (65.1). Then it gets a free port from 20000 to 29999 on its server. If none is free, it is created private with a note.
 - The console starts the first deploy and opens the database's page.
-- Copies are added to the other environments, each with its own password, volume and public port.
+- Copies are added to the other environments, each with its own password and volume, and private.
 - A MongoDB replica set always runs with authentication (a key file derived from the password); the first start initializes the set and creates the user.
 
-**Acceptance**: each of the six types deploys, accepts a connection from an app on the same server by its internal URL and from outside by its public URL, and keeps its data across a redeploy.
+**Acceptance**: each of the six types deploys, accepts a connection from an app on the same server by its internal URL and from outside by its public URL once it is made public, and keeps its data across a redeploy.
 
 ## 8.2 The database page
 

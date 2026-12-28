@@ -262,14 +262,17 @@ interface NewService {
   placement: Placement;
   createdBy: string | null;
   make(context: KindContext): MadeSettings;
+  /** A database that starts with a public port, because someone chose so (spec 65.1). */
+  public?: boolean;
   /** A pull request preview's app and number (spec 33.1, 42). */
   preview?: { of: string; number: number };
 }
 
 /**
- * Inserts one service with its own app name, secrets and (for databases) public port. Every
- * service is made here: never on a server being deleted (spec 32.29b), whose row it locks until
- * the transaction ends, so a delete starting meanwhile waits for it.
+ * Inserts one service with its own app name and secrets. A database is private unless a public
+ * port is asked for (spec 65.1). Every service is made here: never on a server being deleted
+ * (spec 32.29b), whose row it locks until the transaction ends, so a delete starting meanwhile
+ * waits for it.
  */
 async function insertService(
   db: Db,
@@ -285,7 +288,7 @@ async function insertService(
   const made = record.make({ appName, generatePassword: () => generatePassword() });
   let publicPort: number | null = null;
   let note: string | null = null;
-  if (kindModule(record.kind).database) {
+  if (record.public && kindModule(record.kind).database) {
     publicPort = await allocatePublicPort(db, record.placement);
     if (publicPort === null) note = NO_FREE_PORT_NOTE;
   }
@@ -320,7 +323,8 @@ async function insertService(
 
 /**
  * A linked copy of a service in another environment: the same name and settings, its own app
- * name, volume, passwords and public port, and no hostnames. Never deployed (spec 05 5.4).
+ * name, volume and passwords, and no hostnames. A database's copy is private, also when the
+ * original is public (spec 65.1). Never deployed (spec 05 5.4).
  */
 export async function insertCopy(
   db: Db,
@@ -365,9 +369,10 @@ export async function insertCopy(
 
 /**
  * A new database beside another one, made to load one of its backups into (spec 53.4): the same
- * environment, server, image and settings, with its own app name, volume, passwords and public
- * port. It is a service of its own: not linked to the other environments' copies. A libSQL
- * replica's is a primary, so loading into it never writes to the replica's live primary.
+ * environment, server, image and settings, with its own app name, volume and passwords, and
+ * private (spec 65.1). It is a service of its own: not linked to the other environments'
+ * copies. A libSQL replica's is a primary, so loading into it never writes to the replica's
+ * live primary.
  */
 export async function insertDatabaseBeside(
   db: Db,
@@ -741,6 +746,7 @@ export async function createServiceAt(
         placement,
         createdBy: actor.personId,
         make: (context) => module.create(input.settings, context),
+        public: "public" in input && input.public,
       });
       if (ownText) {
         await writeVariables(trx, services.secrets, serviceVariablesOwner(original), ownText, {
@@ -823,6 +829,9 @@ export async function createServiceAt(
       environment: environment.name,
       appName: created.original.app_name,
       alsoAddedTo: names,
+      ...(created.original.public_port === null
+        ? {}
+        : { publicPort: created.original.public_port }),
       ...(options.template ? { template: options.template } : {}),
     },
   });

@@ -49,7 +49,7 @@ beforeEach(async () => {
 });
 
 describe("published ports are unique per server (B1-29)", () => {
-  test("a new database's public port skips what apps and Compose files publish", async () => {
+  test("a database's public port skips what apps and Compose files publish", async () => {
     const { environments } = await makeProject(owner, "Shop");
     const environment = environments.development as string;
     // The report's case: an app publishes 20000.
@@ -73,8 +73,12 @@ describe("published ports are unique per server (B1-29)", () => {
       },
     });
     expect(stack.service.id).toBeTruthy();
-    // Databases get their public port when they are created (spec 08 8.1).
-    const db = await makeService(owner, environment, { kind: "postgres", name: "db" });
+    // A database made public gets its port when it is created (spec 08 8.1, 65.1).
+    const db = await makeService(owner, environment, {
+      kind: "postgres",
+      name: "db",
+      public: true,
+    });
     const row = await h.test.db
       .selectFrom("service")
       .select("public_port")

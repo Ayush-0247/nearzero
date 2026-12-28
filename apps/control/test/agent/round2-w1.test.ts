@@ -289,6 +289,30 @@ describe("production is left out of the Agent's copies while production changes 
   });
 });
 
+describe("the Agent's databases are private unless the person asks (65.1)", () => {
+  test("nothing said makes a private one; asked for, it gets a public port", async () => {
+    const browser = await owner();
+    await makeProject(browser, "shop");
+    await readyServer(browser, "prod-1");
+    const place = { kind: "postgres", project: "shop", server: "prod-1" };
+    a.model.queue.push(
+      call("create_database", { ...place, name: "closed" }),
+      say("Created."),
+      call("create_database", { ...place, name: "open", public: true }),
+      say("Created."),
+    );
+    const first = await send(browser, "add a postgres called closed to shop");
+    await waitClosed(a.db, first.turn.id);
+    const told = JSON.stringify(a.model.turns.at(-1)?.body.messages);
+    expect(told).toContain("Private: only apps on the same server reach it.");
+    const second = await send(browser, "and one called open that I can reach from my laptop");
+    await waitClosed(a.db, second.turn.id);
+    const rows = await a.db.selectFrom("service").select(["name", "public_port"]).execute();
+    expect(rows.find((row) => row.name === "closed")?.public_port).toBeNull();
+    expect(rows.find((row) => row.name === "open")?.public_port).toBeGreaterThanOrEqual(20000);
+  });
+});
+
 describe("Retry and Edit only on the last turn (B1-57)", () => {
   test("an older page never marks its newest turn editable, and an older turn can't be retried", async () => {
     const browser = await owner();

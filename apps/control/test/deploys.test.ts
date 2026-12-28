@@ -1542,7 +1542,7 @@ describe("runtime actions (spec 6.2, 8.2)", () => {
 });
 
 describe("databases (spec 8.1, 8.2)", () => {
-  test("a Postgres deploys with its volume and public port, and its URLs are percent-encoded", async () => {
+  test("a Postgres deploys with its volume, private until it is opened, and its URLs are percent-encoded", async () => {
     const { environments } = await makeProject(owner, "Data");
     const created = await makeService(owner, environments.development as string, {
       kind: "postgres",
@@ -1555,7 +1555,8 @@ describe("databases (spec 8.1, 8.2)", () => {
     expect((await deployment(started.id)).status).toBe("active");
     const container = runner.serviceContainers(id)[0];
     expect(container?.env.POSTGRES_PASSWORD).toBe("p@ss:word#1");
-    expect(container?.ports[0]?.hostPort).toBe(created.service.publicPort);
+    expect(created.service.publicPort).toBeNull();
+    expect(container?.ports).toEqual([]);
     expect(runner.volumes.has(`${created.service.appName}-data`)).toBe(true);
     const masked = (await owner.get(`/services/${id}/connection`)).body.connection;
     expect(masked.internal.url).toBe(
@@ -1565,12 +1566,13 @@ describe("databases (spec 8.1, 8.2)", () => {
     expect(shown.internal.url).toBe(
       `postgresql://postgres:p%40ss%3Aword%231@${created.service.appName}:5432/postgres`,
     );
-    const made = await owner.post(`/services/${id}/public`, { public: false });
-    expect(made.body.deployment.status).toBe("queued");
-    expect(made.body.connection.public).toMatchObject({ enabled: false, url: null });
-    const again = await owner.post(`/services/${id}/public`, { public: true });
-    expect(again.body.connection.public.enabled).toBe(true);
-    expect(again.body.connection.public.port).toBe(again.body.publicPort);
+    expect(masked.public).toMatchObject({ enabled: false, url: null });
+    const opened = await owner.post(`/services/${id}/public`, { public: true });
+    expect(opened.body.deployment.status).toBe("queued");
+    expect(opened.body.connection.public.enabled).toBe(true);
+    expect(opened.body.connection.public.port).toBe(opened.body.publicPort);
+    await runJobs();
+    expect(runner.serviceContainers(id)[0]?.ports[0]?.hostPort).toBe(opened.body.publicPort);
     await owner.post(`/services/${id}/public`, { public: false });
     await runJobs();
     expect(runner.serviceContainers(id)[0]?.ports).toEqual([]);

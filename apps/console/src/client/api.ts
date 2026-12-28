@@ -10,8 +10,8 @@ import { showToast } from "./toasts.ts";
  * Browser calls to the Nearzero API through the console's /api/v1 proxy, and forms that send
  * themselves there (spec 04 4.6 to 4.8, 19.9). A form opts in with
  *   data-api="PATCH /me"
- * and its named fields become the JSON body: text as strings, `data-json="bool"` checkboxes (and
- * hidden "true" or "false") as true/false, `data-json="list"` checkboxes as arrays of their ticked values, `data-json="number"`
+ * and its named fields become the JSON body: text as strings, `data-json="bool"` checkboxes,
+ * radio buttons (and hidden "true" or "false") as true/false, `data-json="list"` checkboxes as arrays of their ticked values, `data-json="number"`
  * as numbers (empty as null, and text that isn't a number as typed, for the API to refuse:
  * lib/number-fields.ts), a ticked `data-json="null"` checkbox as null under its name (unticked,
  * it says nothing), and `data-omit-empty` leaves an empty field out. A refusal puts each
@@ -230,6 +230,10 @@ export function formBody(form: HTMLFormElement): Record<string, unknown> {
     }
     if (field instanceof HTMLInputElement && field.type === "radio") {
       if (!field.checked) continue;
+      if (kind === "bool") {
+        setPath(body, field.name, field.value === "true");
+        continue;
+      }
       const own = kind === "role" && !(INVITABLE_ROLES as readonly string[]).includes(field.value);
       // One of the workspace's own roles is a kind of member, sent by its id (spec 51.9).
       setPath(body, field.name, own ? "member" : field.value);

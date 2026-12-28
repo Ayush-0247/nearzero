@@ -328,7 +328,7 @@ export const createDatabase = defineCapability({
   name: "create_database",
   area: "databases",
   description:
-    "Create a Postgres, MySQL, MariaDB, MongoDB, Redis or libSQL database, optionally with its image (like postgres:15), database name (Postgres, MySQL, MariaDB) and user name (all but Redis). Credentials are always generated (never pass a password). It gets its own data volume and an automatic public port. The result gives internal and public host and port; full connection URLs are on the database's page.",
+    "Create a Postgres, MySQL, MariaDB, MongoDB, Redis or libSQL database, optionally with its image (like postgres:15), database name (Postgres, MySQL, MariaDB) and user name (all but Redis). Credentials are always generated (never pass a password). It gets its own data volume and is private: apps on the same server reach it, the internet doesn't, unless the person asks for a public one. The result gives its internal host and port, and the public ones when it has them; full connection URLs are on the database's page.",
   input: z.object({
     ...placementFields,
     kind: z.enum(DATABASE_KINDS),
@@ -340,6 +340,12 @@ export const createDatabase = defineCapability({
       .describe("The image and tag, like postgres:15; the kind's default when left out."),
     databaseName: z.string().trim().max(63).optional(),
     user: z.string().trim().max(63).optional(),
+    public: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Whether anyone on the internet with the password can reach it. Only true when the person asks for a public database or to connect from outside the server; apps on the same server never need it.",
+      ),
     password: z.string().optional().describe("Never pass this: passwords are always generated."),
   }),
   policies: ["services.configure"],
@@ -360,6 +366,7 @@ export const createDatabase = defineCapability({
         name: input.name,
         serverId: place.id,
         settings,
+        public: input.public,
         variables: [],
       }),
       agentCreateOptions(ctx),
@@ -383,7 +390,11 @@ export const createDatabase = defineCapability({
         internal: { host: created.service.appName, port, from: "apps on the same server" },
         public: created.service.publicPort
           ? { host: address ?? "the server's public IP", port: created.service.publicPort }
-          : { note: created.service.publicPortNote ?? "Not public." },
+          : {
+              note:
+                created.service.publicPortNote ??
+                "Private: only apps on the same server reach it. Make public on its page opens it.",
+            },
         password:
           "Generated and stored by Nearzero. The person sees it and the full connection URLs on the database's page.",
         alsoAddedTo: created.alsoAddedTo.map((copy) => copy.environmentName),

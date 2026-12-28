@@ -230,6 +230,12 @@ describe("projects, environments, services and variables, end to end", () => {
     );
   }, 120_000);
 
+  const externalPort = async (): Promise<string> =>
+    (await page
+      .locator(".nz-fact", { hasText: "External port" })
+      .locator("span")
+      .last()
+      .textContent()) ?? "";
   let database = "";
   let developmentPort = "";
   let developmentPassword = "";
@@ -258,10 +264,30 @@ describe("projects, environments, services and variables, end to end", () => {
       await dialog.locator("[data-field-error]:not([hidden])").first().textContent(),
     ).toContain("Leave out");
     await dialog.locator("#nz-db-password").fill("");
+    // Private unless someone picks the other choice (spec 65.1): the first answer is this test's,
+    // so only the second one makes a database.
+    expect(
+      await dialog.getByRole("radio", { name: "Only apps on the same server" }).isChecked(),
+    ).toBe(true);
+    const asked: unknown[] = [];
+    await page.route(`**/environments/${development}/services`, async (route) => {
+      asked.push(route.request().postDataJSON().public);
+      if (asked.length > 1) return route.continue();
+      await route.fulfill({
+        status: 409,
+        json: { error: { code: "conflict", message: "Not this one." } },
+      });
+    });
+    await dialog.getByText("Anyone with the password").click();
+    await dialog.getByRole("button", { name: "Create database" }).click();
+    await dialog.locator("text=Not this one.").waitFor();
+    await dialog.getByText("Only apps on the same server").click();
     await dialog.getByRole("button", { name: "Create database" }).click();
     expect(await toast("Also added to production")).toContain(
       "Also added to production, not deployed yet. Each environment has its own variables and URL.",
     );
+    await page.unroute(`**/environments/${development}/services`);
+    expect(asked).toEqual([true, false]);
     // The console starts the first deploy and opens the database's page (spec 08 8.1).
     expect(await toast("Deployment started")).toContain("Deployment started");
     await page.waitForURL(/\/services\/[^/]+$/);
@@ -276,13 +302,8 @@ describe("projects, environments, services and variables, end to end", () => {
     await page
       .locator("text=Works once the database is deployed and running.")
       .waitFor({ state: "detached" });
-    developmentPort =
-      (await page
-        .locator(".nz-fact", { hasText: "External port" })
-        .locator("span")
-        .last()
-        .textContent()) ?? "";
-    expect(Number(developmentPort)).toBeGreaterThanOrEqual(20000);
+    expect(await externalPort()).toBe("Private");
+    expect(await page.locator('[data-conn-url="public"]').count()).toBe(0);
     // The original's type name (B3-21), and no Deploy while it runs (B3-22, spec 8.2).
     expect(
       await page.locator(".nz-fact", { hasText: "Type" }).locator("span").last().textContent(),
@@ -294,6 +315,24 @@ describe("projects, environments, services and variables, end to end", () => {
     ).toBe(0);
     // Stop is an item of the title row's ⋯ menu, in red (spec 42.1).
     expect(await page.locator('.nz-menu-item--danger[data-service-action="stop"]').count()).toBe(1);
+  }, 120_000);
+
+  test("Make public asks first, then the page shows the port and the public URL (65.1)", async () => {
+    const card = page.locator("[data-connection]");
+    await card.getByRole("button", { name: "Make public" }).click();
+    const ask = page.locator("#nz-confirm-action");
+    await ask.waitFor({ state: "visible" });
+    expect(await ask.textContent()).toContain("Make db public?");
+    await ask.getByRole("button", { name: "Make public" }).click();
+    await card.getByRole("button", { name: "Make private" }).waitFor({ timeout: 60_000 });
+    await card.locator('[data-conn-url="public"]').waitFor({ timeout: 60_000 });
+    developmentPort = await externalPort();
+    expect(Number(developmentPort)).toBeGreaterThanOrEqual(20000);
+    // It restarted in the background; the rest of this page's tests need it running again.
+    await page
+      .locator(".nz-fact", { hasText: "Status" })
+      .locator("span", { hasText: /^Running$/ })
+      .waitFor({ timeout: 60_000 });
   }, 120_000);
 
   test("Show password reveals it in the rows and URLs, percent-encoded", async () => {
@@ -315,7 +354,7 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(await toast("Copied to clipboard")).toContain("Copied");
   }, 60_000);
 
-  test("the copy in production has its own password and public port", async () => {
+  test("the copy in production has its own password and is private", async () => {
     await openEnvironmentMenu();
     await page.getByRole("menuitemradio", { name: "production" }).click();
     await page.waitForURL(/\/overview$/);
@@ -327,14 +366,8 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(idsOf(page.url()).service).not.toBe(database);
     // Copies are never deployed automatically (spec 05 5.4).
     await page.locator("text=Works once the database is deployed and running.").waitFor();
-    const port =
-      (await page
-        .locator(".nz-fact", { hasText: "External port" })
-        .locator("span")
-        .last()
-        .textContent()) ?? "";
-    expect(Number(port)).toBeGreaterThanOrEqual(20000);
-    expect(port).not.toBe(developmentPort);
+    // The original is public; opening one never opens its copies (spec 65.1).
+    expect(await externalPort()).toBe("Private");
     await page
       .locator("[data-connection]")
       .getByRole("button", { name: "Show password" })

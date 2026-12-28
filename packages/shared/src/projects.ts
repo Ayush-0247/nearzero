@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   appNameProblem,
   DATABASE_PASSWORD_MAX,
+  type DatabaseKind,
   DEFAULT_PROJECT_SORT,
   DESCRIPTION_MAX,
   databasePasswordProblem,
@@ -246,17 +247,28 @@ function serviceBranch<Kind extends ServiceKind, Settings extends z.ZodType>(
   });
 }
 
+/**
+ * A database: private unless `public` is asked for (spec 65.1), so nothing outside its server
+ * reaches one that nobody chose to open.
+ */
+function databaseBranch<Kind extends DatabaseKind, Settings extends z.ZodType>(
+  kind: Kind,
+  settings: Settings,
+) {
+  return serviceBranch(kind, settings).extend({ public: z.boolean().default(false) });
+}
+
 export const createServiceRequestSchema = z.discriminatedUnion(
   "kind",
   [
     serviceBranch("application", applicationSettingsInputSchema),
     serviceBranch("compose", composeSettingsInputSchema),
-    serviceBranch("postgres", postgresSettingsInputSchema),
-    serviceBranch("mysql", mysqlSettingsInputSchema),
-    serviceBranch("mariadb", mariadbSettingsInputSchema),
-    serviceBranch("mongodb", mongodbSettingsInputSchema),
-    serviceBranch("redis", redisSettingsInputSchema),
-    serviceBranch("libsql", libsqlSettingsInputSchema),
+    databaseBranch("postgres", postgresSettingsInputSchema),
+    databaseBranch("mysql", mysqlSettingsInputSchema),
+    databaseBranch("mariadb", mariadbSettingsInputSchema),
+    databaseBranch("mongodb", mongodbSettingsInputSchema),
+    databaseBranch("redis", redisSettingsInputSchema),
+    databaseBranch("libsql", libsqlSettingsInputSchema),
   ],
   { error: `Choose a kind of service: ${SERVICE_KINDS.join(", ")}.` },
 );

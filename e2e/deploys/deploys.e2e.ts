@@ -879,7 +879,7 @@ describe("deploying to a server through its runner", () => {
     }
   }, 900_000);
 
-  test("a Postgres is reached by its internal URL from the app and by its public port from outside", async () => {
+  test("a Postgres is reached by its internal URL from the app and, once opened, by its public port from outside", async () => {
     const created = await owner.post(`/environments/${environmentId}/services`, {
       kind: "postgres",
       name: "db",
@@ -887,7 +887,7 @@ describe("deploying to a server through its runner", () => {
     });
     expect(created.status).toBe(201);
     ids.db = created.body.service.id;
-    const publicPort = created.body.service.publicPort as number;
+    expect(created.body.service.publicPort).toBeNull();
     const done = await deployAndWait("db");
     expect(done.status).toBe("active");
     const connection = (await owner.post(`/services/${ids.db}/connection/reveal`, {})).body
@@ -928,6 +928,16 @@ describe("deploying to a server through its runner", () => {
       `docker run --rm --pull never --network nearzero-edge ${psqlImage} psql '${connection.internal.url}' -tAc 'select 40 + 2'`,
     );
     expect(inside.trim()).toBe("42");
+    // Nobody opened it, so the server listens on no port for it (spec 65.1).
+    const published = `docker ps --filter label=dev.nearzero.service=${ids.db} --format '{{.Ports}}'`;
+    expect(await HOST.must(published)).not.toContain("->");
+    const opened = await owner.post(`/services/${ids.db}/public`, { public: true });
+    const publicPort = opened.body.publicPort as number;
+    await eventually(
+      "the public port",
+      async () => (await HOST.must(published)).includes(`:${publicPort}->5432/tcp`),
+      180_000,
+    );
     // From a container on Docker's default network (not the app network), through the server's
     // own address on that network and the public port.
     const gateway = (
@@ -937,10 +947,13 @@ describe("deploying to a server through its runner", () => {
       `@${connection.internal.host}:5432/`,
       `@${gateway}:${publicPort}/`,
     );
-    const outside = await HOST.must(
-      `docker run --rm --pull never ${psqlImage} psql '${outsideUrl}' -tAc 'select 43'`,
-    );
-    expect(outside.trim()).toBe("43");
+    const outside = await eventually("Postgres to answer from outside", async () => {
+      const said = await HOST.exec(
+        `docker run --rm --pull never ${psqlImage} psql '${outsideUrl}' -tAc 'select 43'`,
+      );
+      return said.code === 0 ? said.out.trim() : null;
+    });
+    expect(outside).toBe("43");
   }, 900_000);
 
   test("Nixpacks: a secret never reaches a command line or the image; a public name does reach the build (R2-05)", async () => {

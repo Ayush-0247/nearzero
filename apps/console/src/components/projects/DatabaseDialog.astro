@@ -13,13 +13,14 @@ import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import ServiceLogo from "../ui/ServiceLogo.astro";
 import ServerField from "./ServerField.astro";
 
 /**
  * The database dialog (spec 08 8.1, 21.10), from Add New → Database: the type as a 3 by 2 grid
- * of buttons (Postgres first), then one field per row: Name, Select a Server, App Name,
- * Description, and the fields that type has. Empty Database Name, Database User and Docker image
+ * of buttons (Postgres first), then one field per row: Name, Select a Server, Who can connect
+ * (private unless chosen, spec 65.1), App Name, Description, and the fields that type has. Empty Database Name, Database User and Docker image
  * fields use the type's defaults (shown as the image's placeholder); passwords left empty are
  * generated (24 letters and digits) by the control plane. Fields that belong to other types are
  * hidden and never sent (client/create-service.ts).
@@ -85,6 +86,26 @@ const kinds = [...DATABASE_KINDS].sort((a, b) => rank(a) - rank(b));
       data-service-name
     />
     <ServerField id="nz-db-server" label="Select a Server" servers={servers} offersHost={offersHost} />
+    <fieldset class="nz-choice-list" data-db-public>
+      <legend class="nz-label nz-with-tip nz-label-line">
+        Who can connect?
+        <InfoTip
+          label="About who can connect"
+          text="Choose anyone to connect from another server or with a database tool on your laptop. You can change it later."
+          size={12}
+        />
+      </legend>
+      <div class="nz-db-who">
+        <label class="nz-check">
+          <input type="radio" name="public" value="false" data-json="bool" checked />
+          Only apps on the same server
+        </label>
+        <label class="nz-check">
+          <input type="radio" name="public" value="true" data-json="bool" />
+          Anyone with the password
+        </label>
+      </div>
+    </fieldset>
     <Field
       id="nz-db-app-name"
       name="appName"

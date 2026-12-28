@@ -104,7 +104,7 @@ All environments of a project hold the same set of services.
 | Rule | Detail |
 | --- | --- |
 | Adding a service | Adds it to every environment of the project where the person may add services. The other copies keep the same name and settings. |
-| What a copy gets | Its own variables (names only, empty values), its own internal app name, its own volumes, its own hostname (assigned at first deploy), and for databases its own generated password and public port. Never the original's domains, ports or secrets. |
+| What a copy gets | Its own variables (names only, empty values), its own internal app name, its own volumes, its own hostname (assigned at first deploy), and for databases its own generated password. A copy of a database is private, also when the original is public (65.1). Never the original's domains, ports or secrets. |
 | Deploying | Copies are never deployed automatically. |
 | Source | A copy without a Git or image source takes its group's source at its first deploy. |
 | Telling the person | Every create (app, Compose, database, from the console or the Agent) says where else it was added: "Also added to staging and production, not deployed yet. Each environment has its own variables and URL." (Today only the database dialog says it.) |
@@ -113,7 +113,7 @@ All environments of a project hold the same set of services.
 | Names | Service names are unique within an environment, ignoring case (up to 100 characters). Where a copy's name is already taken in another environment, that copy is skipped and the create says so. |
 | Values | "Also copy the values" copies only values the person creating the environment may read. |
 
-**Acceptance**: adding a Postgres database in development adds idle copies in staging and production with different passwords and public ports; deploying staging's copy does not touch the others.
+**Acceptance**: adding a Postgres database in development adds idle copies in staging and production with different passwords and no public port; deploying staging's copy does not touch the others.
 
 ## 5.5 Variables
 

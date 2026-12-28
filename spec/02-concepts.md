@@ -53,7 +53,7 @@ Install (one control plane)
 **Service**: one runnable thing inside an environment, of one of eight kinds:
 - **Application**: one container built from Git, an uploaded archive, or a container image.
 - **Compose**: a multi-container stack from a Compose file (Compose or Stack format).
-- **Database**: PostgreSQL, MySQL, MariaDB, MongoDB, Redis or libSQL, each with a generated password, its own data volume, an internal URL and (by default) a public port.
+- **Database**: PostgreSQL, MySQL, MariaDB, MongoDB, Redis or libSQL, each with a generated password, its own data volume, an internal URL and, only when someone opens it, a public port (65.1).
 
 **Service copies**: every environment of a project holds the same services. Adding a service adds a linked, undeployed copy to the other environments, with variable names but no values. Deleting asks which copies go.
 

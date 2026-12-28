@@ -77,9 +77,9 @@ describe("creating services and their copies (spec 05 5.4)", () => {
       expect(service.copyGroupId).toBe(created.service.copyGroupId);
     }
     expect(new Set(details.map((service) => service.appName)).size).toBe(3);
-    const ports = details.map((service) => service.publicPort);
-    expect(new Set(ports).size).toBe(3);
-    for (const port of ports) expect(port).toBeGreaterThanOrEqual(20000);
+    // Nobody chose to open it, so none of them has a public port (spec 65.1).
+    expect(details.map((service) => service.publicPort)).toEqual([null, null, null]);
+    expect(details.map((service) => service.publicPortNote)).toEqual([null, null, null]);
     const passwords = await Promise.all(
       ids.map(
         async (id) =>
@@ -279,17 +279,62 @@ describe("creating services and their copies (spec 05 5.4)", () => {
     ).toBe(serverId);
   });
 
+  test("a database is public only when that is chosen, and its copies stay private (65.1)", async () => {
+    const owner = await setUpNamedOwner(p.h);
+    const { projectId, environments } = await makeProject(owner, "Open", ["staging"]);
+    const env = environments.development as string;
+    for (const kind of ["postgres", "mysql", "mariadb", "mongodb", "redis", "libsql"] as const) {
+      const closed = await makeService(owner, env, { kind, name: `${kind}-closed` });
+      expect(closed.service.publicPort).toBeNull();
+      const open = await makeService(owner, env, { kind, name: `${kind}-open`, public: true });
+      expect(open.service.publicPort).toBeGreaterThanOrEqual(20000);
+      expect(open.alsoAddedTo).toHaveLength(1);
+      const copy = (await owner.get(`/services/${open.alsoAddedTo[0].serviceId}`)).body.service;
+      expect(copy.publicPort).toBeNull();
+    }
+    // The audit log names the port of each one that was opened, and of no other (65.1).
+    const said = (await owner.get("/audit-events?limit=100")).body.events
+      .map((event: { summary: string }) => event.summary)
+      .filter((summary: string) => summary.includes("redis-"));
+    expect(said).toHaveLength(2);
+    expect(said.join("\n")).toMatch(
+      /Added the service redis-open, open to the internet on port 2\d{4}/,
+    );
+    expect(said).toContain("Added the service redis-closed");
+    // An app has no public port to ask for.
+    const app = await makeService(owner, env, { kind: "application", name: "web", public: true });
+    expect(app.service.publicPort).toBeNull();
+    // A new environment copies them, closed.
+    expect((await owner.post(`/projects/${projectId}/environments`, { name: "qa" })).status).toBe(
+      201,
+    );
+    const open = await p.h.test.db
+      .selectFrom("service as s")
+      .innerJoin("environment as e", "e.id", "s.environment_id")
+      .select("e.name")
+      .distinct()
+      .where("s.project_id", "=", projectId)
+      .where("s.public_port", "is not", null)
+      .execute();
+    expect(open.map((row) => row.name)).toEqual(["development"]);
+  });
+
   test("public ports are unique per server; with none free the database is created private with a note", async () => {
     const owner = await setUpNamedOwner(p.h);
     const workspaceId = await workspaceIdOf(owner);
     const { environments } = await makeProject(owner, "Ports");
     const env = environments.development as string;
-    const first = await makeService(owner, env, { kind: "redis", name: "a" });
-    const second = await makeService(owner, env, { kind: "redis", name: "b" });
+    const first = await makeService(owner, env, { kind: "redis", name: "a", public: true });
+    const second = await makeService(owner, env, { kind: "redis", name: "b", public: true });
     expect(first.service.publicPort).toBe(20000);
     expect(second.service.publicPort).toBe(20001);
     const serverId = p.servers.add(workspaceId, "11111111-1111-4111-8111-111111111111");
-    const elsewhere = await makeService(owner, env, { kind: "redis", name: "c", serverId });
+    const elsewhere = await makeService(owner, env, {
+      kind: "redis",
+      name: "c",
+      serverId,
+      public: true,
+    });
     expect(elsewhere.service.publicPort).toBe(20000);
 
     // Fill the rest of the host's range.
@@ -304,7 +349,7 @@ describe("creating services and their copies (spec 05 5.4)", () => {
              'redis', 'filler-' || port, 'filler', 'filler-' || port, port
       from generate_series(20002, 29999) as port
     `.execute(p.h.test.db);
-    const full = await makeService(owner, env, { kind: "redis", name: "d" });
+    const full = await makeService(owner, env, { kind: "redis", name: "d", public: true });
     expect(full.service.publicPort).toBeNull();
     expect(full.service.publicPortNote).toBe(
       "No free port between 20000 and 29999 on this server, so it was created private. Free a port, then make it public.",

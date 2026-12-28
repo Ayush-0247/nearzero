@@ -55,7 +55,7 @@ The model can never read back an existing Compose file (it may hold secrets).
 
 | Capability | Policy | Rules |
 | --- | --- | --- |
-| Create a Postgres, MySQL, MariaDB, MongoDB, Redis or libSQL database | Create and configure services | Credentials are always generated; passwords are never accepted from the model. Each gets its own data volume and an automatic public port. The result gives internal and public host and port, never the password, and points to the database's page for full URLs. |
+| Create a Postgres, MySQL, MariaDB, MongoDB, Redis or libSQL database | Create and configure services | Credentials are always generated; passwords are never accepted from the model. Each gets its own data volume and is private, unless the person asks for a public one (65.1). The result gives the internal host and port, and the public ones when it has them, never the password, and points to the database's page for full URLs. |
 
 Default images are the same in the console and the Agent (today they differ; see [08-databases.md](08-databases.md)).
 

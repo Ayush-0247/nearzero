@@ -46,7 +46,7 @@ A Postgres dump names the roles that own things or were granted something, and d
 
 For databases, Restore offers two choices once a backup is picked:
 
-- **Into a new database** (the first choice): Nearzero adds a database to the same environment, on the same server, with the same image and settings, its own passwords, its own data and its own public port. It deploys it and loads the backup. The live database isn't touched, so nothing has to be typed to confirm. The name starts as "<name> copy" and can be changed.
+- **Into a new database** (the first choice): Nearzero adds a database to the same environment, on the same server, with the same image and settings, its own passwords and its own data, and private (65.1). It deploys it and loads the backup. The live database isn't touched, so nothing has to be typed to confirm. The name starts as "<name> copy" and can be changed.
 - **Over this database**: as before, with the service's name typed to confirm.
 
 - It needs the right to restore the service, to use the destination, and to add services to the environment and deploy them. Without the last two only the second choice is offered.
