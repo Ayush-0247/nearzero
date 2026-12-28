@@ -45,7 +45,7 @@ On phones, the More menu opens inside the screen and DNS records read as three l
 
 ## 10.4 Hostnames tab
 
-- Search ("Search hostnames or services": host, service, project, environment, server, DNS source); "Show": All hostnames / Needs attention / Waiting for DNS / Not connected; "Checked at 8:23 PM" with **Refresh**; "Couldn't read certificates on N servers." when some servers didn't answer.
+- Search ("Search hostnames or services": host, service, project, environment, server, DNS source); "Show": All hostnames / Needs attention / Waiting for DNS / Not connected; "Last refreshed 8:23 PM" with **Refresh**; "Couldn't read certificates on N servers." when some servers didn't answer. Where these sit since 1.4.13: [62](62-an-agent-that-keeps-asking.md) 62.10.
 - Columns:
   - **Hostname**: link, Copy, Visit; DNS source (Platform domain / Nearzero DNS · zone / Your DNS provider).
   - **Service**: service with project/environment · server, or "Not connected" with "Connect a service".

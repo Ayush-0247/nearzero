@@ -28,6 +28,7 @@ interface SessionView {
   author: { id: string; name: string };
   position: number;                // higher is nearer the top
   state: "idle" | "working" | "waiting";   // the row's working indicator
+  outcome: "finished" | "failed" | "stopped" | "permission" | null;   // how the last answer ended; null while one runs and before the first (spec 62.6)
   liveTurnId: string | null;       // the turn to follow while working or waiting
   lastMessageAt: string | null; createdAt: string;
 }
@@ -82,6 +83,7 @@ interface TurnView {
 | `POST /agent/sessions` | `{}` | 201 `{ session }`: an empty chat |
 | `GET /agent/sessions/:id?before=<turnId>` | | `{ session, turns: TurnView[] (the newest 30, oldest first), more: boolean }`; `before` pages back |
 | `PATCH /agent/sessions/:id` | `{ title }` | `{ session }`. 1 to 80 characters on one line: "Enter a name for the session." / "Session names can be up to 80 characters." A title set here is never replaced by a generated one. |
+| `POST /agent/sessions/:id/connected` | | `{ resumed: boolean }`: whether a Git account was connected since the chat showed its Connect buttons, in which case the waiting turn goes on with it (spec 62.2). The console asks every 4 seconds while those buttons show |
 | `POST /agent/sessions/:id/share` | `{ shared: boolean }` | `{ session, message: "Shared with workspace" \| "Only you can see this session now" \| "Only you and this workspace's owners can see this session now" }` |
 | `PUT /agent/sessions/order` | `{ seen: { id, position }[], order: string[] }` | `{ sessions }` (as the list). `seen` is the rows as the page has them, `order` the same ids in their new order (Move up, Move down, or a drag). The positions those rows hold are given out again in the new order, so a new session still lands on top and sessions beyond the 50 shown keep theirs. If any row's position changed meanwhile, or a row is gone or not yours: 409 "The sessions changed while you were moving them. Try again." |
 | `DELETE /agent/sessions/:id` | | `{ deleted: true }`; messages and files go with it. A session that is already gone also answers `{ deleted: true }`. While a turn works: 409 "This session is still working. Stop it, then delete it." |
@@ -92,14 +94,14 @@ New messages never move a session. The console disables Delete while it shows th
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `POST /agent/sessions/:id/messages` | `{ text, quote?, fileIds?: string[], places?: Place[], deepResearch?: boolean, retryOf?: turnId }` | 202 `{ session, message: PersonMessage, turn: { id, lastEventId } }` |
+| `POST /agent/sessions/:id/messages` | `{ text, quote?, fileIds?: string[], places?: Place[], deepResearch?: boolean, retryOf?: turnId }` | 202 `{ session, message: PersonMessage, turn: { id, lastEventId } }`, or `{ session, answered: { formId }, turn }` when the words answered the form that waited (below) |
 | `POST /agent/messages` | the same | 202, the same, in a new session (for the first message of a new chat) |
 | `GET /agent/turns/:turnId/events` | `Last-Event-ID` (or `?lastEventId=`) | Server-sent events, below |
 | `POST /agent/turns/:turnId/stop` | | `{ stopping: true }`; a finished turn answers `{ stopping: false }` |
 
 - `text` up to 20,000 characters; empty text needs at least one file. `quote` up to 1,200 characters; it is sent as quoted lines before the question. `retryOf` re-sends that turn's question, quote and files as a new message, only for the session's last turn: any other answers 409 "Only the last message in a chat can be retried or edited. Send a new message instead." (`canEdit` and `canRetry` are true only on the session's last turn, on whichever page it is.)
 - `places`: up to 10 projects and servers picked for this message, each `{ kind: "project" \| "server", id }`, once each (`id: "host"` for the Nearzero host). The Agent is told them by id. One that is gone, or that the person can't see, refuses the message (400, `fields.places`); a retry leaves it out.
-- A second message while a turn works: 409 "The Agent is still working on the last message in this chat. Wait for it to finish, then send this again." A turn that is only waiting on a form is closed ("The form was left unanswered.") and the new message starts a new turn.
+- A second message while a turn works: 409 "The Agent is still working on the last message in this chat. Wait for it to finish, then send this again." While a turn waits on a form, a message of words only that reads as its answer (an option's name, "the second one", a repository's link, a new project's name) answers it, and the same turn goes on: follow `turn` from `lastEventId` (spec 62.1). Any other message closes that turn, whose form then shows as not answered, and starts a new one. A confirmation, and what goes in a secure form, is never taken from a message.
 - A body with `secret: true` anywhere: 400 "Secret input cannot be submitted through Agent chat."
 - Files: up to 10 per message, each sent only in the chat it was sent in first ("This file was already sent in another chat. Attach it again here.").
 - On the first message of a session its provisional title is set from the question (first 8 words, at most 72 characters, quotes left out; a files-only message is named after the first file); a 2 to 5 word title follows within 6 seconds unless the person renamed it.
@@ -116,7 +118,7 @@ Each event is `event: <type>`, `id: <turn id>:<seq>` and `data: <JSON>`. Every e
 | `status` | `{ kind: "thinking" \| "writing" \| "step" \| "stopping" \| "waiting", label }` | The live status line: "Thinking" (within 200 ms of sending), "Writing", the running step's present-tense label, "Stopping", or what a form waits for |
 | `text` | `{ delta }` | Answer words, in order. Deltas are joined; the whole is Markdown. Ids are already removed (`stripInternalIds`) |
 | `step.started` | `{ stepId, capability, label, target, startedAt }` | A row with a spinner: present-tense `label` ("Deploying"), `target` ("web on prod-1", "3 found"), never an id or a credential |
-| `step.finished` | `{ stepId, state: "succeeded" \| "failed" \| "stopped" \| "needs_permission", label, target, reason, result, resultTruncated, durationMs }` | The row's final state: check, cross, stop or lock. `label` is past tense when it succeeded ("Deployed"). `reason` is set for failed, stopped and needs-permission rows (failed: up to 280 characters, shown under the row). `result` is the raw result (capped at 6,000 characters; fold after 14 lines or 1,600 characters) or null |
+| `step.finished` | `{ stepId, state: "succeeded" \| "failed" \| "not_found" \| "stopped" \| "needs_permission", label, target, reason, result, resultTruncated, durationMs }` | The row's final state: check, cross, dash, stop or lock. `not_found` means a name the action was given fits nothing the person can open: nothing was done, the Agent got what there is and goes on. `label` is past tense when it succeeded ("Deployed"). `reason` is set for failed, not-found, stopped and needs-permission rows (failed: up to 280 characters, shown under the row). `result` is the raw result (capped at 6,000 characters; fold after 14 lines or 1,600 characters) or null |
 | `permission.needed` | `{ stepId, policy, policyLabel, production, canAllow, message, settingsPath: "/dashboard/settings/agent-policies" }` | The card under the turn (spec 19.9). `canAllow` for owners and admins, never for `production` |
 | `form.requested` | `{ formId, form: FormRequest }` | Show a secure form or picker (below) |
 | `waiting` | `{ formId \| null, label }` | The turn waits for the person ("Waiting for the SSH key", "Waiting for admin to configure OpenRouter"). Waiting time is not counted in the footer |
@@ -147,6 +149,7 @@ Any answer carrying `secret: true`, or a field named `value`, `values`, `passwor
 type FormRequest =
   | { kind: "variables"; service: { id; name }; reason: string; names: string[];   // fixed rows; more can be added
       saveTo: "/api/v1/services/:id/variables"; deployLabel: string;              // "Save N variables and deploy"
+      deploys?: boolean;                                                             // saving goes on to a deploy: "Deploy", "Deploy anyway"
       skipLabel: "Deploy without them"; hint: "Saved to the service. The Agent only learns the names." }
   | { kind: "ssh_key"; suggestedName: string; reason: string }                     // POST /ssh-keys/generate, POST /ssh-keys
   | { kind: "task_script"; mode: "create" | "replace"; summary: { task; where; schedule; timeZone; nextRun; shell };
@@ -155,9 +158,10 @@ type FormRequest =
   | { kind: "model_key"; placeholder: "sk-or-…"; canSave: boolean; settingsPath: string }   // PUT /workspace/keys/model
   | { kind: "research_key"; canSave: boolean; whoCanAdd: string }                  // PUT /workspace/keys/research
   | { kind: "project_name"; label: "Project name"; suggestion: string | null }
-  | { kind: "picker"; purpose: "provider" | "access" | "repository" | "branch" | "project" | "server" | "how_to_run" | "service" | "confirm";
+  | { kind: "picker"; purpose: "provider" | "access" | "repository" | "branch" | "project" | "server" | "how_to_run" | "service" | "confirm" | "choice";   // choice: the Agent's own question
       title: string; options: { value: string; label: string; description?: string; icon?: string }[];
-      searchable: boolean }                                                         // > 8 options or any repository/branch list: dropdown with search from 7
+      input?: { kind: "repository_link" | "project_name"; label: string; placeholder: string; button: string };   // a field under the options
+      searchable: boolean }                                                         // more than 8 options: a dropdown with search; up to 8: buttons
   | { kind: "project_delete"; project: { id; name }; summary: string;
       services: { line: string }[];                                                 // "name — type on server (environment)"
       confirmLabel: string; confirmHint: "Wipes their data from the servers"; keepLabel: "Keep it" }
@@ -173,7 +177,7 @@ type FormRequest =
 | model_key | `{ outcome: "saved" }` | Nothing: the "add a key" reply is hidden from the chat and the model, and the question is asked again in a new turn |
 | research_key | `{ outcome: "saved" }` | Nothing |
 | project_name | `{ outcome: "named", name }` | The name |
-| picker | `{ outcome: "chosen", option, label }` (`option` is the option's `value`) | The chosen label (for purpose `confirm`, what the action then did) |
+| picker | `{ outcome: "chosen", option, label }` (`option` is the option's `value`), or `{ outcome: "typed", text }` (up to 1,000 characters) from the field under the options or a message | The chosen label (for purpose `confirm`, what the action then did), or the person's words for a `choice` |
 | project_delete | `{ outcome: "delete" }` or `{ outcome: "keep" }` | The choice |
 | server_command | `{ outcome: "run" }` or `{ outcome: "skip" }` | Run: the command's exit code and output, as for a read (it gets its own row; the chat shows "Run it"). Don't run: that nothing ran (no row; the chat shows "Don't run it") |
 

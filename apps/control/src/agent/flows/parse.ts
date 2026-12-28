@@ -45,6 +45,10 @@ export type Intent =
       flow: "git_import";
       repository: string | null;
       provider: GitProviderKind | null;
+      /** A connected account by its name, when the request names one. */
+      account?: string | null;
+      /** Connect an account first, also when some are connected already (62.2). */
+      connect?: boolean;
       project: string | null;
       server: string | null;
       branch: string | null;
@@ -581,6 +585,12 @@ const GENERIC = new Set([
   "a",
   "an",
   "again",
+  "another",
+  "different",
+  "more",
+  "next",
+  "other",
+  "second",
   "app",
   "apps",
   "application",
@@ -636,6 +646,12 @@ const IMPORT_VERB =
   /^(?:import|add|create|connect|set\s*up|run|deploy|launch|spin\s+up|host|bring\s+in|pull\s+in)\b/i;
 const IMPORT_NOUN = /\b(?:services?|apps?|applications?|repos?|repositor(?:y|ies))\b/i;
 const CONNECT_ACCOUNT = /^connect\s+(?:my|our|a|the)?\s*(github|gitlab|bitbucket|gitea)\b/i;
+/** "connect a git provider", "add another GitHub account": connecting one, whatever is there. */
+const CONNECT_ANY =
+  /^(?:connect|link|add)\s+(?:to\s+)?(?:(?:a|an|my|our|the|one)\s+)?(another|new|different|other|more|second)?\s*(git|github|gitlab|bitbucket|gitea)(?:\s+(?:git\s+)?(?:provider|account|integration|organi[sz]ation|org|connection)s?)?$/i;
+/** "do another deployment", "one more deploy": a new one from Git, with nothing known yet. */
+const ANOTHER_DEPLOY =
+  /^(?:(?:do|make|start|run|create|begin|set\s*up)\s+)?(?:(?:a|an|the|one)\s+)?(?:another|second|next|more|other)\s+(?:(?:one|git|app|service|project)\s+)?(?:deploy(?:ment|s)?|deployments|import)$/i;
 const GIT_WORDS = /\b(?:git|github|gitlab|bitbucket|gitea|repos?|repositor(?:y|ies))\b/i;
 /** Talk of these without Git words is not an import (spec 19.7). */
 const NOT_GIT =
@@ -757,7 +773,33 @@ export function saysNoDeploy(text: string): boolean {
   );
 }
 
+function nothingKnown(provider: GitProviderKind | null, connect: boolean): Intent {
+  return {
+    flow: "git_import",
+    repository: null,
+    provider,
+    connect,
+    project: null,
+    server: null,
+    branch: null,
+    deploy: true,
+    name: null,
+    builder: null,
+    folder: null,
+  };
+}
+
 function gitImportIntent(said: string): Intent | null {
+  if (ANOTHER_DEPLOY.test(said)) return nothingKnown(null, false);
+  const connecting = CONNECT_ANY.exec(said);
+  if (connecting) {
+    const kind = (connecting[2] ?? "").toLowerCase();
+    const generic = kind === "git";
+    // "connect my github" with GitHub connected goes on to its repositories, as before.
+    if (generic || connecting[1]) {
+      return nothingKnown(generic ? null : (kind as GitProviderKind), true);
+    }
+  }
   if (hasGitUrl(said)) return null;
   const clause = said.replace(/^just\s+/i, "");
   const account = CONNECT_ACCOUNT.exec(clause);
@@ -806,6 +848,38 @@ export function intentOf(clause: string): Intent | null {
     deployNameIntent(clean) ??
     gitImportIntent(clean)
   );
+}
+
+// ---- A project's name, typed as the answer to "which project?" (62.3)
+
+const NOT_A_PROJECT_ANSWER =
+  /^(?:no|nope|nah|not|none|cancel|stop|never\s*mind|nvm|skip|later|wait|back|yes|yep|yeah|ok(?:ay)?|sure|hello|hi|hey|thanks|thank)\b/i;
+
+/** The project a short answer names: "Shop", "the Shop project", "new project called Shop". */
+export function projectNameFromWords(text: string): string | null {
+  if (/[?\n]/.test(text)) return null;
+  const said = cleanClause(text);
+  const asked = createProjectIntent(said) ?? createProjectIntent(`create ${said}`);
+  if (asked?.flow === "create_project") return asked.name;
+  const rest = said.replace(/^(?:call|name)\s+it\s+|^(?:put\s+it\s+)?(?:in|into)\s+/i, "");
+  const bare = unquote(rest.replace(/\s+project$/i, "").replace(DETERMINERS, ""));
+  if (
+    bare === "" ||
+    words(bare).length > 3 ||
+    startsWithVerb(bare) ||
+    nameProblem(bare) !== null ||
+    NOT_A_PROJECT_ANSWER.test(bare) ||
+    isGenericProjectName(bare)
+  ) {
+    return null;
+  }
+  return bare;
+}
+
+/** A clause that starts like a question or a request of its own. */
+export function isOwnRequest(text: string): boolean {
+  const said = cleanClause(text);
+  return /\?\s*$/.test(text.trim()) || QUESTION_START.test(said) || startsWithVerb(said);
 }
 
 /** Database words: "deploy postgres" is the model's, not a repository name (spec 19.7). */

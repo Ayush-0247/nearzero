@@ -53,7 +53,8 @@
   }
 
   /* "Last refreshed 1:42 PM" beside Refresh, small and grey. */
-  .nz-analytics-refreshed {
+  .nz-analytics-refreshed,
+  .nz-refreshed {
     color: var(--nz-text-dim);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
@@ -61,6 +62,13 @@
   }
 
   /* Refresh in the title row is an icon button: its arrow turns while the page is read again. */
+  .nz-refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .nz-refresh > .nz-btn[aria-busy="true"] svg,
   .nz-analytics-actions [data-analytics-refresh][aria-busy="true"] svg {
     animation: nz-spin 800ms linear infinite;
   }

@@ -434,7 +434,16 @@ const liveApp = guideService("s1", "web", "application", "running", {});
           }}
           service={liveApp}
         />
-        <DomainNode hostname={{ host: "www.example.com", state: "checking" }} service={liveApp} />
+        <DomainNode hostname={{ host: "www.example.com", state: "going", label: "Assigning HTTPS" }} service={liveApp} />
+        <DomainNode
+          hostname={{
+            host: "old.example.com",
+            state: "problem",
+            label: "HTTPS failed",
+            note: "Let's Encrypt couldn't reach this server on port 80.",
+          }}
+          service={liveApp}
+        />
         <NoDomainNode service={{ id: "s4", name: "worker" }} canAdd />
         <NoDomainNode service={{ id: "s4", name: "worker" }} canAdd={false} />
       </div>

@@ -18,6 +18,11 @@ type Props = Omit<HTMLAttributes<"input">, "id"> & {
   error?: string | null;
   rows?: number;
   options?: { value: string; label: string; selected?: boolean }[];
+  /**
+   * The id of a <datalist> to pick from: shown as the console's own dropdown (client/combo.ts),
+   * not the browser's. What isn't in it can still be typed.
+   */
+  list?: string;
   /** Hides the visible label (it stays the control's accessible name). */
   hideLabel?: boolean;
   wrapClass?: string;
@@ -31,6 +36,7 @@ const {
   error,
   rows = 3,
   options = [],
+  list,
   hideLabel = false,
   wrapClass,
   class: className,
@@ -92,6 +98,22 @@ const describedBy = [hintId, error ? errorId : undefined].filter(Boolean).join("
           placeholder={rest.placeholder || " "}
         />
         <SecretEye for={id} what={/password/i.test(label) ? "password" : undefined} />
+      </span>
+    ) : list ? (
+      <span class="nz-combo">
+        <input
+          id={id}
+          class:list={["nz-input", className]}
+          value={value}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={describedBy}
+          role="combobox"
+          aria-expanded="false"
+          aria-autocomplete="list"
+          data-combo={list}
+          {...rest}
+        />
+        <Icon name="chevron-down" />
       </span>
     ) : (
       <input

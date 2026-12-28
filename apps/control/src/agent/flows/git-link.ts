@@ -3,13 +3,12 @@ import { getRepository, usableProviders } from "../../git-providers/area.ts";
 import { managedProvider } from "../../git-providers/records.ts";
 import type { AgentContext } from "../context.ts";
 import { agentSettings } from "../settings.ts";
-import { advance, type ImportState, newImportState, resumeImport } from "./git-import.ts";
+import { advance, type ImportState, newImportState } from "./git-import.ts";
 import {
   bold,
   branchPicker,
   chosenBranch,
   expected,
-  type FlowModule,
   type FlowResult,
   type FlowRun,
   type FlowState,
@@ -17,7 +16,7 @@ import {
   refuse,
   row,
 } from "./kit.ts";
-import type { ImportDetails, RepositoryLink } from "./parse.ts";
+import { type ImportDetails, type RepositoryLink, repositoryLink } from "./parse.ts";
 import { HOST_LABELS, type PublicGitHost, publicCloneUrl } from "./public-repo.ts";
 
 /**
@@ -40,7 +39,7 @@ export interface LinkIntent extends Partial<ImportDetails> {
   deploy: boolean;
 }
 
-interface LinkState extends FlowState {
+export interface LinkState extends FlowState {
   stage: "link";
   want: LinkIntent;
   asking: "access" | "branch";
@@ -97,7 +96,7 @@ export async function candidateAccounts(ctx: AgentContext, host: PublicGitHost) 
   return ready.filter((item) => onHost.has(item.id));
 }
 
-async function check(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
+export async function checkLink(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
   const { ctx } = run;
   const { link } = want;
   const hostLabel = HOST_LABELS[link.host];
@@ -275,7 +274,7 @@ function publicState(want: LinkIntent, branch: string): ImportState {
   return state;
 }
 
-async function start(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
+export async function startLink(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
   const refused = await refuse(
     run,
     ["services.configure", "services.import-git"],
@@ -283,24 +282,26 @@ async function start(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
     want.link.fullName,
   );
   if (refused) return refused;
-  return check(run, want);
+  return checkLink(run, want);
 }
 
-export const gitLinkFlow: FlowModule<LinkIntent> = {
-  start,
-  async resume(run: FlowRun, raw: FlowState, answer: AgentFormAnswer) {
-    if (raw.stage !== "link") return resumeImport(run, raw, answer);
-    const state = raw as LinkState;
-    if (state.asking === "branch") {
-      const chosen =
-        answer.outcome === "chosen" && typeof answer.option === "string" ? answer.option : null;
-      if (!chosen || !state.publicBranches.includes(chosen)) {
-        run.say("That wasn't one of the branches, so nothing was created. Pick one of them.");
-        return check(run, state.want);
-      }
-      return advance(run, publicState(state.want, chosen));
+export async function resumeLink(
+  run: FlowRun,
+  state: LinkState,
+  answer: AgentFormAnswer,
+): Promise<FlowResult> {
+  // Another link instead of access to this one.
+  const link = answer.outcome === "typed" ? repositoryLink(answer.text ?? "") : null;
+  if (link) return checkLink(run, { ...state.want, link });
+  if (state.asking === "branch") {
+    const chosen =
+      answer.outcome === "chosen" && typeof answer.option === "string" ? answer.option : null;
+    if (!chosen || !state.publicBranches.includes(chosen)) {
+      run.say("That wasn't one of the branches, so nothing was created. Pick one of them.");
+      return checkLink(run, state.want);
     }
-    // Back from giving access (or "Check again"): look again from the start.
-    return check(run, state.want);
-  },
-};
+    return advance(run, publicState(state.want, chosen));
+  }
+  // Back from giving access (or "Check again"): look again from the start.
+  return checkLink(run, state.want);
+}

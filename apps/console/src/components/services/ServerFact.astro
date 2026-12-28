@@ -1,0 +1,24 @@
+---
+import type { ServerBrief } from "../../lib/data/index.ts";
+import { dashboardPath } from "../../lib/routes.ts";
+import Glide from "../ui/Glide.astro";
+
+/**
+ * The server a service runs on, on its Overview (spec 62.8); it opens that server's window, for
+ * those who may open the Servers page.
+ */
+interface Props {
+  server: ServerBrief;
+  workspace: string;
+}
+
+const { server, workspace } = Astro.props;
+const servers = dashboardPath(workspace, "servers");
+const opens = server.opens === true;
+const href = server.id === "host" ? servers : `${servers}?server=${encodeURIComponent(server.id)}`;
+const Tag = opens ? "a" : "span";
+---
+
+<Tag class="nz-server-fact" href={opens ? href : undefined}>
+  <Glide text={server.name} />
+</Tag>

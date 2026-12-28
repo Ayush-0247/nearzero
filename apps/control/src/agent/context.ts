@@ -3,6 +3,7 @@ import {
   type AgentPolicy,
   type AgentPolicySwitches,
   type FormRequest,
+  type PickerPurpose,
 } from "@nearzero/shared";
 import type { WorkspaceActor } from "../http/actor.ts";
 import type { ControlServices } from "../services.ts";
@@ -71,34 +72,72 @@ export class PolicyRefusal extends Error {
   }
 }
 
-/** A refusal of the model's input itself (a secret-looking command, file contents…). */
+/** What an action still has to be told, asked in the picker the guided steps use. */
+export interface ChoiceQuestion {
+  /** The field of the action's input the choice goes into. */
+  field: string;
+  /** What is chosen, in words ("server"). */
+  what: string;
+  purpose: Extract<PickerPurpose, "project" | "service" | "server" | "branch">;
+  title: string;
+}
+
+export interface ChoiceOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
 /**
- * No server was named and at least one ready server exists (30d R4-08): the person picks one of
- * their ready servers in the same picker the guided import
- * uses, and the action runs again with their choice.
+ * An action can't go on before the person chooses something (30d R4-08, 62.1): they pick it in a
+ * form, and the action runs again with their choice. Never a failed row, never a list in words.
  */
-export class ServerChoiceNeeded extends Error {
-  constructor(readonly options: { value: string; label: string; description?: string }[]) {
-    super("The person is choosing the server in a form.");
-    this.name = "ServerChoiceNeeded";
+export class ChoiceNeeded extends Error {
+  constructor(
+    readonly question: ChoiceQuestion,
+    readonly options: ChoiceOption[],
+  ) {
+    super(`The person is choosing the ${question.what} in a form.`);
+    this.name = "ChoiceNeeded";
   }
 }
 
-/** The wait's context while the person picks a server for an action. */
-export interface ServerChoiceContext extends Record<string, unknown> {
-  serverChoice: { input: Record<string, unknown>; offered: string[] };
+const SERVER_QUESTION: ChoiceQuestion = {
+  field: "server",
+  what: "server",
+  purpose: "server",
+  title: "Which server should it run on?",
+};
+
+/** No server was named and at least one of theirs is ready. */
+export function serverChoice(options: ChoiceOption[]): ChoiceNeeded {
+  return new ChoiceNeeded(SERVER_QUESTION, options);
 }
 
-export function isServerChoice(context: Record<string, unknown>): context is ServerChoiceContext {
-  const choice = context.serverChoice as ServerChoiceContext["serverChoice"] | undefined;
-  return (
-    typeof choice === "object" &&
+/** Kept with the turn while the person chooses. */
+export interface PendingChoice {
+  question: ChoiceQuestion;
+  input: Record<string, unknown>;
+  offered: string[];
+}
+
+/** The choice a waiting action asked for, if that is what it waits on. */
+export function pendingChoice(context: Record<string, unknown>): PendingChoice | null {
+  // A picker shown by 1.4.13 or older only ever asked for the server.
+  const before = context.serverChoice as Omit<PendingChoice, "question"> | undefined;
+  const choice = (before ? { ...before, question: SERVER_QUESTION } : context.choice) as
+    | PendingChoice
+    | undefined;
+  return typeof choice === "object" &&
     choice !== null &&
+    typeof choice.question?.field === "string" &&
     typeof choice.input === "object" &&
     Array.isArray(choice.offered)
-  );
+    ? choice
+    : null;
 }
 
+/** A refusal of the model's input itself (a secret-looking command, file contents…). */
 export class InputRefusal extends Error {
   constructor(message: string) {
     super(message);
@@ -158,6 +197,8 @@ export interface CapabilityOutcome {
   refs?: AccessRef[];
   /** Marks the row failed with this reason; the model still gets `result`. */
   failed?: string | null;
+  /** What it was asked about isn't there: a quiet row, not a failed one (62.1). */
+  notFound?: string;
   form?: FormAsk;
   /** A deploy was requested for this service (the deploy cap, spec 19.6). */
   deployedServiceId?: string;

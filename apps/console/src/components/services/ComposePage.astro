@@ -2,6 +2,7 @@
 import { CONTAINER_ROW_ACTIONS, composeOverview } from "../../lib/data/compose.ts";
 import type {
   DeploymentView,
+  ServerBrief,
   ServiceDetail,
   ServiceHostnames,
   ServiceVariablesView,
@@ -31,6 +32,7 @@ import KeepVersionsField from "./KeepVersionsField.astro";
 import LiveAt from "./LiveAt.astro";
 import LogsPanel from "./LogsPanel.astro";
 import ProviderSourceTab from "./ProviderSourceTab.astro";
+import ServerFact from "./ServerFact.astro";
 import ServiceVariables from "./ServiceVariables.astro";
 
 /**
@@ -66,6 +68,8 @@ interface Props {
   sshKeys?: { id: string; name: string }[] | null;
   /** The service's server by name, for the kept images' line; null when not given (33.2a). */
   serverName?: string | null;
+  /** Where it runs, for who may see that server. */
+  server?: ServerBrief | null;
 }
 
 const {
@@ -82,6 +86,7 @@ const {
   canGenerate = false,
   sshKeys = null,
   serverName = null,
+  server = null,
 } = Astro.props;
 const overview = await composeOverview(Astro, service.id);
 const file = composeFile(service);
@@ -137,6 +142,12 @@ const innerServices = overview?.services ?? [];
       )}
     </div>
     <span class="nz-cs-marks">
+      {server && (
+        <span class="nz-cs-server">
+          <span class="nz-dim">Server</span>
+          <ServerFact server={server} workspace={workspace} />
+        </span>
+      )}
       <StatusPill status={status.pill} label={status.label} kind="text" data-service-status={service.id} data-service-was={service.status} />
       <span class="nz-badge nz-cs-pill" title={`${service.name} in ${environment}`}>
         {format === "stack" ? "Stack" : "Compose"}

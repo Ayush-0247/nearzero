@@ -52,6 +52,7 @@ import {
   type UpdatesContext,
   updatesTabShown,
 } from "./security-updates.ts";
+import { clearServerServices, loadServerServices } from "./server-services.ts";
 import {
   followServer,
   latestServer,
@@ -922,6 +923,7 @@ export async function openServer(serverId: string, options: OpenOptions = {}): P
   }
   const current = session as Session;
   if (options.start) current.tabChosen = true;
+  clearServerServices(root);
   const id = encodeURIComponent(serverId);
   // The monitoring view and its alert settings follow the server shown (client/monitoring.ts).
   q(root, "[data-server-monitoring-mount] [data-monitoring]")?.dispatchEvent(
@@ -956,6 +958,7 @@ export async function openServer(serverId: string, options: OpenOptions = {}): P
   // A cleanup already going (started here or elsewhere) is followed to its end (spec 36).
   if (cleanup.status === "fulfilled" && cleanup.value.cleanup.running)
     followCleanup(root, serverId);
+  void loadServerServices(root, serverId, () => session?.serverId === serverId);
   void loadValidation(root, serverId);
   void loadAddresses(root, serverId, false);
   void loadUpdates(root, serverId, updatesContext);
@@ -1193,7 +1196,21 @@ function onChange(event: Event): void {
     });
 }
 
+/** A link to one server (`?server=`, a service's Overview, spec 62.8) opens its window. */
+function openFromAddress(): void {
+  if (!dialog() || !document.querySelector("[data-servers-page]")) return;
+  const url = new URL(location.href);
+  const serverId = url.searchParams.get("server");
+  if (!serverId) return;
+  url.searchParams.delete("server");
+  history.replaceState(history.state, "", url);
+  // One that is gone, or not theirs, has no card: the list says what there is.
+  const card = document.querySelector(`[data-server-card="${CSS.escape(serverId)}"]`);
+  if (card) void openServer(serverId, { opener: card.querySelector("button, a") });
+}
+
 export function initServerDialog(): void {
+  document.addEventListener("astro:page-load", openFromAddress);
   document.addEventListener("nz:server-setup", (event) => {
     if (!dialog()) return;
     const detail = (event as CustomEvent<{ serverId: string; server?: ServerView | null }>).detail;

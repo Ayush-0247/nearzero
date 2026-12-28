@@ -5,7 +5,7 @@ import Icon from "../ui/Icon.astro";
 /**
  * A deployment's log viewer (spec 6.1, 11.2): Copy ("Logs copied"), "Find in logs", "Load all"
  * when only the last 500 lines are shown, and the failure note. With `full` those sit in a row
- * above the log; without it there is only Copy, an icon in the log's top right corner (spec
+ * at the right above the log (on a deployment's page, on its heading's line, spec 62.8); without it there is only Copy, an icon in the log's top right corner (spec
  * 60.11). client/deploy-log.ts fills and follows it; `autostart` starts it as the page loads.
  */
 interface Props {
@@ -39,14 +39,13 @@ const {
   {
     full && (
       <div class="nz-log-tools">
+        <Button variant="ghost" data-log-all hidden>Load all</Button>
+        <span class="nz-small nz-dim" data-log-find-count aria-live="polite"></span>
         <label class="nz-input-icon nz-log-find">
           <span class="nz-visually-hidden">Find in logs</span>
           <Icon name="search" />
           <input type="search" class="nz-input" placeholder="Find in logs" data-log-find autocomplete="off" />
         </label>
-        <span class="nz-small nz-dim" data-log-find-count aria-live="polite"></span>
-        <span class="flex-1"></span>
-        <Button variant="ghost" data-log-all hidden>Load all</Button>
         <Button variant="outline" icon="copy" data-log-copy>Copy</Button>
       </div>
     )

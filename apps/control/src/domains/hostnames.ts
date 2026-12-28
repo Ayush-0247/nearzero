@@ -50,7 +50,7 @@ import {
   uploadsFor,
 } from "./certificates.ts";
 import { effectiveDefault } from "./defaults.ts";
-import { type DnsCheck, dnsChecks, proxiedNote } from "./dns-check.ts";
+import { type DnsCheck, dnsChecks, proxiedNote, soon } from "./dns-check.ts";
 import { publishZones, zoneForHost } from "./zones.ts";
 
 /**
@@ -1945,10 +1945,78 @@ export async function missingRecordNote(
   };
 }
 
+/** HTTPS states nothing more is expected of: the address answers as it should. */
+const HTTPS_SETTLED = new Set(["valid", "uploaded", "expires_soon", "not_in_use"]);
+/** An address isn't looked at again before this, however many pages follow it. */
+const LOOK_AGAIN_MS = 4_000;
+/** The servers whose certificates are being read for a page now. */
+const reading = new Map<string, Promise<void>>();
+
+/** Whether an address is still on its way: its DNS, then its certificate (spec 62.7). */
+function onItsWay(view: HostnameView): boolean {
+  if (!view.service) return false;
+  const pointsHere = view.dns.status === "points_here" || view.dns.status === "check_records";
+  return !pointsHere || !HTTPS_SETTLED.has(view.https.state);
+}
+
+/** Reads a server's certificates now, once for everyone who asks at the same time. */
+function readCertificates(services: ControlServices, target: string): Promise<void> {
+  const going = reading.get(target);
+  if (going) return going;
+  const work = services.runners
+    .command(target, "router.check-holds", {}, { timeoutMs: 20_000 })
+    .catch(() => {})
+    .then(() => refreshSnapshot(services, target))
+    .then(
+      () => {},
+      () => {},
+    )
+    .finally(() => reading.delete(target));
+  reading.set(target, work);
+  return work;
+}
+
+/**
+ * Looks again at addresses that are on their way, for a page that follows them: otherwise a new
+ * one waits for the check every five minutes.
+ */
+async function lookAgain(
+  services: ControlServices,
+  rows: readonly HostnameRow[],
+  views: readonly HostnameView[],
+): Promise<void> {
+  const waiting = new Set(views.filter(onItsWay).map((view) => view.id));
+  const wanted = rows.filter((row) => waiting.has(row.id));
+  const old = (at: number | null | undefined) => !at || Date.now() - at >= LOOK_AGAIN_MS;
+  const targets = [...new Set(wanted.map((row) => row.target))].filter((target) =>
+    services.runners.isOnline(target),
+  );
+  const snapshots = await loadSnapshots(services, targets);
+  await soon(
+    Promise.all([
+      eachLimited(
+        wanted.filter((row) => old(row.dns_checked_at?.getTime())),
+        8,
+        (row) =>
+          checkRowDns(services, row, row.dns !== null).then(
+            () => {},
+            () => {},
+          ),
+      ),
+      ...targets
+        .filter((target) => old(snapshots.get(target)?.readAt))
+        .map((target) => readCertificates(services, target)),
+    ]).then(() => {}),
+    () => {},
+  );
+}
+
+/** A service's hostnames; with `check`, those still on their way are looked at again first. */
 export async function serviceHostnames(
   services: ControlServices,
   actor: WorkspaceActor,
   serviceId: string,
+  options: { check?: boolean } = {},
 ) {
   const service = (await loadServices(services.db, actor.workspace.id, [serviceId])).get(serviceId);
   if (!service || !actor.access.can("service.see", serviceAccessTarget(service))) {
@@ -1957,14 +2025,21 @@ export async function serviceHostnames(
       "This service doesn't exist in this workspace, or you don't have access to it.",
     );
   }
-  const rows = (await services.db
-    .selectFrom("hostname")
-    .select(HOSTNAME_COLUMNS)
-    .where("service_id", "=", serviceId)
-    .orderBy("created_at")
-    .execute()) as HostnameRow[];
+  const read = async () =>
+    (await services.db
+      .selectFrom("hostname")
+      .select(HOSTNAME_COLUMNS)
+      .where("service_id", "=", serviceId)
+      .orderBy("created_at")
+      .execute()) as HostnameRow[];
+  const rows = await read();
+  let hostnames = await buildViews(services, actor, rows);
+  if (options.check && hostnames.some(onItsWay)) {
+    await lookAgain(services, rows, hostnames);
+    hostnames = await buildViews(services, actor, await read());
+  }
   return {
-    hostnames: await buildViews(services, actor, rows),
+    hostnames,
     composeServices: service.kind === "compose" ? composeServicesOf(service.settings) : [],
     servicePort: defaultPort(service, null),
     canAdd: actor.access.can("service.hostnames", serviceAccessTarget(service)),

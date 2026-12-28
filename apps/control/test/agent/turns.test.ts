@@ -349,14 +349,13 @@ describe("a turn (spec 19.6)", () => {
     const sent = await send(browser, "read nope");
     const events = await follow(a.h, browser, sent.turn.id);
     const rows = events.filter((event) => event.type === "step.finished");
-    expect(rows.map((row) => row.data.state)).toEqual(["failed", "failed", "failed"]);
-    expect(rows[2]?.data.reason).toBe(
-      "Not run again: it already failed twice with the same input.",
-    );
+    // Nothing broke: a name wasn't found, which is no failure (62.1).
+    expect(rows.map((row) => row.data.state)).toEqual(["not_found", "not_found", "not_found"]);
+    expect(rows[2]?.data.reason).toBe("Not looked up again: it wasn't found twice.");
     const third = a.model.turns[3]?.body.messages.at(-1);
     expect(third.content).toContain("already failed twice");
-    expect(events.find((event) => event.type === "turn.finished")?.data.footer).toContain(
-      "3 failed",
+    expect(events.find((event) => event.type === "turn.finished")?.data.footer).not.toContain(
+      "failed",
     );
   });
 
@@ -554,11 +553,9 @@ describe("a turn (spec 19.6)", () => {
     const next = await send(browser, "never mind", sent.session.id);
     await waitClosed(a.db, next.turn.id);
     const events = await savedEvents(a.db, sent.turn.id);
-    expect(
-      events.some(
-        (event) => event.type === "notice" && event.data.text === AGENT_MESSAGES.formUnanswered,
-      ),
-    ).toBe(true);
+    // One quiet end: the console says "Not answered" beside the question itself (62.5).
+    expect(events.some((event) => event.type === "notice")).toBe(false);
+    expect(events.some((event) => event.type === "form.answered")).toBe(false);
     expect(events.at(-1)?.type).toBe("turn.finished");
   });
 });

@@ -458,7 +458,7 @@ describe('"deploy <name>" and keeping going (spec 19.7)', () => {
     );
     const missing = await nextForm(sent.turn.id, first.formId);
     expect(missing.form.names).toEqual(["DATABASE_URL"]);
-    expect(missing.form.deployLabel).toBe("Save 1 variable and deploy");
+    expect(missing.form).toMatchObject({ deploys: true, deployLabel: "Deploy" });
     const marker = "postgres://app:MARKER-M11C-4471@db:5432/app";
     const saved = await browser.put(`/services/${serviceId}/variables`, {
       rows: [{ name: "DATABASE_URL", value: marker }],
@@ -571,7 +571,7 @@ describe('"deploy <name>" and keeping going (spec 19.7)', () => {
     expect(form.form).toMatchObject({
       kind: "picker",
       purpose: "repository",
-      searchable: true,
+      searchable: false,
       title: 'No service or repository is called "wbe". Choose the repository to deploy',
     });
     expect(form.form.options[0].value).toBe("team/web");
@@ -734,10 +734,10 @@ describe("import from Git (spec 19.7)", () => {
     await waitClosed(a.db, sent.turn.id);
   });
 
-  test("no ready server: it says so and creates nothing, even for an instance administrator (spec 32.21)", async () => {
+  test("no ready server: it says so, creates nothing and keeps what was picked until one is (spec 32.21, 62.1)", async () => {
     const browser = await owner();
     // A server that isn't set up yet doesn't count.
-    await addServer(a.h, browser, "prod-1", "not_started");
+    const serverId = await addServer(a.h, browser, "prod-1", "not_started");
     hosts.gitea.repositories.splice(
       0,
       hosts.gitea.repositories.length,
@@ -745,14 +745,44 @@ describe("import from Git (spec 19.7)", () => {
     );
     await connectGitea(browser);
     const sent = await send(browser, "import team/web");
-    await waitClosed(a.db, sent.turn.id);
+    const wait = await nextForm(sent.turn.id);
+    expect(wait.form).toMatchObject({
+      kind: "picker",
+      purpose: "server",
+      title: "No server is ready yet",
+      options: [
+        { value: "check", label: "Check again" },
+        { value: "servers", label: "Open Servers", href: "/acme-inc/dashboard/servers" },
+      ],
+    });
     const text = textOf((await savedEvents(a.db, sent.turn.id)) as Saved[]);
     expect(text).toBe(
-      "You have no server that's ready for deployments yet. Add one under Servers (or ask me to set one up), then ask again.",
+      "You have no server that's ready for deployments yet. Add one under Servers and set it up, then check again: what you picked here is kept.",
     );
     expect(text).not.toContain("Nearzero host");
     expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
     expect(await projectNames()).toEqual([]);
+    // Still none: the same question. Then one is ready, and it goes on where it was.
+    await answer(browser, sent.turn.id, wait.formId, { outcome: "chosen", option: "check" });
+    const again = await nextForm(sent.turn.id, wait.formId);
+    expect(again.form.title).toBe("No server is ready yet");
+    // Said once, not the whole paragraph again.
+    const said = textOf((await savedEvents(a.db, sent.turn.id)) as Saved[]);
+    expect(said.split("what you picked here is kept")).toHaveLength(2);
+    expect(said).toContain("There's still no server that's ready.");
+    await a.db
+      .updateTable("server")
+      .set({ setup_state: "ready" })
+      .where("id", "=", serverId)
+      .execute();
+    await answer(browser, sent.turn.id, again.formId, { outcome: "chosen", option: "check" });
+    const variables = await nextForm(sent.turn.id, again.formId);
+    expect(variables.form.kind).toBe("variables");
+    expect(await a.db.selectFrom("service").select("server_id").execute()).toEqual([
+      { server_id: serverId },
+    ]);
+    await browser.post(`/agent/turns/${sent.turn.id}/stop`);
+    await waitClosed(a.db, sent.turn.id);
   });
 
   test("no usable account: Connect buttons that come back to the chat, and the import resumes there", async () => {
@@ -786,16 +816,21 @@ describe("import from Git (spec 19.7)", () => {
     await waitClosed(a.db, sent.turn.id);
   });
 
-  test("a member who may not connect accounts is told to ask an owner or admin", async () => {
+  test("a member who may not connect accounts is told whom to ask, and can paste a public link", async () => {
     const browser = await owner();
     const member = await addMember(a.h, browser, "mia@example.com");
     const sent = await send(member, "Deploy a Git repository");
-    await waitClosed(a.db, sent.turn.id);
+    const form = await nextForm(sent.turn.id);
     const events = (await savedEvents(a.db, sent.turn.id)) as Saved[];
     expect(textOf(events)).toStartWith(
       "You don't have a Git account you can use here. Ask an owner or admin",
     );
-    expect(events.some((event) => event.type === "form.requested")).toBe(false);
+    expect(form.form).toMatchObject({
+      purpose: "repository",
+      title: "Which public repository should I deploy?",
+      options: [],
+      input: { kind: "repository_link" },
+    });
   });
 });
 

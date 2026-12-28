@@ -53,6 +53,8 @@ test("no text box can be dragged bigger, no text has a gradient, no cursor is a 
     .map((file) => readFileSync(join(src, "styles", file), "utf8"))
     .join("\n");
   expect(styles.match(/resize:\s*(?:vertical|horizontal|both)/g)).toBeNull();
-  expect(styles.match(/background-clip:\s*text/g)).toBeNull();
+  // But for a running session's title: the light that passes over it is asked for (spec 62.6).
+  const rest = styles.replace(/\.nz-shimmer \{[^}]*\}/g, "");
+  expect(rest.match(/background-clip:\s*text/g)).toBeNull();
   expect(styles.match(/cursor:\s*help/g)).toBeNull();
 });

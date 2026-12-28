@@ -1,22 +1,31 @@
 ---
-import type { DatabaseConnection, DeploymentView, ServiceDetail } from "../../lib/data/index.ts";
+import type {
+  DatabaseConnection,
+  DeploymentView,
+  ServerBrief,
+  ServiceDetail,
+} from "../../lib/data/index.ts";
 import { serviceStatus } from "../../lib/projects.ts";
 import DeployLive from "../deploys/DeployLive.astro";
 import DeploymentsPanel from "../deploys/DeploymentsPanel.astro";
 import ConnectionCard from "./ConnectionCard.astro";
+import ServerFact from "./ServerFact.astro";
 
 /**
  * A database's Overview (spec 08 8.2, 21.10): the summary card (Status, Type as a small grey
- * pill, External port, then Container), the build log while deploying, the Connection card, and
- * the Deployments fold (closed) with its log dialog. No server: a project's pages never name one.
+ * pill, External port, then Container and Server, spec 62.8), the build log while deploying, the
+ * Connection card, and the Deployments fold (closed) with its log dialog.
  */
 interface Props {
   service: ServiceDetail;
   connection: DatabaseConnection | null;
   deployments: DeploymentView[];
+  /** Where it runs, for who may see that server. */
+  server: ServerBrief | null;
+  workspace: string;
 }
 
-const { service, connection, deployments } = Astro.props;
+const { service, connection, deployments, server, workspace } = Astro.props;
 const status = serviceStatus(service);
 ---
 
@@ -44,6 +53,12 @@ const status = serviceStatus(service);
         <span class="nz-eyebrow">Container</span>
         {service.status === "idle" ? <span class="nz-dim">Not deployed</span> : <span class="nz-code" title={service.appName}>{service.appName}</span>}
       </div>
+      {server && (
+        <div class="nz-fact">
+          <span class="nz-eyebrow">Server</span>
+          <ServerFact server={server} workspace={workspace} />
+        </div>
+      )}
     </div>
   </section>
   <ConnectionCard service={service} connection={connection} />

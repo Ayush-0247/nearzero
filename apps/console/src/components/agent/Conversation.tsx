@@ -15,6 +15,7 @@ import {
   elapsedLabel,
   isWorking,
   retryVisible,
+  saidAnything,
   statusLabel,
   suggestionsVisible,
 } from "../../lib/agent/turn-model.ts";
@@ -143,7 +144,6 @@ function MessageTime({ at, className }: { at: string; className: string }) {
 function QuestionMeta({ message }: { message: PersonMessage }) {
   return (
     <div className="nz-q-meta">
-      <MessageTime at={message.createdAt} className="nz-q-time" />
       {message.text && (
         <button
           type="button"
@@ -155,6 +155,7 @@ function QuestionMeta({ message }: { message: PersonMessage }) {
           <Icon name="copy" size={14} />
         </button>
       )}
+      <MessageTime at={message.createdAt} className="nz-q-time" />
     </div>
   );
 }
@@ -198,6 +199,7 @@ function Question({ message }: { message: PersonMessage }) {
 
 const CHIP: Partial<Record<StepPart["state"], string>> = {
   failed: "Failed",
+  not_found: "Not found",
   stopped: "Stopped",
   needs_permission: "Needs permission",
 };
@@ -224,6 +226,7 @@ function StepIcon({ state }: { state: StepPart["state"] }) {
       <circle cx="8" cy="8" r="6" />
       {state === "succeeded" && <path d="M5.6 8.2l1.6 1.6 3.2-3.4" />}
       {state === "failed" && <path d="M6 6l4 4M10 6l-4 4" />}
+      {state === "not_found" && <path d="M5.6 8h4.8" />}
       {state === "stopped" && (
         <rect x="6" y="6" width="4" height="4" rx="0.6" fill="currentColor" stroke="none" />
       )}
@@ -402,10 +405,10 @@ function AgentMark() {
 }
 
 /**
- * The line that leads an answer (spec 35.2), as in the website's demo. While the Agent works:
- * its mark pulsing, what it is doing (a light passes over the words), three dots, the time it
- * has taken and how to stop it. Waiting for an answer, the mark rests and the timer stops.
- * Done: the mark and the turn's footer, "Worked for 1m 26s · 5 steps".
+ * The Agent's own line (spec 35.2, 62.6), as in the website's demo. While it works, it is the
+ * answer's last line, under the newest step: its mark pulsing, what it is doing, three dots, the
+ * time it has taken and how to stop it. Waiting for an answer, the mark rests and the timer
+ * stops. Done, it leads the answer: the mark and the turn's footer, "Worked for 1m 26s · 5 steps".
  */
 function WorkLine({ turn, working }: { turn: TurnModel; working: boolean }) {
   const renderedAt = useAgent((state) => state.renderedAt);
@@ -541,6 +544,7 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
   const store = useStore();
   const working = isWorking(turn) || !turn.accepted;
   const copy = copyTextOf(turn);
+  const said = saidAnything(turn);
   const waitingFormId =
     turn.live && turn.state === "waiting"
       ? [...turn.parts].reverse().find((part) => part.kind === "form" && !part.answered)?.key
@@ -557,7 +561,7 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
     >
       <Question message={turn.message} />
       <div className="nz-answer">
-        <WorkLine turn={turn} working={working} />
+        {!working && <WorkLine turn={turn} working={false} />}
         {pieces.map((part) => {
           switch (part.kind) {
             case "steps":
@@ -605,9 +609,12 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
         {turn.permissions.map((card) => (
           <Permission key={card.stepId || card.policy} turn={turn} card={card} mine={mine} />
         ))}
-        {!working && (turn.finishedAt || copy || showRetry || showEdit) && (
+        {working && <WorkLine turn={turn} working />}
+        {!working && (said || copy || showRetry || showEdit) && (
           <footer className="nz-turn-foot">
-            {turn.finishedAt && <MessageTime at={turn.finishedAt} className="nz-turn-time" />}
+            {said && turn.finishedAt && (
+              <MessageTime at={turn.finishedAt} className="nz-turn-time" />
+            )}
             <span className="nz-turn-actions">
               {copy && (
                 <button

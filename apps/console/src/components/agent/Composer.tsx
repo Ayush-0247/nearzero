@@ -153,9 +153,18 @@ export function Composer({
     composer.places.length > 0 ||
     composer.files.some((file) => file.state !== "failed");
   const action = sendState({ hasContent, working, uploading, readOnly, disabled: false });
+  // While a question waits, the box answers it too (62.1).
+  const asked =
+    lastTurn?.live && lastTurn.state === "waiting"
+      ? lastTurn.parts.findLast((part) => part.kind === "form" && !part.answered)
+      : undefined;
+  const picks =
+    asked?.kind === "form" && asked.form.kind === "picker" && asked.form.purpose !== "confirm";
   const placeholder = composer.quote
     ? AGENT_MESSAGES.placeholderWithQuote
-    : AGENT_MESSAGES.placeholder;
+    : picks
+      ? AGENT_MESSAGES.placeholderAnswer
+      : AGENT_MESSAGES.placeholder;
 
   const closeMenu = useCallback((refocus: boolean) => {
     setMenuAt(null);
@@ -173,10 +182,12 @@ export function Composer({
       {away && (
         <button
           type="button"
-          className="nz-btn nz-btn--outline nz-jump"
+          className="nz-btn nz-btn--outline nz-btn--icon nz-jump"
+          aria-label="Jump to latest"
+          title="Jump to latest"
           onClick={() => store.jumpToLatest()}
         >
-          Jump to latest
+          <Icon name="arrow-down" />
         </button>
       )}
       {composer.researchCard && !home.research.keySaved && (

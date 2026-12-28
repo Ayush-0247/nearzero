@@ -4,6 +4,7 @@ import {
   type AgentFormAnswer,
   type AgentPolicy,
   AppError,
+  type StepState,
   stripInternalIds,
 } from "@nearzero/shared";
 import { z } from "zod";
@@ -11,9 +12,10 @@ import { recordAudit } from "../audit/audit.ts";
 import type { ControlServices } from "../services.ts";
 import { raceStop } from "./abort.ts";
 import type { AccessRef, AgentContext, CapabilityOutcome, FormAsk } from "./context.ts";
-import { InputRefusal, PolicyRefusal, ServerChoiceNeeded } from "./context.ts";
+import { ChoiceNeeded, InputRefusal, type PendingChoice, PolicyRefusal } from "./context.ts";
+import type { Intent } from "./flows/parse.ts";
 import { redactForModel, redactText } from "./redact.ts";
-import { ResolveFailure } from "./resolve.ts";
+import { NoAccess, ResolveFailure, SeveralMatch } from "./resolve.ts";
 
 /**
  * The capability catalog's shape and the one runner every action goes through (spec 19.6, 19.9,
@@ -46,6 +48,13 @@ export interface Capability<Input = unknown> {
    * spec 34.4). Without it, an answer makes its own rows or none.
    */
   rowForAnswer?: boolean;
+  /** Only asks the person something: its card says it all, so it has no row (62.1). */
+  quiet?: boolean;
+  /**
+   * Hands the request to Nearzero's guided steps (spec 19.7) instead of running: the pickers,
+   * the variables form and the followed deploy, the same at any point of a chat (62.1).
+   */
+  guided?(input: Input): Intent;
   /** Continues after the form this capability asked for was answered. */
   answer?(
     ctx: AgentContext,
@@ -89,19 +98,24 @@ export interface CallOutcome {
   /** The text the model gets as the action's result. */
   toolResult: string;
   stepId: string | null;
-  state: "succeeded" | "failed" | "stopped" | "needs_permission" | "rejected";
+  state: StepState | "rejected";
   form?: FormAsk;
   permission?: { policy: AgentPolicy };
   deployedServiceId?: string;
   showFiles?: string[];
+  /** The guided steps take the request over from here (62.1). */
+  guided?: Intent;
 }
 
 export interface CallBook {
-  /** Failures by identical call, for the repeat guard. */
+  /** Failures by identical call, for the repeat guard; under `missKey` too when it was a miss. */
   failures: Record<string, number>;
   /** Deploy requests by service, for the deploy cap. */
   deploys: Record<string, number>;
 }
+
+/** Marks a call that failed only because what it named isn't there. */
+const missKey = (key: string) => `not_found:${key}`;
 
 export function callKey(name: string, input: unknown): string {
   return `${name}:${stableJson(input)}`;
@@ -205,12 +219,32 @@ export async function runCall(
     };
   }
   const input = parsed.data;
+  // The guided steps show their own rows and forms. With a policy off it goes on below, to the
+  // row and the card that ask for it.
+  if (capability.guided && capability.policies.every((policy) => ctx.policies[policy])) {
+    return {
+      toolResult:
+        "Nearzero's guided steps took this over: the person answers them in the chat, and what they did follows here. Don't repeat or summarise them.",
+      stepId: null,
+      state: "succeeded",
+      guided: capability.guided(input),
+    };
+  }
+  if (capability.quiet) {
+    const asked = await capability.run(ctx, input);
+    return {
+      toolResult: modelResultText(asked.result),
+      stepId: null,
+      state: "succeeded",
+      ...(asked.form ? { form: asked.form } : {}),
+    };
+  }
   const key = callKey(call.name, input);
   const stepId = newStepId();
   const startTarget = safeTarget(capability.startTarget?.(input) ?? "");
   const started = Date.now();
   const finish = async (
-    state: "succeeded" | "failed" | "stopped" | "needs_permission",
+    state: StepState,
     target: string,
     reason: string | null,
     outcome: CapabilityOutcome | null,
@@ -252,17 +286,21 @@ export async function runCall(
       startedAt: new Date().toISOString(),
     });
     hooks.started(stepId);
+    const missed = missKey(key) in book.failures;
+    const state = missed ? "not_found" : "failed";
     await finish(
-      "failed",
+      state,
       startTarget,
-      "Not run again: it already failed twice with the same input.",
+      missed
+        ? "Not looked up again: it wasn't found twice."
+        : "Not run again: it already failed twice with the same input.",
       null,
     );
     return {
       toolResult:
         "This exact action with this exact input already failed twice in this request, so it was not run again. Change your approach: look things up, fix the input, or explain the failure to the person.",
       stepId,
-      state: "failed",
+      state,
     };
   }
 
@@ -298,12 +336,13 @@ export async function runCall(
     }
     return await settle(ctx, capability, input, raced.value, key, book, stepId, finish);
   } catch (error) {
-    if (error instanceof ServerChoiceNeeded) {
+    const choice = choiceFor(error, input);
+    if (choice) {
       return await settle(
         ctx,
         capability,
         input,
-        serverChoiceOutcome(startTarget, input, error),
+        choiceOutcome(startTarget, input, choice),
         key,
         book,
         stepId,
@@ -337,7 +376,7 @@ export async function answeredRow(
   capability: AnyCapability,
   outcome: CapabilityOutcome,
 ): Promise<void> {
-  if (outcome.target === "" && !outcome.failed && !outcome.form) return;
+  if (outcome.target === "" && !outcome.failed && !outcome.notFound && !outcome.form) return;
   const stepId = newStepId();
   const started = Date.now();
   const target = safeTarget(outcome.target);
@@ -349,16 +388,17 @@ export async function answeredRow(
     startedAt: new Date(started).toISOString(),
   });
   const shown = displayText(outcome);
+  const missed = outcome.failed ?? outcome.notFound;
   await ctx.events.emit("step.finished", {
     stepId,
-    state: outcome.failed ? "failed" : "succeeded",
-    label: outcome.failed
+    state: outcome.failed ? "failed" : outcome.notFound ? "not_found" : "succeeded",
+    label: missed
       ? capability.label.running
       : outcome.form
         ? askedLabel(outcome.form.waitLabel)
         : capability.label.done,
     target,
-    reason: outcome.failed ? shortReason(outcome.failed) : null,
+    reason: missed ? shortReason(missed) : null,
     result: shown.text,
     resultTruncated: shown.truncated,
     durationMs: Date.now() - started,
@@ -367,72 +407,117 @@ export async function answeredRow(
 }
 
 /**
- * The server picker for an action that was given no server (30d R4-08). The answer runs the same
- * action again with the chosen server (see runWithChosenServer).
+ * What the person has to choose before an action can go on, if that is what stopped it: a server
+ * nobody named, or which of the several things a name fits (62.1).
  */
-export function serverChoiceOutcome(
+function choiceFor(error: unknown, input: unknown): ChoiceNeeded | null {
+  if (error instanceof ChoiceNeeded) return error;
+  if (!(error instanceof SeveralMatch)) return null;
+  const fields = input as Record<string, unknown>;
+  const holds = (field: string) => {
+    const value = fields[field];
+    return typeof value === "string" && value.trim() === error.query.trim();
+  };
+  const field = [error.what, ...Object.keys(fields)].find(holds);
+  if (!field) return null;
+  return new ChoiceNeeded(
+    { field, what: error.what, purpose: error.what, title: `Which ${error.what} do you mean?` },
+    error.options,
+  );
+}
+
+/** What an answered form's action came to when it threw: the row and the model both say it. */
+export function thrownOutcome(ctx: AgentContext, name: string, error: unknown): CapabilityOutcome {
+  if (error instanceof ResolveFailure) {
+    return {
+      target: "",
+      result: { error: error.message, candidates: error.candidates },
+      ...(error instanceof NoAccess ? { failed: error.message } : { notFound: error.message }),
+    };
+  }
+  if (
+    error instanceof AppError ||
+    error instanceof InputRefusal ||
+    error instanceof PolicyRefusal ||
+    error instanceof PendingModule
+  ) {
+    return { target: "", result: { error: error.message }, failed: error.message };
+  }
+  ctx.services.log.error("an Agent action failed", { capability: name, error });
+  return { target: "", result: { error: WENT_WRONG }, failed: WENT_WRONG };
+}
+
+const WENT_WRONG = "Something went wrong inside Nearzero while doing this.";
+
+/**
+ * The picker of an action that can't go on without a choice (30d R4-08, 62.1). The answer runs
+ * the same action again with what was chosen (see runWithChoice).
+ */
+export function choiceOutcome(
   target: string,
   input: unknown,
-  choice: ServerChoiceNeeded,
+  choice: ChoiceNeeded,
 ): CapabilityOutcome {
+  const { question, options } = choice;
   return {
     target,
     result: {
-      waiting:
-        "The person is choosing the server in a form. Nothing was created yet; it is created once they pick.",
+      waiting: `The person is choosing the ${question.what} in a form. Nothing was done yet; it is done once they pick.`,
     },
     form: {
       form: {
         kind: "picker",
-        purpose: "server",
-        title: "Which server should it run on?",
-        options: choice.options,
-        searchable: choice.options.length > 8,
+        purpose: question.purpose,
+        title: question.title,
+        options,
+        searchable: options.length > 8,
       },
-      waitLabel: "Waiting for a server",
+      waitLabel: `Waiting for a ${question.what}`,
       context: {
-        serverChoice: {
+        choice: {
+          question,
           input: input as Record<string, unknown>,
-          offered: choice.options.map((option) => option.value),
-        },
+          offered: options.map((option) => option.value),
+        } satisfies PendingChoice,
       },
     },
   };
 }
 
-/** Runs an action again with the server the person picked in its picker. */
-export async function runWithChosenServer(
+/** Runs an action again with what the person picked for it. */
+export async function runWithChoice(
   ctx: AgentContext,
   capability: AnyCapability,
-  context: { serverChoice: { input: Record<string, unknown>; offered: string[] } },
+  pending: PendingChoice,
   answer: AgentFormAnswer,
 ): Promise<CapabilityOutcome> {
   const chosen =
     answer.outcome === "chosen" && typeof answer.option === "string" ? answer.option : null;
-  if (!chosen || !context.serverChoice.offered.includes(chosen)) {
+  if (!chosen || !pending.offered.includes(chosen)) {
     return {
       target: "",
-      result: { outcome: "The person closed the server picker, so nothing was created." },
+      result: {
+        outcome: `The person closed the ${pending.question.what} picker, so nothing was done.`,
+      },
     };
   }
-  const input = capability.input.parse({ ...context.serverChoice.input, server: chosen });
+  const input = capability.input.parse({ ...pending.input, [pending.question.field]: chosen });
   try {
     return await capability.run(ctx, input);
   } catch (error) {
-    if (error instanceof ServerChoiceNeeded) {
-      return serverChoiceOutcome("", input, error);
-    }
+    const next = choiceFor(error, input);
+    if (next) return choiceOutcome("", input, next);
     throw error;
   }
 }
 
 type Finish = (
-  state: "succeeded" | "failed" | "stopped" | "needs_permission",
+  state: StepState,
   target: string,
   reason: string | null,
   outcome: CapabilityOutcome | null,
   refs?: AccessRef[],
-) => Promise<"succeeded" | "failed" | "stopped" | "needs_permission">;
+) => Promise<StepState>;
 
 /** Writes the row and the audit record for an outcome, from a run or a form answer. */
 export async function settle(
@@ -505,12 +590,15 @@ async function failCall(
     await finish("failed", target, error.message, null);
     return { toolResult: PENDING_MESSAGE(error.module), stepId, state: "failed" };
   }
+  // The name was off, not the action: the model gets what there is and goes on (62.1).
   if (error instanceof ResolveFailure) {
-    await finish("failed", target, error.message, null);
+    const state = error instanceof NoAccess ? "failed" : "not_found";
+    if (state === "not_found") book.failures[missKey(key)] = 1;
+    await finish(state, target, error.message, null);
     return {
       toolResult: modelResultText({ error: error.message, candidates: error.candidates }),
       stepId,
-      state: "failed",
+      state,
     };
   }
   if (error instanceof InputRefusal || error instanceof AppError) {
@@ -523,7 +611,7 @@ async function failCall(
     };
   }
   ctx.services.log.error("an Agent action failed", { capability: capability.name, error });
-  await finish("failed", target, "Something went wrong inside Nearzero while doing this.", null);
+  await finish("failed", target, WENT_WRONG, null);
   return {
     toolResult:
       "Something went wrong inside Nearzero while doing this. Tell the person it failed unexpectedly; don't claim it worked.",

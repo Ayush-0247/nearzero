@@ -76,6 +76,8 @@ let keptFolds: Map<string, boolean> | null = null;
 let keepingTyped: string | null = null;
 /** What was typed and not saved yet, and where the cursor was, just before the redraw. */
 let keptTyped: TypedFields | null = null;
+/** The menu that was open just before the redraw: opened while the page's data was on its way. */
+let keptMenu: string | null = null;
 
 interface TypedFields {
   fields: { id: string; value: string; checked: boolean | null }[];
@@ -153,8 +155,9 @@ function restoreTyped(kept: TypedFields): void {
 /**
  * Loads this page's data again in place (in-app navigation), keeping the scroll position and
  * which folds are open (C3-04: Create URL kept Deployment settings open on the new URL).
- * `keepTyped` also keeps what was typed in the page's fields and not saved, and the cursor: for a
- * refresh the person didn't ask for, or one that saved something else on the page.
+ * `keepTyped` also keeps what was typed in the page's fields and not saved, the cursor and a menu
+ * opened in the meantime: for a refresh the person didn't ask for, or one that saved something
+ * else on the page.
  */
 export async function refreshPage(options: { keepTyped?: boolean } = {}): Promise<void> {
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
@@ -369,7 +372,11 @@ export function initApiForms(): void {
   // Taken at the last moment: typing goes on while the page's data is on its way.
   document.addEventListener("astro:before-swap", (event) => {
     const { to } = event as Event & { to?: URL };
-    keptTyped = to && keepsTyping(to) ? typedFields() : null;
+    const redraw = to !== undefined && keepsTyping(to);
+    keptTyped = redraw ? typedFields() : null;
+    keptMenu = redraw
+      ? (document.querySelector<HTMLElement>("[data-menu][id]:popover-open")?.id ?? null)
+      : null;
     keepingTyped = null;
   });
   // Put back at once, so the next key typed lands in the same field. The folds first: nothing
@@ -379,6 +386,9 @@ export function initApiForms(): void {
     keptFolds = null;
     if (keptTyped) restoreTyped(keptTyped);
     keptTyped = null;
+    const menu = keptMenu ? document.getElementById(keptMenu) : null;
+    if (menu?.matches("[data-menu]:not(:popover-open)")) menu.showPopover();
+    keptMenu = null;
   });
   document.addEventListener("astro:page-load", () => {
     if (keptScroll === null) return;

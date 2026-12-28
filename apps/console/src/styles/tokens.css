@@ -111,6 +111,8 @@
   --nz-run-dot: #3b82f6;
   --nz-warn: #b45309;
   --nz-warn-dot: #f59e0b;
+  --nz-shimmer-low: #737b8c;
+  --nz-shimmer-high: #d3d8e2;
   --nz-fail: #b91c1c;
   --nz-fail-dot: #dc2626;
   --nz-idle: #4b5563;
@@ -207,6 +209,8 @@
   --nz-run-dot: #3b82f6;
   --nz-warn: #fbbf24;
   --nz-warn-dot: #f59e0b;
+  --nz-shimmer-low: #8b93a5;
+  --nz-shimmer-high: #ffffff;
   --nz-fail: #f87171;
   --nz-fail-dot: #ef4444;
   --nz-idle: #a1a1aa;

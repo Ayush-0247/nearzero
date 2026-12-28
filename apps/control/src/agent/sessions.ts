@@ -32,6 +32,8 @@ import "./tables.ts";
  * files. Viewers of someone else's session see only the steps they may see (G6).
  */
 
+export type SessionOutcome = "finished" | "failed" | "stopped" | "permission";
+
 export interface SessionView {
   id: string;
   title: string | null;
@@ -41,6 +43,11 @@ export interface SessionView {
   author: { id: string; name: string };
   position: number;
   state: "idle" | "working" | "waiting";
+  /**
+   * How its last answer ended (62.6): done, failed, stopped by the person, or waiting for a
+   * permission. Null while one runs, and before the first.
+   */
+  outcome: SessionOutcome | null;
   liveTurnId: string | null;
   lastMessageAt: string | null;
   createdAt: string;
@@ -104,16 +111,49 @@ function sessionQuery(services: ControlServices) {
     ]);
 }
 
-async function openTurns(services: ControlServices, ids: string[]) {
-  if (ids.length === 0) return new Map<string, { id: string; state: "working" | "waiting" }>();
+interface LastTurn {
+  id: string;
+  open: "working" | "waiting" | null;
+  outcome: SessionOutcome | null;
+}
+
+/** Each chat's last turn: the one that runs or waits, else how the last one ended. */
+async function lastTurns(services: ControlServices, ids: string[]): Promise<Map<string, LastTurn>> {
+  if (ids.length === 0) return new Map();
   const rows = await services.db
-    .selectFrom("agent_turn")
-    .select(["id", "session_id", "state"])
-    .where("session_id", "in", ids)
-    .where("state", "in", ["working", "waiting"])
+    // The last turns first, so only their events are looked through.
+    .with("last", (db) =>
+      db
+        .selectFrom("agent_turn as t")
+        .distinctOn("t.session_id")
+        .select(["t.id", "t.session_id", "t.state"])
+        .where("t.session_id", "in", ids)
+        .orderBy("t.session_id")
+        .orderBy(sql`t.state in ('working', 'waiting')`, "desc")
+        .orderBy("t.created_at", "desc"),
+    )
+    .selectFrom("last")
+    .select((eb) => [
+      "last.id",
+      "last.session_id",
+      "last.state",
+      eb
+        .exists(
+          eb
+            .selectFrom("agent_event as e")
+            .select("e.seq")
+            .whereRef("e.turn_id", "=", "last.id")
+            .where("e.type", "=", "permission.needed"),
+        )
+        .as("permission"),
+    ])
     .execute();
   return new Map(
-    rows.map((row) => [row.session_id, { id: row.id, state: row.state as "working" | "waiting" }]),
+    rows.map((row) => {
+      const open = row.state === "working" || row.state === "waiting" ? row.state : null;
+      const outcome = open ? null : row.permission ? "permission" : (row.state as SessionOutcome);
+      return [row.session_id, { id: row.id, open, outcome }];
+    }),
   );
 }
 
@@ -146,7 +186,7 @@ function redactEvent(data: Record<string, unknown>, redact: Redactor): Record<st
 function view(
   row: SessionRow,
   viewer: WorkspaceActor,
-  open?: { id: string; state: "working" | "waiting" },
+  last?: LastTurn,
   redact?: Redactor | null,
 ): SessionView {
   return {
@@ -157,8 +197,9 @@ function view(
     mine: row.author_id === viewer.personId,
     author: { id: row.author_id, name: displayName(row) },
     position: Number(row.position),
-    state: open?.state ?? "idle",
-    liveTurnId: open?.id ?? null,
+    state: last?.open ?? "idle",
+    outcome: last?.outcome ?? null,
+    liveTurnId: last?.open ? last.id : null,
     lastMessageAt: row.last_message_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
   };
@@ -171,13 +212,13 @@ export async function listSessions(services: ControlServices, actor: WorkspaceAc
     .orderBy("s.position", "desc")
     .limit(AGENT_LIMITS.sessionsListed)
     .execute()) as SessionRow[];
-  const open = await openTurns(
+  const last = await lastTurns(
     services,
     mine.map((row) => row.id),
   );
   const others = await othersSessions(services, actor);
   return {
-    sessions: mine.map((row) => view(row, actor, open.get(row.id))),
+    sessions: mine.map((row) => view(row, actor, last.get(row.id))),
     shared: others.shared,
     moreShared: others.more,
     /** An owner's list of other people's chats holds all of them, not only the shared ones. */
@@ -221,14 +262,14 @@ export async function othersSessions(
     .limit(AGENT_LIMITS.sessionsListed + 1)
     .execute()) as SessionRow[];
   const shown = rows.slice(0, AGENT_LIMITS.sessionsListed);
-  const open = await openTurns(
+  const last = await lastTurns(
     services,
     shown.map((row) => row.id),
   );
   // Someone else's title was written from their message: it follows the viewer too (32.23a).
   const redact = shown.length > 0 ? await othersRedactor(actor) : null;
   return {
-    shared: shown.map((row) => view(row, actor, open.get(row.id), redact)),
+    shared: shown.map((row) => view(row, actor, last.get(row.id), redact)),
     more: rows.length > shown.length,
   };
 }
@@ -258,8 +299,8 @@ export async function sessionViewOf(
   id: string,
 ): Promise<SessionView> {
   const row = await visibleSession(services, actor, id);
-  const open = await openTurns(services, [id]);
-  return view(row, actor, open.get(id), await viewerRedactor(actor, row.author_id));
+  const last = await lastTurns(services, [id]);
+  return view(row, actor, last.get(id), await viewerRedactor(actor, row.author_id));
 }
 
 export async function createSession(
@@ -768,7 +809,7 @@ export async function sessionDetail(
         state === "working" && row.work_started_at ? row.work_started_at.toISOString() : null,
     });
   }
-  const open = await openTurns(services, [id]);
+  const last = await lastTurns(services, [id]);
   const hiddenNotice =
     session.author_id !== actor.personId &&
     !isWorkspaceAdmin(actor.role) &&
@@ -776,7 +817,7 @@ export async function sessionDetail(
       ? ACCESS_MESSAGES.sharedChatHidden
       : null;
   return {
-    session: { ...view(session, actor, open.get(id), redact), hiddenNotice },
+    session: { ...view(session, actor, last.get(id), redact), hiddenNotice },
     turns,
     more,
   };

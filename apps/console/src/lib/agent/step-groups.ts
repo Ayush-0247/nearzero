@@ -46,7 +46,8 @@ export function foldSteps(parts: readonly TurnPart[]): AnswerPiece[] {
 /**
  * Of a run, the steps in view and how many earlier ones fold: none up to STEPS_FOLD_AFTER, else
  * all but the last STEPS_SHOWN, unless the person opened them all. A step that failed, stopped or
- * waits for permission never folds away: the fold ends just before the first one.
+ * waits for permission never folds away: the fold ends just before the first one. Something that
+ * wasn't found is no such thing: the Agent went on from it.
  */
 export function visibleSteps(
   steps: readonly StepPart[],
@@ -55,7 +56,7 @@ export function visibleSteps(
   if (all || steps.length <= STEPS_FOLD_AFTER) return { hidden: 0, shown: steps };
   let hidden = steps.length - STEPS_SHOWN;
   const needsEye = steps.findIndex(
-    (step) => step.state !== "succeeded" && step.state !== "running",
+    (step) => !["succeeded", "running", "not_found"].includes(step.state),
   );
   if (needsEye !== -1 && needsEye < hidden) hidden = needsEye;
   if (hidden < 2) return { hidden: 0, shown: steps };

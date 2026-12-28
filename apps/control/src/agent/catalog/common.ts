@@ -6,7 +6,7 @@ import { endStaleRuns } from "../../server-setup/stale.ts";
 import { hostRefusal, mayDeployToHost } from "../../services/placement.ts";
 import { pause } from "../abort.ts";
 import type { AccessRef, AgentContext } from "../context.ts";
-import { requireProductionAllowed, ServerChoiceNeeded } from "../context.ts";
+import { requireProductionAllowed, serverChoice } from "../context.ts";
 import {
   namesNearzeroHost,
   type ProjectRef,
@@ -186,7 +186,7 @@ export async function placeService(
   }
   const ready = await readyServers(ctx);
   if (ready.length > 0) {
-    throw new ServerChoiceNeeded(
+    throw serverChoice(
       ready.map((item) => ({
         value: item.id,
         label: item.name,

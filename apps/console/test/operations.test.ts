@@ -24,11 +24,11 @@ import {
 } from "../src/lib/deploys.ts";
 import {
   addressAbout,
+  addressMark,
   addressSummary,
   addressTone,
   byAttention,
   canvasHostname,
-  checkedAtLabel,
   chooseDomainsTab,
   chooseHostnameView,
   dnsPill,
@@ -41,6 +41,7 @@ import {
   ownDomainCheck,
   parseHostnameFilter,
   parseHostnameView,
+  refreshedLabel,
   serviceLine,
   splitHostnames,
   visibleTabs,
@@ -677,8 +678,11 @@ describe("domains (spec 10)", () => {
     expect(addressTone("not_set_up")).toBe("idle");
     expect(serviceLine(entry({}))).toBe("shop / production · Nearzero host");
     expect(serviceLine(entry({ service: null }))).toBe("Not connected");
-    expect(checkedAtLabel(null)).toBe("Not checked yet");
-    expect(checkedAtLabel("2026-11-25T09:05:00.000Z")).toBe("Checked at 9:05 AM");
+    const now = new Date("2026-11-25T09:09:00.000Z");
+    expect(refreshedLabel(null, now, "UTC")).toBe("Not refreshed yet");
+    expect(refreshedLabel("2026-11-25T09:05:00.000Z", now, "UTC")).toBe(
+      "Last refreshed 9:05 AM · 4 min ago",
+    );
   });
 
   test("the servers' DNS reads at a glance, what needs something first (spec 39)", () => {
@@ -740,12 +744,6 @@ describe("domains (spec 10)", () => {
       name: "app",
       value: null,
     });
-    expect(canvasHostname(entry({ dns: { ...entry({}).dns, status: "points_here" } })).state).toBe(
-      "live",
-    );
-    expect(canvasHostname(entry({ dns: { ...entry({}).dns, status: "unknown" } })).state).toBe(
-      "checking",
-    );
     // A server the reader wasn't given: no record to add, only why it waits (32.28c).
     const note = "It loads once another server has its DNS record.";
     expect(
@@ -761,6 +759,66 @@ describe("domains (spec 10)", () => {
         }),
       ),
     ).toEqual({ host: "app.example.com", state: "needs-dns", note });
+  });
+
+  test("spec 62.7: the canvas's domain card says the step an address is at, never only Checking", () => {
+    const created = Date.parse(entry({}).createdAt);
+    const soon = created + 60_000;
+    const later = created + 3_600_000;
+    const at = (
+      dns: string,
+      https: Partial<HostnameEntry["https"]> = {},
+      more: Partial<HostnameEntry> = {},
+      now = soon,
+    ) => {
+      const base = entry({});
+      return canvasHostname(
+        entry({
+          dns: { ...base.dns, status: dns as HostnameEntry["dns"]["status"] },
+          https: { ...base.https, ...https },
+          ...more,
+        }),
+        now,
+      );
+    };
+    const host = "app.example.com";
+    expect(at("unknown")).toEqual({ host, state: "going", label: "Looking up DNS" });
+    for (const state of ["queued", "issuing", "waiting_for_dns", "unknown"] as const) {
+      expect(at("points_here", { state })).toEqual({
+        host,
+        state: "going",
+        label: "Assigning HTTPS",
+      });
+    }
+    // The router's own certificate answers until Let's Encrypt's arrives: a step at first, a
+    // problem to look at once it should long be there.
+    const own = { state: "not_trusted", note: "The router's certificate." } as const;
+    expect(at("points_here", own, { needsAttention: true }).label).toBe("Assigning HTTPS");
+    expect(at("points_here", own, { needsAttention: true }, later)).toEqual({
+      host,
+      state: "problem",
+      label: "No HTTPS yet",
+      note: "The router's certificate.",
+    });
+    // A name nobody issues certificates for stays as it is.
+    expect(at("points_here", own, { needsAttention: false }, later).state).toBe("live");
+    expect(at("points_here", { state: "failed", note: "Port 80 is closed." })).toEqual({
+      host,
+      state: "problem",
+      label: "HTTPS failed",
+      note: "Port 80 is closed.",
+    });
+    for (const state of ["valid", "uploaded", "expires_soon"] as const) {
+      expect(at("points_here", { state })).toEqual({ host, state: "live" });
+      expect(at("check_records", { state }).state).toBe("live");
+    }
+    expect(at("proxied", { state: "unknown" }).state).toBe("live");
+    expect(at("lookup_failed").label).toBe("DNS lookup failed");
+    // What the page compares to know that an address moved on.
+    expect(addressMark(at("unknown"))).not.toBe(
+      addressMark(at("points_here", { state: "queued" })),
+    );
+    expect(addressMark(at("waiting"))).toContain("203.0.113.10");
   });
 
   test("the wizard's DNS and HTTPS words", () => {

@@ -12,7 +12,6 @@ import TemplateDialogs from "../../../../../../components/projects/TemplateDialo
 import HostDeploysDialog from "../../../../../../components/servers/HostDeploysDialog.astro";
 import Button from "../../../../../../components/ui/Button.astro";
 import EmptyState from "../../../../../../components/ui/EmptyState.astro";
-import Icon from "../../../../../../components/ui/Icon.astro";
 import Menu from "../../../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../../../components/ui/PageHead.astro";
@@ -84,7 +83,7 @@ const hostnameLists =
 const hostnames = Object.fromEntries(
   hostnameLists.map(([id, list]) => [
     id,
-    shownAddresses(list?.hostnames ?? []).map(canvasHostname),
+    shownAddresses(list?.hostnames ?? []).map((entry) => canvasHostname(entry)),
   ]),
 );
 const routable = services.filter(isRoutable);

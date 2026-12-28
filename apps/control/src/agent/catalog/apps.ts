@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import { pushDeploysPausedView } from "../../deploys/records.ts";
 import { generateForService } from "../../domains/hostnames.ts";
-import { getRepository, listBranches, usableProviders } from "../../git-providers/reads.ts";
+import { getRepository, listBranches } from "../../git-providers/reads.ts";
 import { gitSourceView, saveProviderSource } from "../../git-providers/sources.ts";
 import { readAppSettings } from "../../service-runtime/app-settings.ts";
 import {
@@ -29,20 +29,20 @@ import {
 import { createService, loadService, serviceView } from "../../services/records.ts";
 import { sshKeyTarget } from "../../ssh-keys/keys.ts";
 import { currentWebhookToken } from "../../webhooks/tokens.ts";
-import { defineCapability, serverChoiceOutcome } from "../capability.ts";
+import { choiceOutcome, defineCapability } from "../capability.ts";
 import {
   type AgentContext,
   agentCreateOptions,
   type CapabilityOutcome,
+  ChoiceNeeded,
   InputRefusal,
   requirePolicy,
   requireProductionAllowed,
-  ServerChoiceNeeded,
 } from "../context.ts";
 import { PUSHES_DONT_REDEPLOY } from "../flows/deploy-loop.ts";
 import { CONNECT_RETURN_MS } from "../flows/git-import.ts";
 import { ACCESS_WAIT_LABEL, accessCard, candidateAccounts } from "../flows/git-link.ts";
-import { chosenBranch, defaultFirst } from "../flows/kit.ts";
+import { branchOptions, chosenBranch } from "../flows/kit.ts";
 import { type RepositoryLink, repositoryLink } from "../flows/parse.ts";
 import { HOST_LABELS, publicCloneUrl } from "../flows/public-repo.ts";
 import { secretLookingInput } from "../redact.ts";
@@ -69,6 +69,7 @@ import {
   serviceInput,
   serviceRefs,
 } from "./common.ts";
+import { accountFor } from "./git-accounts.ts";
 
 /** Spec 20.2 (finding services) and 20.3 (applications). */
 
@@ -396,15 +397,22 @@ async function createFromPublicHost(
 
 /**
  * The model passes only a branch the person named or chose (spec 32.30). Without one, a
- * repository with a single branch uses it; one with several creates nothing, and the model is
- * told to ask, with the branches (the default first).
+ * repository with a single branch uses it; one with several creates nothing until the person
+ * has picked the branch in the same picker the guided deploy uses (62.1).
  */
-function whichBranch(fullName: string, branches: string[], defaultBranch: string | null) {
-  return new ResolveFailure(
-    `Ask the person which branch of ${fullName} to deploy.${
-      defaultBranch ? ` Its default branch is ${defaultBranch}.` : ""
-    } Nothing was created.`,
-    defaultFirst(branches, defaultBranch).slice(0, 50),
+function whichBranch(
+  fullName: string,
+  branches: string[],
+  defaultBranch: string | null,
+): ChoiceNeeded {
+  return new ChoiceNeeded(
+    {
+      field: "branch",
+      what: "branch",
+      purpose: "branch",
+      title: `Which branch of ${fullName} should I deploy?`,
+    },
+    branchOptions(branches, defaultBranch),
   );
 }
 
@@ -437,7 +445,7 @@ export const createAppFromGitUrl = defineCapability({
   name: "create_app_from_git_url",
   area: "applications",
   description:
-    "Create an app from a Git URL: https://host/owner/repo, a bare host/owner/repo, or SSH (git@host:owner/repo or ssh://…) with a saved deploy key. URLs with a user name or token, query strings or fragments are refused. A link to github.com, gitlab.com, bitbucket.org or codeberg.org is checked first: a connected account that can see it is used (pushes then redeploy it), otherwise a public repository is created, otherwise nothing is created and the person is shown how to give Nearzero access. Pass branch only when the person named or chose one: without it, a repository with several branches creates nothing and you get its branches to ask the person.",
+    "Create an app from a Git URL: https://host/owner/repo, a bare host/owner/repo, or SSH (git@host:owner/repo or ssh://…) with a saved deploy key. URLs with a user name or token, query strings or fragments are refused. A link to github.com, gitlab.com, bitbucket.org or codeberg.org is checked first: a connected account that can see it is used (pushes then redeploy it), otherwise a public repository is created, otherwise nothing is created and the person is shown how to give Nearzero access. Pass branch only when the person named or chose one: with several branches and none given, the person picks it in a form. To deploy a repository for the person, deploy_repository is the better action: it asks for everything itself.",
   input: gitUrlInput,
   policies: ["services.configure", "services.import-git"],
   changes: true,
@@ -488,8 +496,8 @@ export const createAppFromGitUrl = defineCapability({
     try {
       return await createFromPublicHost(ctx, parsed.data, link);
     } catch (error) {
-      if (error instanceof ServerChoiceNeeded) {
-        return serverChoiceOutcome("", parsed.data, error);
+      if (error instanceof ChoiceNeeded) {
+        return choiceOutcome("", parsed.data, error);
       }
       throw error;
     }
@@ -500,10 +508,15 @@ export const createAppFromProvider = defineCapability({
   name: "create_app_from_provider",
   area: "applications",
   description:
-    "Create an app from a repository of a connected Git provider (GitHub, GitLab, Bitbucket, Gitea). Use list_git_providers and list_repositories first. Pass branch only when the person named or chose one: without it, a repository with several branches creates nothing and you get its branches to ask the person.",
+    "Create an app from a repository of a connected Git provider (GitHub, GitLab, Bitbucket, Gitea). Pass branch only when the person named or chose one: with several branches and none given, the person picks it in a form. To deploy a repository for the person, deploy_repository is the better action: it asks for everything itself.",
   input: z.object({
     ...newServiceFields,
-    provider: z.string().trim().min(1).max(200).describe("The connected provider's name or id."),
+    provider: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .describe("The connected provider's name; without it, the one that can see the repository."),
     repository: z.string().trim().min(1).max(300).describe("owner/name"),
     branch: z.string().trim().max(255).optional(),
     path: z.string().trim().max(500).optional(),
@@ -515,25 +528,18 @@ export const createAppFromProvider = defineCapability({
   startTarget: (input) => `${input.name} from ${input.repository}`,
   async run(ctx, input) {
     refuseSecretCommands(input);
-    const providers = (await usableProviders(ctx.services, ctx.actor)).filter((item) => item.ready);
-    const match = matchByName(providers, input.provider);
-    if (match.kind !== "one") {
-      throw new ResolveFailure(
-        `No connected Git provider matches "${input.provider}".`,
-        providers.map((item) => `${item.name} (${item.kindLabel})`),
-      );
-    }
+    const account = await accountFor(ctx, input.provider, input.repository);
     const request = asRequest(providerSourceRequestSchema, {
-      providerId: match.item.id,
+      providerId: account.id,
       repository: input.repository,
       ...(input.branch ? { branch: input.branch } : {}),
       ...(input.path ? { buildPath: input.path } : {}),
     });
     const build = checkedBuild(input);
     // The repository is read before anything is created, so a typo leaves nothing behind (C1-19).
-    const repo = await getRepository(ctx.services, ctx.actor, match.item.id, input.repository);
+    const repo = await getRepository(ctx.services, ctx.actor, account.id, input.repository);
     // A branch the person named or chose; several branches and none given are asked (32.30).
-    if (!input.branch) await askedBranch(ctx, match.item.id, repo);
+    if (!input.branch) await askedBranch(ctx, account.id, repo);
     const created = await createRecord(ctx, input, "application", {});
     const saved = await saveProviderSource(ctx.services, ctx.actor, created.serviceId, request);
     if (build) await saveBuild(ctx.services, ctx.actor, created.serviceId, build);
@@ -605,26 +611,13 @@ export const changeAppSource = defineCapability({
       notes = saved.notes;
     } else if (input.repository) {
       requirePolicy(ctx, "services.import-git");
-      const providers = (await usableProviders(ctx.services, ctx.actor)).filter(
-        (item) => item.ready,
-      );
-      const match = input.provider
-        ? matchByName(providers, input.provider)
-        : providers.length === 1
-          ? { kind: "one" as const, item: providers[0] as (typeof providers)[number], exact: true }
-          : { kind: "none" as const };
-      if (match.kind !== "one") {
-        throw new ResolveFailure(
-          "Say which connected Git provider to use.",
-          providers.map((item) => item.name),
-        );
-      }
+      const account = await accountFor(ctx, input.provider, input.repository);
       const saved = await saveProviderSource(
         ctx.services,
         ctx.actor,
         service.id,
         asRequest(providerSourceRequestSchema, {
-          providerId: match.item.id,
+          providerId: account.id,
           repository: input.repository,
           ...(input.branch ? { branch: input.branch } : {}),
           ...(input.path ? { buildPath: input.path } : {}),
@@ -871,10 +864,9 @@ export const requestVariables = defineCapability({
           reason: `${input.reason} Values go straight to Nearzero; the Agent never sees them.`,
           names,
           saveTo: `/api/v1/services/${service.id}/variables`,
-          deployLabel: deploy
-            ? `Save ${count(Math.max(names.length, 1), "variable")} and deploy`
-            : `Save ${count(Math.max(names.length, 1), "variable")}`,
-          skipLabel: "Deploy without them",
+          deploys: deploy,
+          deployLabel: deploy ? "Deploy" : "Save",
+          skipLabel: deploy ? "Deploy without them" : "Go on without them",
           hint: "Saved to the service. The Agent only learns the names.",
         },
         waitLabel: "Waiting for the variables",

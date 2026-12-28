@@ -47,12 +47,15 @@ const { serverName, domains, addressesHref, editable } = Astro.props;
     <Field id="nz-fw-name" name="name" label="Name" autocomplete="off" maxlength={80} />
     <div data-field data-fw-group="domains">
       <label class="nz-label" for="nz-fw-domains-input">Domains</label>
-      <div class="nz-fw-chips" data-fw-chips="domains">
+      <div class="nz-fw-chips" data-fw-chips="domains" data-combo-anchor>
         <ul class="nz-fw-chip-list" data-fw-chip-list></ul>
         <input
           id="nz-fw-domains-input"
           class="nz-fw-chip-input"
-          list="nz-fw-domain-options"
+          role="combobox"
+          aria-expanded="false"
+          aria-autocomplete="list"
+          data-combo="nz-fw-domain-options"
           placeholder="Add domain"
           autocomplete="off"
           spellcheck="false"

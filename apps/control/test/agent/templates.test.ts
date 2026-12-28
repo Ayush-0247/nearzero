@@ -70,7 +70,7 @@ describe("templates (spec 56.6)", () => {
       "succeeded",
       "succeeded",
       "succeeded",
-      "failed",
+      "not_found",
     ]);
     const [list, kuma, papers, unknown] = results();
     expect(JSON.parse(list as string).templates).toHaveLength(TEMPLATES.length);

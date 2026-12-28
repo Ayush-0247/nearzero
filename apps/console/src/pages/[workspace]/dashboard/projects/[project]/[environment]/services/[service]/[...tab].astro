@@ -77,10 +77,12 @@ const [variables, server, hostnames, deployments, connection, webhook, sshKeys, 
         ? ctx.data.serviceVariables(service.id).catch(() => null)
         : ctx.data.serviceVariables(service.id)
       : Promise.resolve(null),
-    // The database's runtime server, in its Settings. A project's pages name no server
-    // anywhere else: not on the Overview, not beside the kept images (spec 33.2a).
-    database && tab === "settings" && service.serverId
-      ? ctx.data.server(service.serverId)
+    // Where it runs, on its Overview (spec 62.8) and in a database's Settings: nowhere else, not
+    // even beside the kept images (spec 33.2a).
+    (overview || (database && tab === "settings")) && service.serverId
+      ? ctx.data
+          .server(service.serverId)
+          .then((found) => found && { ...found, opens: ctx.access.can.servers })
       : Promise.resolve(null),
     routable ? ctx.data.serviceHostnames(service.id).catch(() => null) : Promise.resolve(null),
     overview ? ctx.data.serviceDeployments(service.id).catch(() => []) : Promise.resolve([]),
@@ -157,6 +159,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         webhook={webhook}
         canGenerate={suggestion?.available === true}
         sshKeys={sshKeys}
+        server={server}
       />
     )
   }
@@ -169,6 +172,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         suggested={suggestion?.available ? (suggestion.hostname ?? null) : null}
         deployments={deployments}
         sshKeys={sshKeys}
+        server={server}
       />
     )
   }
@@ -178,6 +182,8 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         service={service}
         connection={connection}
         deployments={deployments}
+        server={server}
+        workspace={slug}
       />
     )
   }

@@ -5,6 +5,7 @@ import {
   type AgentFormAnswer,
   type AgentPolicy,
   AppError,
+  type FormRequest,
   provisionalTitle,
   type SendAgentMessageRequest,
 } from "@nearzero/shared";
@@ -13,10 +14,11 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
 import { saveAgentPolicies } from "../settings/agent-policies.ts";
-import { agentBus, eventId, TurnEvents } from "./events.ts";
+import { agentBus, eventId, readEvents, TurnEvents } from "./events.ts";
 import { type FileRow, filesForMessage, fileView } from "./files.ts";
 import { placesForMessage, placesForRetry } from "./places.ts";
 import { resolveModelRoute } from "./provider/route.ts";
+import { redactText } from "./redact.ts";
 import {
   createSession,
   lastTurnOf,
@@ -28,6 +30,7 @@ import {
 } from "./sessions.ts";
 import { agentSettings } from "./settings.ts";
 import { closeTurn, driveTurn, finishTurn, providerFor, type WaitState } from "./turns.ts";
+import { answerFromWords } from "./words.ts";
 import "./tables.ts";
 
 /**
@@ -42,6 +45,13 @@ export interface Sent {
   turn: { id: string; lastEventId: string };
 }
 
+/** The message was the answer to the form that waited: its turn goes on, no new one starts. */
+export interface AnsweredInWords {
+  session: SessionView;
+  answered: { formId: string };
+  turn: { id: string; lastEventId: string };
+}
+
 interface PgError {
   code?: string;
   constraint?: string;
@@ -49,8 +59,63 @@ interface PgError {
 
 const busy = () => new AppError("conflict", AGENT_MESSAGES.busy);
 
-/** Starts a turn for a message: one turn per session (spec 19.6, 22.4 rule 9). */
+/** A message from the person: the answer to the form that waits (62.1), or a turn of its own. */
 export async function sendMessage(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  sessionId: string | null,
+  input: SendAgentMessageRequest,
+): Promise<Sent | AnsweredInWords> {
+  await actor.access.require("agent.use");
+  const wordsOnly =
+    !input.retryOf && !input.quote && input.fileIds.length + input.places.length === 0;
+  const answered =
+    sessionId && wordsOnly ? await answerInWords(services, actor, sessionId, input.text) : null;
+  return answered ?? startTurn(services, actor, sessionId, input);
+}
+
+async function answerInWords(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  sessionId: string,
+  text: string,
+): Promise<AnsweredInWords | null> {
+  const session = await visibleSession(services, actor, sessionId, { own: true });
+  const turn = await services.db
+    .selectFrom("agent_turn")
+    .select(["id", "wait"])
+    .where("session_id", "=", session.id)
+    .where("state", "=", "waiting")
+    .executeTakeFirst();
+  const wait = turn?.wait as WaitState | null | undefined;
+  if (!turn || wait?.kind !== "form") return null;
+  const asked = (await readEvents(services.db, turn.id)).findLast(
+    (event) => event.type === "form.requested" && event.data.formId === wait.formId,
+  );
+  const answer = asked ? answerFromWords(asked.data.form as FormRequest, text) : null;
+  if (!answer) return null;
+  let answered: { turn: { id: string; lastEventId: string } };
+  try {
+    answered = await answerForm(services, actor, turn.id, wait.formId, answer, text.trim());
+  } catch (error) {
+    // Answered from another window meanwhile: the words are a message of their own.
+    if (error instanceof AppError && error.code === "conflict") return null;
+    throw error;
+  }
+  await services.db
+    .updateTable("agent_session")
+    .set({ last_message_at: new Date(), updated_at: new Date() })
+    .where("id", "=", session.id)
+    .execute();
+  return {
+    session: await sessionViewOf(services, actor, session.id),
+    answered: { formId: wait.formId },
+    turn: answered.turn,
+  };
+}
+
+/** Starts a turn for a message: one turn per session (spec 19.6, 22.4 rule 9). */
+async function startTurn(
   services: ControlServices,
   actor: WorkspaceActor,
   sessionId: string | null,
@@ -203,7 +268,6 @@ export async function sendMessage(
 
   if (outcome.closed) {
     const events = await TurnEvents.open(db, services.log, outcome.closed, settings.textFlushMs);
-    await events.emit("notice", { text: AGENT_MESSAGES.formUnanswered });
     await finishTurn(services, outcome.closed, events, null, {
       state: "finished",
       stoppedBy: null,
@@ -276,7 +340,7 @@ function answerLabel(
 ): { label: string; asMessage: boolean } {
   switch (wait.formKind) {
     case "picker":
-      return { label: answer.label ?? answer.outcome, asMessage: true };
+      return { label: answer.label ?? answer.text ?? answer.outcome, asMessage: true };
     case "project_name":
       return answer.outcome === "named"
         ? { label: `Project name: ${answer.name ?? ""}`, asMessage: true }
@@ -329,6 +393,8 @@ export async function answerForm(
   turnId: string,
   formId: string,
   answer: AgentFormAnswer,
+  /** The person's own words, when they typed the answer as a message. */
+  said: string | null = null,
 ): Promise<{ turn: { id: string; lastEventId: string } }> {
   const turn = await ownTurn(services, actor, turnId);
   const wait = turn.wait as WaitState | null;
@@ -358,8 +424,13 @@ export async function answerForm(
     .executeTakeFirst();
   if (Number(claimed.numUpdatedRows) === 0) throw new AppError("conflict", STALE_FORM);
   const events = await TurnEvents.open(services.db, services.log, turnId, settings.textFlushMs);
-  const { label, asMessage } = answerLabel(wait, answer);
-  await events.emit("form.answered", { formId, outcome: answer.outcome, label, asMessage });
+  const shown = said === null ? answerLabel(wait, answer) : { label: said, asMessage: true };
+  await events.emit("form.answered", {
+    formId,
+    outcome: answer.outcome,
+    label: redactText(shown.label),
+    asMessage: shown.asMessage,
+  });
   await events.emit("status", { kind: "thinking", label: "Thinking" });
   void driveTurn(services, turnId, { kind: "answer", wait, answer });
   return { turn: { id: turnId, lastEventId: eventId(turnId, events.lastSeq) } };
@@ -448,7 +519,7 @@ export async function allowPolicy(
     workspaceId: actor.workspace.id,
     details: { policy: key, sessionId: turn.session_id, turnId, role: actor.role },
   });
-  return sendMessage(services, actor, turn.session_id, {
+  return startTurn(services, actor, turn.session_id, {
     text: `Allowed "${AGENT_POLICIES[key].label}". Please continue.`,
     quote: null,
     fileIds: [],

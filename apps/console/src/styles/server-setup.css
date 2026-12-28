@@ -116,6 +116,43 @@
     display: none;
   }
 
+  /* What runs on the server (spec 62.9): a row each, the status at its right end. */
+  .nz-sd-services {
+    display: flex;
+    flex-direction: column;
+    max-height: 15.5rem;
+    margin: 0 -8px;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .nz-sd-service {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: var(--nz-text);
+  }
+
+  .nz-sd-service:hover,
+  .nz-sd-service:focus-visible {
+    background: var(--nz-hover);
+    outline: none;
+  }
+
+  .nz-sd-service-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nz-sd-service > .nz-pill {
+    flex: none;
+  }
+
   /* Security updates (spec 46.3): where the server stands comes first, one soft row each with the
      button that helps, then plain rows with a name at the left and its value at the right. */
   .nz-sd-states {
@@ -732,35 +769,116 @@
     transform: rotate(180deg);
   }
 
-  /* What to do, under the line. A Ready row has nothing to do: what its address gives is in its
-     ⓘ, so it stays one line. */
+  /* On the Domains page a server is a dropdown (spec 62.10): its name, its status and the chevron
+     on one line, and the rest under it once it is opened. */
+  .nz-address--fold {
+    display: block;
+  }
+
+  .nz-address--fold > .nz-address-line {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "server state chevron";
+    column-gap: 12px;
+    min-height: 40px;
+    padding: 6px 16px;
+    list-style: none;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .nz-address--fold > .nz-address-line::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-address--fold > .nz-address-line:hover {
+    background: var(--nz-hover);
+  }
+
+  .nz-address--fold .nz-address-server {
+    font-weight: 500;
+  }
+
+  .nz-address-chevron {
+    flex: none;
+    color: var(--nz-text-dim);
+    transition: transform 240ms var(--nz-ease-settle);
+  }
+
+  :is(.nz-auto-card, .nz-address--fold)[open] > summary > .nz-address-chevron {
+    transform: rotate(180deg);
+  }
+
+  /* What to do, under the line: one box with the sentence, the record and, at its right end, Check
+     again (spec 62.10). Without a record it is plain text under the line. */
+  .nz-address-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 16px;
+    min-width: 0;
+  }
+
+  .nz-address-body > * {
+    grid-column: 1 / -1;
+  }
+
+  .nz-address-body:has(> .nz-address-record:not([hidden])) {
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--nz-muted);
+  }
+
+  .nz-address-body:has(> .nz-address-record:not([hidden])) > .nz-address-record {
+    grid-column: 1;
+  }
+
+  .nz-address-body:has(> .nz-address-record:not([hidden])) > .nz-address-actions {
+    grid-column: 2;
+    align-self: end;
+  }
+
+  .nz-address[data-address-status="ready"]
+    > .nz-address-body:not(:has(> :is(.nz-address-record, .nz-address-actions):not([hidden]))) {
+    display: none;
+  }
+
+  /* A Ready row has nothing to do: what its address gives is in its ⓘ, so it stays one line. */
   .nz-address-sentence {
     margin: 0;
     overflow-wrap: anywhere;
   }
 
-  .nz-address[data-address-status="ready"] .nz-address-sentence {
+  .nz-address[data-address-status="ready"]:not(.nz-address--fold) .nz-address-sentence {
     display: none;
   }
 
-  /* The record: a small table (type, name, value) as wide as what it holds, then where it goes. */
+  /* An opened server on the Domains page: under its own line, with no box in the card's. */
+  .nz-address--fold > .nz-address-body:has(> .nz-address-record:not([hidden])) {
+    padding: 4px 16px 14px;
+    background: none;
+  }
+
+  .nz-address--fold .nz-address-sentence {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-address--fold > .nz-address-message:not(:empty) {
+    margin: 0 16px 14px;
+  }
+
+  /* The record: a small table (type, name, value), then where it goes. */
   .nz-address-record {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    width: fit-content;
-    min-width: min(100%, 26rem);
-    max-width: 100%;
-    padding: 10px 12px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
-    background: var(--nz-muted);
+    min-width: 0;
   }
 
   .nz-address-fields {
     display: grid;
-    grid-template-columns: auto minmax(0, auto) minmax(0, auto);
-    column-gap: 32px;
+    grid-template-columns: 4rem minmax(0, 22rem) minmax(0, 1fr);
+    column-gap: 16px;
     margin: 0;
   }
 
@@ -820,14 +938,6 @@
 
   .nz-address-message:empty {
     display: none;
-  }
-
-  /* On the Domains page what a row needs sits under its status, so the servers' names keep a
-     column of their own (phones stack it under the line). */
-  @media (min-width: 640px) {
-    .nz-address:not(.nz-address--bare) > :not(.nz-address-line) {
-      margin-left: calc(11rem + 16px);
-    }
   }
 
   /* ---------- Phones: a full-height sheet, one column (spec 21.8, 32.1) ---------- */
@@ -910,9 +1020,8 @@
       margin-left: 0;
     }
 
-    .nz-address-record {
-      width: 100%;
-      min-width: 0;
+    .nz-address-body:has(> .nz-address-record:not([hidden])) > .nz-address-actions {
+      grid-column: 1 / -1;
     }
 
     /* Each field on its own line: its name, then its value and Copy. */

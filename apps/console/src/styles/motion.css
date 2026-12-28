@@ -1022,7 +1022,7 @@ html[data-navigating] [data-shell] {
   .nz-pop:popover-open,
   .nz-toast,
   .nz-moon,
-  .nz-session-working,
+  .nz-session-mark,
   .nz-pill[data-status="run"]::before,
   .nz-social-link svg,
   .nz-nav-icon * {

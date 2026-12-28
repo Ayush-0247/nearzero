@@ -1,5 +1,6 @@
 import { bootStep } from "../lib/one-boot.ts";
 import { initAccessEditors } from "./access-editor.ts";
+import { initAddressSteps, watchAddressesOnPage } from "./address-steps.ts";
 import { initAgentHome } from "./agent.ts";
 import { initAnalytics } from "./analytics.ts";
 import { initApiForms } from "./api.ts";
@@ -11,6 +12,7 @@ import { initBell } from "./bell.ts";
 import { initCanvas } from "./canvas.ts";
 import { initChannels } from "./channels.ts";
 import { initCharts } from "./charts.ts";
+import { initCombos } from "./combo.ts";
 import { initCompanySignIn } from "./company-sign-in.ts";
 import { initCompose } from "./compose.ts";
 import { initConnectionCards } from "./connection.ts";
@@ -119,6 +121,7 @@ function boot(): void {
   initForms();
   initCopyButtons();
   initSecretFields();
+  initCombos();
   initInfoTips();
   initHostDeploys();
   initHoverTips();
@@ -149,6 +152,7 @@ function boot(): void {
   initServicesList();
   // Every service's status on the page follows what its containers do (spec 5.2).
   initServiceStatus();
+  initAddressSteps();
   initCreateService();
   initTemplates();
   initStarNote();
@@ -195,6 +199,7 @@ function boot(): void {
     showPageToasts();
     watchServersOnPage();
     watchServicesOnPage();
+    watchAddressesOnPage();
     openMarkedDialogs();
     scrollCurrentIntoView();
   }

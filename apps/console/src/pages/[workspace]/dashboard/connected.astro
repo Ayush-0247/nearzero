@@ -1,0 +1,25 @@
+---
+import AuthFrame from "../../../components/auth/AuthFrame.astro";
+import Button from "../../../components/ui/Button.astro";
+import FocusLayout from "../../../layouts/FocusLayout.astro";
+import { dashboardContext } from "../../../lib/page.ts";
+import { agentPath } from "../../../lib/routes.ts";
+
+// Where the small window that connects a Git account beside an Agent chat ends (spec 62.2). It
+// closes itself; a browser that won't let it says what to do instead.
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+---
+
+<FocusLayout title="Git account connected" description="The Git account is connected. Go back to the chat.">
+  <AuthFrame heading="Git account connected">
+    <p slot="note">Close this window and go back to the chat. The Agent goes on there by itself.</p>
+    <div class="nz-gate-actions nz-gate-actions--block">
+      <Button variant="outline" href={agentPath(ctx.workspace.slug)}>Open the Agent</Button>
+    </div>
+  </AuthFrame>
+</FocusLayout>
+
+<script>
+  window.close();
+</script>

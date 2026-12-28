@@ -21,7 +21,8 @@ import ControlAddress from "./ControlAddress.astro";
  * The server dialog (spec 09 9.3–9.5, 32.1): a header with the server's name, `user@address`
  * and one status badge, then tabs that switch in place (the WAI-ARIA tabs pattern: arrow keys,
  * Home and End move between them, client/misc.ts):
- * - Overview: the connection, setup and runner fields and the description in titled groups,
+ * - Overview: the connection, the services that run on it with their status (spec 62.9), the
+ *   setup and runner fields and the description in titled groups,
  *   with the runner's update after an upgrade and Update runner (32.25), the app address card
  *   (32.3) and the daily Docker cleanup with Clean up now (36);
  * - Monitoring: how busy the server is, its history and its alerts (14.2);
@@ -88,6 +89,11 @@ const { domainsHref } = Astro.props;
             <Button variant="outline" data-details-forget-key hidden>Forget host key</Button>
           </div>
           <dl class="nz-details-fields" data-sd-fields="connection"></dl>
+        </section>
+        <section class="nz-sd-group" aria-labelledby="nz-sd-services-title" data-sd-services-group hidden>
+          <h3 class="nz-sd-group-title" id="nz-sd-services-title">Services <span class="nz-dim" data-sd-services-count></span></h3>
+          <ul class="nz-sd-services" data-sd-services></ul>
+          <p class="nz-small nz-dim" data-sd-services-empty hidden>Nothing runs on this server yet.</p>
         </section>
         <section class="nz-sd-group" aria-labelledby="nz-sd-status-title">
           <div class="nz-sd-group-head">

@@ -100,7 +100,8 @@ export function variablesForm(
     reason: `${reason} Values go straight to Nearzero; the Agent never sees them.`,
     names: [...names],
     saveTo: `/api/v1/services/${target.serviceId}/variables`,
-    deployLabel: `Save ${count(Math.max(names.length, 1), "variable")} and deploy`,
+    deploys: true,
+    deployLabel: "Deploy",
     skipLabel: "Deploy without them",
     hint: "Saved to the service. The Agent only learns the names.",
   };

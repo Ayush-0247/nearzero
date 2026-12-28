@@ -10,6 +10,7 @@ import { dnsChecks } from "./dns-check.ts";
 import {
   assignAutomatic,
   automaticBase,
+  checkRowDns,
   composeServicesOf,
   composeWebService,
   dropRoute,
@@ -242,9 +243,13 @@ export async function hostnamesForDeploy(
   const routes = rows.map((row) => routeOf(row, service, input.port));
   // DNS lookups can take seconds when resolvers are slow or unreachable: the deploy goes on, and
   // their notes reach the log when they arrive (punch list 18).
-  const later = Promise.all(rows.map((row) => dnsNotes(services, row, target))).then((lists) =>
-    lists.flat(),
-  );
+  const later = Promise.all(
+    rows.map(async (row) => {
+      // Kept, so a new address says where it stands at once (spec 62.7).
+      if (row.dns === null) await checkRowDns(services, row).catch(() => null);
+      return dnsNotes(services, row, target);
+    }),
+  ).then((lists) => lists.flat());
   return { routes, notes, later };
 }
 

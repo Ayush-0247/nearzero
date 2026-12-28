@@ -140,7 +140,7 @@ export function scripted(ask: string, round: number, lastTool = ""): Reply {
               service: "web",
               names: ["DATABASE_URL", "API_TOKEN"],
               reason: "web reads these when it starts.",
-              deployAfter: false,
+              deployAfter: ask.includes("deploy"),
             },
           },
         ],

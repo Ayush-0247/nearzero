@@ -55,6 +55,7 @@ export default function SessionsPreview({
       author: { id: "preview", name: "Maya Lopez" },
       position: sessions.length - index,
       state: session.working ? "working" : "idle",
+      outcome: session.working ? null : "finished",
       liveTurnId: null,
       lastMessageAt: session.lastMessageAt,
       createdAt: session.lastMessageAt,

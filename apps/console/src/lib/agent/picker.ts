@@ -23,13 +23,8 @@ export function optionHref(option: PickerOption): string | null {
 export const BUTTONS_MAX = 8;
 export const SEARCH_FROM = 7;
 
-export function pickerStyle(
-  purpose: string,
-  options: readonly PickerOption[],
-  searchable: boolean,
-): "buttons" | "dropdown" {
-  if (purpose === "access") return "buttons";
-  if (searchable || purpose === "repository" || purpose === "branch") return "dropdown";
+/** The same for every question (spec 62.1): the choices are on screen while there are few. */
+export function pickerStyle(options: readonly PickerOption[]): "buttons" | "dropdown" {
   return options.length > BUTTONS_MAX ? "dropdown" : "buttons";
 }
 

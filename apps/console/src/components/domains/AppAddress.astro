@@ -2,6 +2,7 @@
 import type { AppAddressView } from "../../lib/data/index.ts";
 import { addressAbout, addressTone } from "../../lib/domains.ts";
 import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
 import InfoTip from "../ui/InfoTip.astro";
 
 /**
@@ -10,9 +11,12 @@ import InfoTip from "../ui/InfoTip.astro";
  * at the end "DNS record" when the record is there only for reference.
  *
  * Ready and Not set up stay that one line: the record waits behind "DNS record". Anything else
- * needs doing, so the sentence that says what shows under the line, then the record as a small
- * table (type, then the name and the value, each with Copy), where it goes with an ⓘ on "DNS
- * only", and Check again.
+ * needs doing, so one box under the line holds it (spec 62.10): the sentence that says what, the
+ * record as a small table (type, then the name and the value, each with Copy), where it goes with
+ * an ⓘ on "DNS only", and Check again at its right end.
+ *
+ * On the Domains page a server is a dropdown (`dropdown`, spec 62.10): its name and its status,
+ * and everything else, whatever the status, once it is opened.
  *
  * The Domains page renders it with its row's data; the server dialog renders it empty
  * (`address` null) and client/app-address.ts paints it, the same way Check again repaints a row
@@ -28,6 +32,10 @@ interface Props {
   give?: { label: string } | null;
   /** The provider's steps, folded (the server dialog's DNS tab). */
   steps?: boolean;
+  /** One line, the rest behind it (the Domains page). Its fold is kept by its id on a refresh. */
+  dropdown?: boolean;
+  /** Its open state when it is first drawn, with `dropdown`. */
+  open?: boolean;
   /** Hides the line's server name where the context already says it (the server dialog). */
   hideServer?: boolean;
 }
@@ -39,46 +47,70 @@ const {
   give = null,
   steps = false,
   hideServer = false,
+  dropdown = false,
+  open = false,
 } = Astro.props;
-const folded = address ? address.recordFolded : true;
+const Root = dropdown ? "details" : "div";
+const Line = dropdown ? "summary" : "div";
+const folded = dropdown ? false : address ? address.recordFolded : true;
 const value = address?.record.value ?? null;
 const recordId = `${idPrefix}-record`;
 ---
 
-<div
-  class:list={["nz-address", { "nz-address--bare": hideServer }]}
+<Root
+  class:list={["nz-address", { "nz-address--bare": hideServer, "nz-address--fold": dropdown }]}
+  id={dropdown ? idPrefix : undefined}
+  open={dropdown ? open : undefined}
   data-address
   data-address-check-with={checkWith}
   data-target-id={address?.targetId ?? ""}
   data-address-status={address?.status ?? ""}
   hidden={!address}
 >
-  <div class="nz-address-line">
+  <Line class="nz-address-line">
     <span class="nz-address-server" data-address-server hidden={hideServer}>{address?.server ?? ""}</span>
     <span class="nz-address-state">
       <span class="nz-pill nz-address-badge" data-status={address ? addressTone(address.status) : "idle"} data-address-badge>
         {address?.statusLabel ?? ""}
       </span>
     </span>
-    <span class="nz-address-where">
-      <code class="nz-address-host" data-address-host>{address?.hostname ?? ""}</code>
-      <InfoTip label="What this address gives" class="nz-address-tip">
-        <span data-address-about>{address ? addressAbout(address) : ""}</span>
-      </InfoTip>
-    </span>
-    <Button
-      variant="ghost"
-      iconEnd="chevron-down"
-      class="nz-address-toggle"
-      aria-expanded="false"
-      aria-controls={recordId}
-      data-address-toggle
-      hidden={!folded}
-    >
-      DNS record
-    </Button>
-  </div>
-  <p class="nz-address-sentence" data-address-sentence>{address?.sentence ?? ""}</p>
+    {
+      dropdown ? (
+        <Icon name="chevron-down" class="nz-address-chevron" size={14} />
+      ) : (
+        <>
+          <span class="nz-address-where">
+            <code class="nz-address-host" data-address-host>{address?.hostname ?? ""}</code>
+            <InfoTip label="What this address gives" class="nz-address-tip">
+              <span data-address-about>{address ? addressAbout(address) : ""}</span>
+            </InfoTip>
+          </span>
+          <Button
+            variant="ghost"
+            iconEnd="chevron-down"
+            class="nz-address-toggle"
+            aria-expanded="false"
+            aria-controls={recordId}
+            data-address-toggle
+            hidden={!folded}
+          >
+            DNS record
+          </Button>
+        </>
+      )
+    }
+  </Line>
+  <div class="nz-address-body">
+  <p class="nz-address-sentence">
+    <span data-address-sentence>{address?.sentence ?? ""}</span>
+    {
+      dropdown && (
+        <InfoTip label="What this address gives" class="nz-address-tip" size={13}>
+          <span data-address-about>{address ? addressAbout(address) : ""}</span>
+        </InfoTip>
+      )
+    }
+  </p>
   <div
     class="nz-address-record"
     id={recordId}
@@ -135,5 +167,6 @@ const recordId = `${idPrefix}-record`;
     <Button variant="outline" data-address-check hidden={!address?.canCheck}>Check again</Button>
     {give && <Button variant="primary" data-auto-action="give" data-target-id={address?.targetId ?? ""}>{give.label}</Button>}
   </div>
+  </div>
   <p class="nz-small nz-dim nz-address-message" data-address-message aria-live="polite"></p>
-</div>
+</Root>

@@ -133,6 +133,30 @@ export class ResolveFailure extends Error {
   }
 }
 
+/** What was named may be there, but not for this person: a refusal, which the row says in red. */
+export class NoAccess extends ResolveFailure {
+  constructor(reason: string, candidates: string[]) {
+    super(reason, candidates, false);
+    this.name = "NoAccess";
+  }
+}
+
+/** A name that fits more than one thing: the person is asked which, as buttons (62.1). */
+export class SeveralMatch extends ResolveFailure {
+  constructor(
+    readonly what: "project" | "service" | "server",
+    /** The words that fit them all, as the action got them. */
+    readonly query: string,
+    readonly options: { value: string; label: string }[],
+  ) {
+    super(
+      `More than one ${what} matches "${query}":`,
+      options.map((option) => option.label),
+    );
+    this.name = "SeveralMatch";
+  }
+}
+
 function completeReason(reason: string, candidates: readonly string[]): string {
   const text = reason.trim();
   const list = listNames(candidates);
@@ -140,15 +164,8 @@ function completeReason(reason: string, candidates: readonly string[]): string {
   return list ? `${text} Choices: ${list}.` : text;
 }
 
-const KIND_WORD = {
-  project: "project",
-  environment: "environment",
-  service: "service",
-  server: "server",
-};
-
 function pick<T extends Named>(
-  kind: keyof typeof KIND_WORD,
+  kind: SeveralMatch["what"],
   items: readonly T[],
   query: string,
   label: (item: T) => string = (item) => item.name,
@@ -156,15 +173,16 @@ function pick<T extends Named>(
   const match = matchByName(items, query);
   if (match.kind === "one") return match.item;
   if (match.kind === "many") {
-    throw new ResolveFailure(
-      `More than one ${KIND_WORD[kind]} matches "${query}":`,
-      match.items.map(label),
+    throw new SeveralMatch(
+      kind,
+      query,
+      match.items.map((item) => ({ value: item.id, label: label(item) })),
     );
   }
   throw new ResolveFailure(
     items.length === 0
-      ? `There is no ${KIND_WORD[kind]} you can open yet.`
-      : `No ${KIND_WORD[kind]} you can open matches "${query}". There are:`,
+      ? `There is no ${kind} you can open yet.`
+      : `No ${kind} you can open matches "${query}". There are:`,
     items.slice(0, 40).map(label),
   );
 }
@@ -477,7 +495,7 @@ export async function resolveServer(ctx: AgentContext, query: string): Promise<S
     if (host) return host;
   }
   if (ctx.actor.role === "member" && raw !== "" && matchByName(all, raw).kind === "none") {
-    throw new ResolveFailure(NO_SERVER_ACCESS, all.map(label), false);
+    throw new NoAccess(NO_SERVER_ACCESS, all.map(label));
   }
   return pick("server", all, raw, label);
 }

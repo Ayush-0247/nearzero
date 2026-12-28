@@ -9,6 +9,7 @@ import {
 import type {
   PermissionCard,
   PersonMessage,
+  SessionView,
   StepPart,
   TurnModel,
   TurnPart,
@@ -96,6 +97,8 @@ function addText(parts: TurnPart[], delta: string, seq: string): TurnPart[] {
   }
   return [...parts, { kind: "text", key: `text-${seq}`, text: delta }];
 }
+
+const OLD_UNANSWERED = "The form was left unanswered.";
 
 export interface ApplyOptions {
   /** The time the event was seen, for the status line's timer. */
@@ -239,6 +242,8 @@ export function applyEvent(
       };
     }
     case "notice":
+      // Said by 1.4.13 and older; the question itself says "Not answered" now (62.5).
+      if (data.text === OLD_UNANSWERED) return base;
       return {
         ...base,
         parts: [...base.parts, { kind: "notice", key: `notice-${seq}`, text: str(data.text) }],
@@ -314,6 +319,21 @@ export function suggestionsVisible(turn: TurnModel, isLast: boolean): boolean {
   if (!isLast || isWorking(turn) || turn.state !== "finished") return false;
   if (turn.parts.some((part) => part.kind === "error" || part.kind === "form")) return false;
   return turn.suggestions.length > 0;
+}
+
+/** Whether an answer holds anything besides questions that were moved on from (62.5). */
+export function saidAnything(turn: TurnModel): boolean {
+  return (
+    turn.sendError !== null ||
+    turn.permissions.length > 0 ||
+    turn.parts.some((part) => part.kind !== "form" || part.answered !== null)
+  );
+}
+
+/** What the session list shows for a turn that just ended (62.6). */
+export function outcomeOf(turn: TurnModel): SessionView["outcome"] {
+  if (turn.permissions.some((card) => !card.allowed)) return "permission";
+  return turn.state === "failed" || turn.state === "stopped" ? turn.state : "finished";
 }
 
 /** The answer's words for Copy, with ids removed like everything shown. */

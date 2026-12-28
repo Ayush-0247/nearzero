@@ -241,6 +241,15 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
     );
   });
 
+  // Asked every few seconds while a chat shows its Connect buttons (62.2).
+  app.post("/agent/sessions/:id/connected", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    await actor.access.require("agent.use");
+    return c.json({
+      resumed: await resumeAfterConnect(services, actor, c.req.param("id"), true),
+    });
+  });
+
   app.patch("/agent/sessions/:id", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const input = check(renameAgentSessionRequestSchema, await jsonBody(c));

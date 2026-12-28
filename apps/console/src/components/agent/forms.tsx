@@ -1,4 +1,5 @@
 import {
+  AGENT_MESSAGES,
   type FormRequest,
   MODEL_PROVIDERS,
   type ModelProviderId,
@@ -14,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { openConnectWindow } from "../../lib/agent/connect-window.ts";
 import { agentApi, apiPath, failureWords } from "../../lib/agent/http.ts";
 import {
   filterOptions,
@@ -26,22 +28,25 @@ import {
 import type { FormPart, TurnModel } from "../../lib/agent/types.ts";
 import {
   counterText,
+  ENV_FILE_MAX_BYTES,
+  emptyRows,
+  formButtons,
+  importEnvFile,
   initialRows,
   mergeBody,
   multiLineValue,
-  namedCount,
   newRow,
   ONE_LINE_RULE,
+  type PasteOutcome,
   pasteEnv,
   rowProblems,
   rowsToSave,
-  saveLabel,
   type VariableRow,
 } from "../../lib/agent/variables-form.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { browserCopyEnvironment, copyText } from "../../lib/copy-text.ts";
 import { shellTokens } from "../../lib/shell-tokens.ts";
-import { Icon, useAgent, useStore, workspacePath } from "./context.tsx";
+import { Icon, Tip, useAgent, useStore, workspacePath } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
 
 /** A key field with the eye that shows what was typed; client/secret-fields.ts works the eye. */
@@ -109,8 +114,36 @@ function errorWords(error: unknown, field?: string): string {
 
 // ---- Variables
 
+/** How many empty names the note lists before "and 3 more". */
+const EMPTY_LISTED = 6;
+
+/** The names still without a value (62.4): each goes to its box; none of them blocks anything. */
+function StillEmpty({ rows, onPick }: { rows: VariableRow[]; onPick: (key: string) => void }) {
+  if (rows.length === 0) return null;
+  const more = rows.length - EMPTY_LISTED;
+  return (
+    <p className="nz-chatvar-empty" role="status">
+      <span>
+        {rows.length === 1 ? "1 value is still empty:" : `${rows.length} values are still empty:`}
+      </span>
+      {rows.slice(0, EMPTY_LISTED).map((row) => (
+        <button key={row.key} type="button" onClick={() => onPick(row.key)}>
+          {row.name.trim()}
+        </button>
+      ))}
+      {more > 0 && <span>and {more} more</span>}
+    </p>
+  );
+}
+
+/** From how many characters a name gets a line of its own. */
+const LONG_NAME = 22;
+
 function VariablesForm({ turn, part, form }: FormProps<"variables">) {
   const answer = useAnswer(turn, part);
+  const card = useRef<HTMLElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
+  const [dropping, setDropping] = useState(false);
   const [rows, setRows] = useState<VariableRow[]>(() => initialRows(form.names));
   const [show, setShow] = useState(false);
   const [report, setReport] = useState<string | null>(null);
@@ -118,6 +151,9 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "skip" | null>(null);
   const toSave = rowsToSave(rows);
+  const empty = emptyRows(rows);
+  // Forms asked by 1.4.13 and older say it in their button's words only.
+  const buttons = formButtons(rows, form.deploys ?? /deploy\s*$/i.test(form.deployLabel));
   const reason = form.reason.includes("the Agent never sees them")
     ? form.reason
     : `${form.reason} Values go straight to Nearzero; the Agent never sees them.`;
@@ -132,6 +168,29 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
     });
   };
 
+  const take = (outcome: PasteOutcome) => {
+    setRows(outcome.rows);
+    setReport(outcome.report);
+    setRowErrors({});
+    setError(null);
+  };
+
+  const readFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > ENV_FILE_MAX_BYTES) {
+      setError(`${file.name} is too large. An .env file can be up to 256 KB.`);
+      return;
+    }
+    const outcome = importEnvFile(rows, await file.text(), file.name);
+    if (outcome) take(outcome);
+    else setError(`${file.name} has no variables. Each line should be NAME=value.`);
+  };
+
+  const goTo = (key: string) => {
+    const row = card.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
+    row?.querySelector<HTMLInputElement>(".nz-chatvar-value")?.focus();
+  };
+
   const onPaste = (
     event: ClipboardEvent<HTMLInputElement>,
     key: string,
@@ -141,9 +200,7 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
     const outcome = pasteEnv(rows, text);
     if (outcome) {
       event.preventDefault();
-      setRows(outcome.rows);
-      setReport(outcome.report);
-      setRowErrors({});
+      take(outcome);
       return;
     }
     if (field === "value" && multiLineValue(text)) {
@@ -157,10 +214,6 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
     const problems = rowProblems(rows);
     if (problems.length > 0) {
       setRowErrors(Object.fromEntries(problems.map((problem) => [problem.key, problem.message])));
-      return;
-    }
-    if (toSave.length === 0) {
-      setError(`Fill in at least one value, or choose "${form.skipLabel}".`);
       return;
     }
     setBusy("save");
@@ -199,15 +252,61 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
   };
 
   return (
-    <section className="nz-chatform-card" aria-label={`Variables for ${form.service.name}`}>
+    <section
+      ref={card}
+      className="nz-chatform-card"
+      aria-label={`Variables for ${form.service.name}`}
+      data-dropping={dropping ? "true" : undefined}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(event) => {
+        setDropping(false);
+        if (event.dataTransfer.files.length === 0) return;
+        event.preventDefault();
+        void readFile(event.dataTransfer.files[0]);
+      }}
+    >
       <header className="nz-chatform-head">
         <Icon name="key" />
         <span className="nz-chatform-title">Variables for {form.service.name}</span>
+        <button
+          type="button"
+          className="nz-btn nz-btn--outline nz-chatvar-import"
+          disabled={busy !== null}
+          onClick={() => filePicker.current?.click()}
+        >
+          <Icon name="paperclip" />
+          Import .env file
+        </button>
+        <input
+          ref={filePicker}
+          type="file"
+          hidden
+          tabIndex={-1}
+          aria-hidden="true"
+          data-env-file=""
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            void readFile(file);
+          }}
+        />
       </header>
       <p className="nz-chatform-text">{reason}</p>
       <div className="nz-chatvar-rows">
         {rows.map((row) => (
-          <div key={row.key} className="nz-chatvar-row">
+          <div
+            key={row.key}
+            className="nz-chatvar-row"
+            data-row={row.key}
+            data-long={row.name.length > LONG_NAME ? "true" : undefined}
+          >
             {row.fixed ? (
               <span className="nz-chatvar-name" title={row.name}>
                 {row.name}
@@ -283,26 +382,32 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
           {report}
         </p>
       )}
+      {toSave.length > 0 && <StillEmpty rows={empty} onPick={goTo} />}
       <FormError message={error} />
       <div className="nz-chatform-actions">
-        <button
-          type="button"
-          className="nz-btn nz-btn--primary"
-          disabled={busy !== null || toSave.length === 0}
-          onClick={save}
-        >
-          {busy === "save"
-            ? "Saving…"
-            : saveLabel(form.deployLabel, toSave.length || namedCount(rows))}
-        </button>
-        <button
-          type="button"
-          className="nz-btn nz-btn--outline"
-          disabled={busy !== null}
-          onClick={skip}
-        >
-          {form.skipLabel}
-        </button>
+        {buttons.save && (
+          <button
+            type="button"
+            className="nz-btn nz-btn--primary"
+            disabled={busy !== null}
+            onClick={save}
+          >
+            {busy === "save" ? "Saving…" : buttons.save.label}
+          </button>
+        )}
+        {buttons.save?.tip && (
+          <Tip label={`What ${buttons.save.label} does`} text={buttons.save.tip} />
+        )}
+        {(buttons.skip || busy === "skip") && (
+          <button
+            type="button"
+            className="nz-btn nz-btn--outline"
+            disabled={busy !== null}
+            onClick={skip}
+          >
+            {form.skipLabel}
+          </button>
+        )}
       </div>
       <p className="nz-chatform-hint">{form.hint}</p>
     </section>
@@ -975,11 +1080,86 @@ function ServerCommandForm({ turn, part, form }: FormProps<"server_command">) {
 
 // ---- Pickers
 
+/** How often the chat asks whether the Git account is connected while its buttons show (62.2). */
+const CONNECT_ASK_MS = 4_000;
+
+/** Goes on by itself once a Git account is connected, in the window it opened or in another. */
+function useConnectWatch(turnId: string, on: boolean) {
+  const store = useStore();
+  useEffect(() => {
+    if (!on) return;
+    const ask = () => {
+      if (document.visibilityState === "visible") void store.checkConnected(turnId);
+    };
+    const timer = window.setInterval(ask, CONNECT_ASK_MS);
+    window.addEventListener("focus", ask);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", ask);
+    };
+  }, [store, turnId, on]);
+}
+
+/** The field under a picker's options (62.2, 62.3): a repository's link, a new project's name. */
+function PickerField({
+  input,
+  busy,
+  alone,
+  onUse,
+}: {
+  input: NonNullable<Of<"picker">["input"]>;
+  busy: boolean;
+  alone: boolean;
+  onUse: (text: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const id = useId();
+  const clean = text.replace(/\s+/g, " ").trim();
+  return (
+    <form
+      className="nz-picker-field"
+      data-alone={alone ? "true" : undefined}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (clean) onUse(clean);
+      }}
+    >
+      <label htmlFor={id}>{input.label}</label>
+      <div className="nz-picker-field-row">
+        <input
+          id={id}
+          className="nz-input"
+          value={text}
+          placeholder={input.placeholder}
+          maxLength={input.kind === "project_name" ? 100 : 500}
+          inputMode={input.kind === "repository_link" ? "url" : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button type="submit" className="nz-btn nz-btn--primary" disabled={busy || clean === ""}>
+          {input.button}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function PickerForm({ turn, part, form }: FormProps<"picker">) {
   const answer = useAnswer(turn, part);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const style = pickerStyle(form.purpose, form.options, form.searchable);
+  const [connecting, setConnecting] = useState(false);
+  const connects = form.purpose === "provider" && form.options.some((option) => optionHref(option));
+  useConnectWatch(turn.id, connects);
+  const style = pickerStyle(form.options);
+  const use = async (text: string) => {
+    setBusy(true);
+    setError(null);
+    const problem = await answer({ outcome: "typed", text, label: text });
+    setBusy(false);
+    if (problem) setError(problem);
+  };
   const choose = async (option: PickerOption) => {
     const href = optionHref(option);
     if (href) {
@@ -995,13 +1175,13 @@ function PickerForm({ turn, part, form }: FormProps<"picker">) {
   return (
     <section className="nz-chatform-card nz-picker" aria-label={form.title}>
       <p className="nz-chatform-title">{form.title}</p>
-      {style === "buttons" ? (
+      {form.options.length === 0 ? null : style === "buttons" ? (
         <div className="nz-picker-buttons">
           {form.options.map((option) => {
             const href = optionHref(option);
             const inner = (
               <>
-                {form.purpose === "provider" && <Icon name="git" />}
+                {form.purpose === "provider" && <Icon name={href ? "git" : "check"} />}
                 <span className="nz-picker-label">{option.label}</span>
                 {option.description && <span className="nz-picker-desc">{option.description}</span>}
               </>
@@ -1013,6 +1193,12 @@ function PickerForm({ turn, part, form }: FormProps<"picker">) {
                 href={href}
                 className="nz-btn nz-btn--outline nz-picker-option"
                 data-prefetch="false"
+                onClick={(event) => {
+                  if (!connects || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                  if (!openConnectWindow(href)) return;
+                  event.preventDefault();
+                  setConnecting(true);
+                }}
               >
                 {inner}
               </a>
@@ -1031,6 +1217,14 @@ function PickerForm({ turn, part, form }: FormProps<"picker">) {
         </div>
       ) : (
         <Dropdown options={form.options} disabled={busy} onChoose={choose} />
+      )}
+      {connecting && (
+        <p className="nz-inline-note" role="status">
+          Finish connecting in the window that opened. The Agent goes on here by itself.
+        </p>
+      )}
+      {form.input && (
+        <PickerField input={form.input} busy={busy} alone={form.options.length === 0} onUse={use} />
       )}
       <FormError message={error} />
     </section>
@@ -1170,6 +1364,32 @@ function Dropdown({
 
 // ---- One form in a turn
 
+/** What a form asked for, beside "Not answered" (62.5). */
+function askedFor(form: FormRequest): string {
+  switch (form.kind) {
+    case "variables":
+      return `Variables for ${form.service.name}`;
+    case "ssh_key":
+      return "SSH key";
+    case "task_script":
+      return "Task script";
+    case "model_key":
+      return "Model provider key";
+    case "research_key":
+      return "Deep research key";
+    case "project_name":
+      return form.label;
+    case "project_delete":
+      return "Deleting a project";
+    case "server_command":
+      return "Running a command";
+    case "picker":
+      return form.title;
+    default:
+      return "A question";
+  }
+}
+
 export function FormSlot({
   turn,
   part,
@@ -1204,7 +1424,7 @@ export function FormSlot({
         <span>
           {waitingHere
             ? `Waiting for ${authorName ?? "the person who started this session"}.`
-            : "This form was left unanswered."}
+            : `${askedFor(part.form)} · ${AGENT_MESSAGES.formUnanswered}`}
         </span>
       </p>
     );

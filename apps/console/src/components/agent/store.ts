@@ -23,8 +23,15 @@ import {
 import { moveBy, orderRequest, withSwappedPositions } from "../../lib/agent/ordering.ts";
 import { chatTime, refreshedChats } from "../../lib/agent/others.ts";
 import { reconnectDelay, SseParser } from "../../lib/agent/sse.ts";
-import { applyEvent, emptyTurn, isWorking, turnFromView } from "../../lib/agent/turn-model.ts";
+import {
+  applyEvent,
+  emptyTurn,
+  isWorking,
+  outcomeOf,
+  turnFromView,
+} from "../../lib/agent/turn-model.ts";
 import type {
+  AnsweredMessage,
   FileView,
   HomeView,
   PersonMessage,
@@ -430,7 +437,11 @@ export class AgentStore {
       }
       if (event.type === "turn.finished" || event.type === "end") {
         after.push(() => {
-          this.#patchSession(this.state.chat.id, { state: "idle", liveTurnId: null });
+          this.#patchSession(this.state.chat.id, {
+            state: "idle",
+            outcome: outcomeOf(updated),
+            liveTurnId: null,
+          });
           void this.refreshList(true);
         });
       }
@@ -1115,9 +1126,9 @@ export class AgentStore {
     const sessionId = this.state.chat.id;
     this.#setChat({ turns: [...this.state.chat.turns, pending] });
     this.#set({ follow: this.state.follow + 1 });
-    let sent: SentMessage;
+    let sent: SentMessage | AnsweredMessage;
     try {
-      sent = await agentApi<SentMessage>(
+      sent = await agentApi<SentMessage | AnsweredMessage>(
         "POST",
         sessionId ? `/agent/sessions/${encodeURIComponent(sessionId)}/messages` : "/agent/messages",
         body.retryOf ? { text: "", retryOf: body.retryOf, deepResearch: body.deepResearch } : body,
@@ -1137,6 +1148,14 @@ export class AgentStore {
     }
     if (this.state.chat.id !== sessionId) return;
     const stopRequested = this.#stopWhenAccepted.delete(pendingId);
+    if ("answered" in sent) {
+      // It answered the question that waited: the words show there, and the same turn goes on.
+      this.#setChat({ turns: this.state.chat.turns.filter((turn) => turn.id !== pendingId) });
+      this.#goOn(sent.turn.id);
+      this.#set({ follow: this.state.follow + 1 });
+      if (stopRequested) void this.#postStop(sent.turn.id);
+      return;
+    }
     const accepted: TurnModel = {
       ...emptyTurn(sent.turn.id, sent.message, true),
       deepResearch: body.deepResearch,
@@ -1145,7 +1164,12 @@ export class AgentStore {
         : { kind: "thinking", label: "Thinking" },
       workingSince: Date.now(),
     };
-    const session = { ...sent.session, state: "working" as const, liveTurnId: sent.turn.id };
+    const session = {
+      ...sent.session,
+      state: "working" as const,
+      outcome: null,
+      liveTurnId: sent.turn.id,
+    };
     const listed = this.state.sessions.some((item) => item.id === session.id);
     this.#set({
       chat: {
@@ -1205,22 +1229,41 @@ export class AgentStore {
         `/agent/turns/${encodeURIComponent(turnId)}/forms/${encodeURIComponent(formId)}`,
         answer,
       );
-      if (reply.turn.id !== turnId) {
-        this.#replaceTurn(turnId, reply.turn.id);
-      } else if (this.#follower?.turnId !== turnId) {
-        const turn = this.state.chat.turns.find((item) => item.id === turnId);
-        this.#follow(turnId, turn?.lastEventId ?? `${turnId}:0`);
-      }
-      this.#updateTurn(reply.turn.id, (turn) => ({
-        ...turn,
-        state: "working",
-        live: true,
-        status: { kind: "thinking", label: "Thinking" },
-      }));
-      this.#patchSession(this.state.chat.id, { state: "working" });
+      if (reply.turn.id !== turnId) this.#replaceTurn(turnId, reply.turn.id);
+      this.#goOn(reply.turn.id);
       return null;
     } catch (error) {
       return error instanceof ApiError ? error.message : failureWords(error);
+    }
+  }
+
+  /** A turn that waited works again: its stream is followed from the last event seen. */
+  #goOn(turnId: string): void {
+    if (this.#follower?.turnId !== turnId) {
+      const turn = this.state.chat.turns.find((item) => item.id === turnId);
+      this.#follow(turnId, turn?.lastEventId ?? `${turnId}:0`);
+    }
+    this.#updateTurn(turnId, (turn) => ({
+      ...turn,
+      state: "working",
+      live: true,
+      status: { kind: "thinking", label: "Thinking" },
+    }));
+    this.#patchSession(this.state.chat.id, { state: "working", outcome: null });
+  }
+
+  /** Whether a Git account was connected meanwhile (62.2): the Agent then goes on by itself. */
+  async checkConnected(turnId: string): Promise<void> {
+    const sessionId = this.state.chat.id;
+    if (!sessionId || this.readOnly()) return;
+    try {
+      const { resumed } = await agentApi<{ resumed: boolean }>(
+        "POST",
+        `/agent/sessions/${encodeURIComponent(sessionId)}/connected`,
+      );
+      if (resumed && this.state.chat.id === sessionId) this.#goOn(turnId);
+    } catch {
+      // Asked again in a few seconds; the buttons stay.
     }
   }
 

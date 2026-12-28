@@ -789,12 +789,14 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect(await page.evaluate(() => (window as unknown as { __domains?: number }).__domains)).toBe(
       1,
     );
-    // The card's own buttons still work here: "DNS record" opens the host's record.
+    // The card opens here too, and a server in it opens its record.
+    await automatic.locator("#nz-automatic-title").click();
     const host = automatic.locator("[data-auto-row]").first();
-    if (await host.locator("[data-address-toggle]").isVisible()) {
-      await host.locator("[data-address-toggle]").click();
-      await host.locator(".nz-address-record").waitFor();
+    await host.locator("summary").waitFor();
+    if (!(await host.locator(".nz-address-record").isVisible())) {
+      await host.locator("summary").click();
     }
+    await host.locator(".nz-address-record").waitFor();
 
     // Arrow keys move and choose.
     await tab(/Automatic hostnames/).focus();
@@ -970,6 +972,10 @@ describe("deploys, domains, servers and deployments, end to end", () => {
             const row = target.locator(`[data-hostname-row="${added.hostname.id}"]`);
             await row.waitFor();
             const label = `${theme} ${width}px`;
+            // Phones have the refresh button alone, so nothing is on top of the title (62.10).
+            const head = target.locator(".nz-domains-head");
+            expect(await head.locator("[data-hostnames-refresh]").isVisible(), label).toBe(true);
+            expect(await head.locator(".nz-refreshed").isVisible(), label).toBe(width >= 640);
             const measured = await target.evaluate((id) => {
               const shown = (element: Element) => {
                 const rect = element.getBoundingClientRect();

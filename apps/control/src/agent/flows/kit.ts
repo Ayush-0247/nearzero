@@ -5,6 +5,7 @@ import {
   type AgentPolicy,
   AppError,
   type FormRequest,
+  type PickerInput,
   stripInternalIds,
 } from "@nearzero/shared";
 import { recordAudit } from "../../audit/audit.ts";
@@ -189,10 +190,6 @@ export async function audit(
   await auditAgent(run.ctx, capability, target, input, ref);
 }
 
-/**
- * A picker (spec 19.8): more than 8 options, and every repository or branch list, show as a
- * searchable dropdown.
- */
 /** Branch names with the default branch first, then the others in the host's order (32.30). */
 export function defaultFirst(names: string[], defaultBranch: string | null): string[] {
   if (!defaultBranch || !names.includes(defaultBranch)) return names;
@@ -222,26 +219,37 @@ export function branchPicker(
     wanted
       ? `${fullName} has no branch called "${wanted}". Which branch should I ${verb}?`
       : `Which branch of ${fullName} should I ${verb}?`,
-    defaultFirst(names, defaultBranch)
-      .slice(0, 200)
-      .map((name) => ({
-        value: name,
-        label: name,
-        ...(name === defaultBranch ? { description: "Default branch" } : {}),
-      })),
+    branchOptions(names, defaultBranch),
   );
 }
 
+/** The branches of a branch picker, the default first and marked (32.30). */
+export function branchOptions(names: string[], defaultBranch: string | null) {
+  return defaultFirst(names, defaultBranch)
+    .slice(0, 200)
+    .map((name) => ({
+      value: name,
+      label: name,
+      ...(name === defaultBranch ? { description: "Default branch" } : {}),
+    }));
+}
+
+/**
+ * A picker (spec 19.8, 62.1): up to 8 options show as buttons whatever is asked, more as a
+ * searchable dropdown. `input` is a field in the same card for an answer that isn't listed.
+ */
 export function picker(
   purpose: Extract<FormRequest, { kind: "picker" }>["purpose"],
   title: string,
   options: Extract<FormRequest, { kind: "picker" }>["options"],
+  input?: PickerInput,
 ): Extract<FormRequest, { kind: "picker" }> {
   return {
     kind: "picker",
     purpose,
     title,
     options,
-    searchable: options.length > 8 || purpose === "repository" || purpose === "branch",
+    searchable: options.length > 8,
+    ...(input ? { input } : {}),
   };
 }

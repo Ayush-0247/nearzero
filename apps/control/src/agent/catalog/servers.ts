@@ -1,5 +1,6 @@
 import {
   ACCESS_MESSAGES,
+  AppError,
   createServerRequestSchema,
   HOST_NOT_A_DEPLOY_TARGET,
   portNumberSchema,
@@ -34,6 +35,7 @@ import { defineCapability } from "../capability.ts";
 import { type AgentContext, InputRefusal, requirePolicy } from "../context.ts";
 import { matchByName, ResolveFailure, resolveServer } from "../resolve.ts";
 import { asRequest, count, nameRef, sleep } from "./common.ts";
+import { accountFor, namedAccount, readyAccounts } from "./git-accounts.ts";
 
 /** Spec 20.9 (servers), 20.10 (SSH keys), 20.11 (Git providers). */
 
@@ -696,21 +698,6 @@ export const deleteSshKeyCapability = defineCapability({
 
 // ---- Git providers (spec 20.11)
 
-async function findProvider(ctx: AgentContext, ref: string | undefined) {
-  const providers = (await usableProviders(ctx.services, ctx.actor)).filter((item) => item.ready);
-  if (!ref && providers.length === 1) return providers[0] as (typeof providers)[number];
-  const match = matchByName(providers, ref ?? "");
-  if (match.kind !== "one") {
-    throw new ResolveFailure(
-      providers.length === 0
-        ? "No Git provider is connected and ready. Connect one in Settings → Git providers."
-        : `Say which Git provider to use${ref ? `; none matches "${ref}"` : ""}.`,
-      providers.map((item) => `${item.name} (${item.kindLabel})`),
-    );
-  }
-  return match.item;
-}
-
 export const listGitProvidersCapability = defineCapability({
   name: "list_git_providers",
   area: "git",
@@ -744,7 +731,7 @@ export const listRepositoriesCapability = defineCapability({
   name: "list_repositories",
   area: "git",
   description:
-    "List a connected provider's repositories (most recently changed first, up to 200), optionally searching owner/name.",
+    "List repositories the person's connected Git accounts can see (most recently changed first, up to 200 for each account), optionally searching owner/name. Without a provider, every connected account is read. For looking something up: to deploy a repository, call deploy_repository instead, which shows the list to pick from.",
   input: z.object({
     provider: z.string().trim().max(200).optional(),
     search: z.string().trim().max(100).optional(),
@@ -754,20 +741,51 @@ export const listRepositoriesCapability = defineCapability({
   label: { running: "Listing repositories", done: "Listed repositories" },
   startTarget: (input) => input.search ?? input.provider ?? "",
   async run(ctx, input) {
-    const provider = await findProvider(ctx, input.provider);
-    const list = await listRepositories(ctx.services, ctx.actor, provider.id, input.search ?? "");
+    const accounts = await readyAccounts(ctx);
+    const named = namedAccount(accounts, input.provider);
+    // Several accounts and none named: all of them, never a question back (62.1).
+    const read = await Promise.all(
+      (named ? [named] : accounts).map(async (account) => {
+        try {
+          const list = await listRepositories(
+            ctx.services,
+            ctx.actor,
+            account.id,
+            input.search ?? "",
+          );
+          return { account, list, problem: null };
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          return { account, list: null, problem: error.message };
+        }
+      }),
+    );
+    const failed = read.filter((item) => item.problem !== null);
+    if (failed.length === read.length) {
+      throw new AppError("conflict", failed[0]?.problem ?? "The repositories couldn't be read.");
+    }
+    const total = new Set(
+      read.flatMap((item) => item.list?.repositories.map((repo) => repo.fullName) ?? []),
+    ).size;
     return {
-      target: count(list.repositories.length, "repository", "repositories"),
+      target: count(total, "repository", "repositories"),
       result: {
-        provider: provider.name,
-        repositories: list.repositories.map((repo) => ({
-          fullName: repo.fullName,
-          private: repo.private,
-          defaultBranch: repo.defaultBranch,
+        ...(input.provider && !named
+          ? { providerNote: `No Git account is called "${input.provider}", so all were read.` }
+          : {}),
+        accounts: read.map(({ account, list, problem }) => ({
+          provider: account.name,
+          account: account.account,
+          ...(problem ? { problem } : {}),
+          repositories: (list?.repositories ?? []).map((repo) => ({
+            fullName: repo.fullName,
+            private: repo.private,
+            defaultBranch: repo.defaultBranch,
+          })),
+          truncated: list?.truncated ?? false,
         })),
-        truncated: list.truncated,
         note:
-          list.repositories.length === 0
+          total === 0
             ? "No repositories: the person may need to grant the provider's app access to repositories."
             : null,
       },
@@ -788,7 +806,7 @@ export const listBranchesCapability = defineCapability({
   label: { running: "Listing branches", done: "Listed branches" },
   startTarget: (input) => input.repository,
   async run(ctx, input) {
-    const provider = await findProvider(ctx, input.provider);
+    const provider = await accountFor(ctx, input.provider, input.repository);
     const list = await listBranches(ctx.services, ctx.actor, provider.id, input.repository);
     return {
       target: input.repository,
@@ -819,7 +837,7 @@ export const inspectRepositoryCapability = defineCapability({
   label: { running: "Inspecting repository", done: "Inspected repository" },
   startTarget: (input) => input.repository,
   async run(ctx, input) {
-    const provider = await findProvider(ctx, input.provider);
+    const provider = await accountFor(ctx, input.provider, input.repository);
     await getRepository(ctx.services, ctx.actor, provider.id, input.repository);
     const inspected = await inspectRepository(ctx.services, ctx.actor, provider.id, {
       repository: input.repository,

@@ -254,7 +254,9 @@ export function domainRoutes(services: ControlServices): Hono<AppEnv> {
 
   app.get("/services/:id/hostnames", async (c) => {
     const actor = await workspaceActorFor(c, services);
-    return c.json(await serviceHostnames(services, actor, c.req.param("id")));
+    // `?check=1`: those whose DNS or certificate is still on its way are looked at again now.
+    const check = c.req.query("check") === "1";
+    return c.json(await serviceHostnames(services, actor, c.req.param("id"), { check }));
   });
 
   // The new-application page's Domain preview (spec 6.1), before the app exists.

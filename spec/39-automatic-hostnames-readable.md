@@ -4,6 +4,8 @@ The owner's request after 1.4.3, with a screenshot of Domains → Hostnames → 
 
 This changes how 32.3's panel and the server dialog's app address card look; what each status says and when Check again appears are as 32.3 has them.
 
+On the Domains page the panel and each server in it became dropdowns after 1.4.13 ([62](62-an-agent-that-keeps-asking.md) 62.10). What the rows say, their order and the server dialog are as below.
+
 ## 39.1 The panel's head
 
 - **Title:** "DNS for each server", since the tab already says "Automatic hostnames". Beside it, an ⓘ holds what the old description said: every app gets its own hostname with HTTPS, and one DNS record per server covers all of its apps.

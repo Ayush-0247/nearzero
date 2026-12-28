@@ -514,7 +514,7 @@ describe("the model's Git URL action is checked like a pasted link (31d R4-01)",
     expect(publicHost.calls).toEqual([]);
   });
 
-  test("without a branch, a repository with several creates nothing and the model is told to ask (32.30)", async () => {
+  test("without a branch, a repository with several creates nothing until the person picks one (32.30, 62.1)", async () => {
     usePublicHost();
     const browser = await owner();
     await connectGithub(browser);
@@ -524,35 +524,38 @@ describe("the model's Git URL action is checked like a pasted link (31d R4-01)",
     a.model.queue.push(
       call("create_app_from_git_url", {
         project: "shop",
-        name: "web",
-        url: "https://github.com/acme/web",
-        server: "prod-1",
-      }),
-      call("create_app_from_git_url", {
-        project: "shop",
         name: "site",
         url: "https://github.com/acme/site",
         server: "prod-1",
       }),
+      // The account isn't named either: the one that sees the repository is used.
       call("create_app_from_provider", {
         project: "shop",
         name: "api",
-        provider: "GitHub",
         repository: "acme/web",
         server: "prod-1",
       }),
-      say("Which branch?"),
+      say("Both are there."),
     );
-    const sent = await send(browser, "create web, site and api in shop on port 3000");
-    await waitClosed(a.db, sent.turn.id);
+    const sent = await send(browser, "create site and api in shop on port 3000");
+    const site = await nextForm(sent.turn.id);
+    expect(site.form).toMatchObject({
+      kind: "picker",
+      purpose: "branch",
+      title: "Which branch of acme/site should I deploy?",
+      options: [
+        { value: "master", label: "master", description: "Default branch" },
+        { value: "dev", label: "dev" },
+      ],
+    });
     expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
-    const told = JSON.stringify(a.model.turns.at(-1)?.body.messages);
-    expect(told).toContain(
-      "Ask the person which branch of acme/web to deploy. Its default branch is main. Nothing was created.",
-    );
-    expect(told).toContain(
-      "Ask the person which branch of acme/site to deploy. Its default branch is master. Nothing was created.",
-    );
+    await answer(browser, sent.turn.id, site.formId, { outcome: "chosen", option: "dev" });
+    const api = await nextForm(sent.turn.id, site.formId);
+    expect(api.form.title).toBe("Which branch of acme/web should I deploy?");
+    await answer(browser, sent.turn.id, api.formId, { outcome: "chosen", option: "main" });
+    await waitClosed(a.db, sent.turn.id);
+    const made = await a.db.selectFrom("service").select("name").orderBy("name").execute();
+    expect(made.map((row) => row.name)).toEqual(["api", "site"]);
   });
 
   test("a public repository no account can see is created on the branch the person chose", async () => {
@@ -888,17 +891,31 @@ describe("servers that aren't set up take nothing (31d G4-03)", () => {
     expect(await a.db.selectFrom("deployment").select("id").execute()).toEqual([]);
   });
 
-  test("the guided import with a named server that isn't set up creates nothing", async () => {
+  test("the guided import with a named server that isn't set up creates nothing, and offers one that is", async () => {
     usePublicHost();
     publicHost.refs = { kind: "public", defaultBranch: "main", branches: ["main"] };
     const browser = await owner();
     await readyServer(browser, "edge-2", "not_started");
+    const other = await readyServer(browser, "edge-1");
     const sent = await send(browser, "deploy https://github.com/acme/web on edge-2");
-    await waitClosed(a.db, sent.turn.id);
+    const wait = await nextForm(sent.turn.id);
     expect(textOf((await savedEvents(a.db, sent.turn.id)) as Saved[])).toContain(
       'Server "edge-2" isn\'t ready for deployments',
     );
+    expect(wait.form.title).toBe("edge-2 isn't ready yet");
+    expect(wait.form.options.map((option: { label: string }) => option.label)).toEqual([
+      "Check again",
+      "Open Servers",
+      "Use edge-1",
+    ]);
     expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
+    await answer(browser, sent.turn.id, wait.formId, { outcome: "chosen", option: other });
+    await nextForm(sent.turn.id, wait.formId);
+    expect(await a.db.selectFrom("service").select("server_id").execute()).toEqual([
+      { server_id: other },
+    ]);
+    await browser.post(`/agent/turns/${sent.turn.id}/stop`);
+    await waitClosed(a.db, sent.turn.id);
   });
 });
 
@@ -977,7 +994,7 @@ describe("after setup, the Agent gives the server's app-address guide (31d G4-04
 });
 
 describe("the model finishes the job (31d G4-05)", () => {
-  test("the built-in rules ask it to fix and redeploy, prefer a connected account, and report pushes", () => {
+  test("the built-in rules ask it to fix and redeploy, to ask with buttons, and to report pushes", () => {
     const prompt = systemPrompt({
       personName: "Olivia",
       role: "owner",
@@ -991,7 +1008,9 @@ describe("the model finishes the job (31d G4-05)", () => {
       operatorText: null,
     });
     expect(prompt).toContain("Finish the job. When a deploy fails, read its log");
-    expect(prompt).toContain("prefer a connected Git account that can see it");
+    expect(prompt).toContain("To deploy or import from Git, call deploy_repository at once");
+    expect(prompt).toContain("for the second and tenth deployment in a chat, call it again");
+    expect(prompt).toContain("Never only write the question as text");
     expect(prompt).toContain("ask for the variables its example env file lists");
     expect(prompt).toContain("set it up first with run_server_setup");
     expect(prompt).toContain("check how pushes reach it (read_push_deploys)");

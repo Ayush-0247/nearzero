@@ -210,6 +210,36 @@ describe("a member given only Norwood sees and uses only Norwood (32.11)", () =>
     expect(ids((await owner.get("/servers")).body.servers)).toEqual(sorted([norwood, summerfield]));
   });
 
+  test("spec 62.9: a server says what runs on it, only what the person may see", async () => {
+    const listed = await owner.get(`/servers/${norwood}/services`);
+    expect(listed.status).toBe(200);
+    expect(listed.body.services).toEqual([
+      {
+        id: expect.any(String),
+        name: "web",
+        kind: "redis",
+        project: { id: projectId, name: "Shop" },
+        environment: { id: expect.any(String), name: "development" },
+        status: "idle",
+        live: null,
+      },
+    ]);
+    expect((await owner.get("/servers/host/services")).body.services).toEqual([]);
+    const theirs = await asMember("get", `/servers/${norwood}/services`);
+    expect(theirs.body.services.map((service: { name: string }) => service.name)).toEqual(["web"]);
+    // The Nearzero host is the administrators', as its metrics are.
+    expect((await asMember("get", "/servers/host/services")).status).toBe(403);
+
+    // Someone given the server but no project sees none of them.
+    const outsider = await addMember(harness, owner, "leo@example.com", {
+      capabilities: [],
+      scope: { allProjects: false, projectIds: [], serverIds: [norwood] },
+    });
+    const none = await outsider.get(`/servers/${norwood}/services`);
+    expect(none.status).toBe(200);
+    expect(none.body.services).toEqual([]);
+  });
+
   test("Summerfield' address and every API route under it answer 404, like an unknown server", async () => {
     const routes: [Parameters<typeof asMember>[0], string, object?][] = [
       ["get", `/servers/${summerfield}`],
@@ -217,6 +247,7 @@ describe("a member given only Norwood sees and uses only Norwood (32.11)", () =>
       ["delete", `/servers/${summerfield}`],
       ["post", `/servers/${summerfield}/join-command`],
       ["post", `/servers/${summerfield}/runner/revoke`],
+      ["get", `/servers/${summerfield}/services`],
       ["get", `/servers/${summerfield}/runner`],
       ["get", `/servers/${summerfield}/metrics`],
       ["get", `/servers/${summerfield}/containers`],

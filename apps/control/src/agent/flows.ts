@@ -3,10 +3,10 @@ import type { AgentContext } from "./context.ts";
 import { createProjectFlow } from "./flows/create-project.ts";
 import { deleteProjectFlow } from "./flows/delete-project.ts";
 import { deployNameFlow } from "./flows/deploy-name.ts";
-import { CONNECT_RETURN_MS, gitImportFlow } from "./flows/git-import.ts";
-import { gitLinkFlow } from "./flows/git-link.ts";
+import { CONNECT_RETURN_MS } from "./flows/git-import.ts";
 import type { FlowModule, FlowName, FlowResult, FlowRun } from "./flows/kit.ts";
 import { type Intent, intentOf, splitClauses } from "./flows/parse.ts";
+import { gitImportFlow, gitLinkFlow } from "./flows/source.ts";
 import type { ModelItem } from "./history.ts";
 
 /**
@@ -182,14 +182,22 @@ export async function startGuided(host: GuidedHost): Promise<GuidedOutcome> {
   // Declined before showing anything: the model answers the whole message as usual.
   if (result.kind === "model") return { kind: "none" };
   await host.saveQuestion();
-  const state: GuidedState = {
-    v: 1,
-    queue: clauses.slice(1),
-    current: null,
-    done: [],
-    connectUntil: null,
-  };
+  const state = newState(clauses.slice(1));
   return settle(host, run, flush, state, intent.flow, clauses[0] as string, result);
+}
+
+function newState(queue: string[]): GuidedState {
+  return { v: 1, queue, current: null, done: [], connectUntil: null };
+}
+
+/**
+ * The model asked for the guided steps (62.1): they start with what it passed on, and look and
+ * work the same as for a message they took themselves.
+ */
+export async function startGuidedIntent(host: GuidedHost, intent: Intent): Promise<GuidedOutcome> {
+  const { run, flush } = runFor(host);
+  const result = await FLOWS[intent.flow].start(run, flowInput(intent));
+  return settle(host, run, flush, newState([]), intent.flow, host.message, result);
 }
 
 /** A form of a guided flow was answered: the flow continues where it waited. */

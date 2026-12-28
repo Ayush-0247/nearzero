@@ -38,6 +38,8 @@ export interface SessionView {
   author: { id: string; name: string };
   position: number;
   state: "idle" | "working" | "waiting";
+  /** How its last answer ended (62.6); null while one runs. */
+  outcome: "finished" | "failed" | "stopped" | "permission" | null;
   liveTurnId: string | null;
   lastMessageAt: string | null;
   createdAt: string;
@@ -113,6 +115,13 @@ export interface SessionDetail {
 export interface SentMessage {
   session: SessionView;
   message: PersonMessage;
+  turn: { id: string; lastEventId: string };
+}
+
+/** A message that was the answer to the form that waited: the same turn goes on (62.1). */
+export interface AnsweredMessage {
+  session: SessionView;
+  answered: { formId: string };
   turn: { id: string; lastEventId: string };
 }
 

@@ -45,6 +45,7 @@ import { hostTakesServices } from "../services/placement.ts";
 import type { ControlServices } from "../services.ts";
 import { hostView, listHostAllowances, setHostAllowance, setHostDeploys } from "./host.ts";
 import { createServer, getServer, listServers, loadView, updateServer } from "./servers.ts";
+import { serverServices } from "./services.ts";
 import { sshTerminal } from "./ssh-terminal.ts";
 import { reachableContainer, resolveRouteTarget, resolveTarget, type Target } from "./targets.ts";
 
@@ -248,6 +249,12 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
     const id = c.req.param("id");
     if (id === HOST_TARGET) return c.json({ host: await hostView(services, actor) });
     return c.json({ server: await getServer(services, actor, id) });
+  });
+
+  /** What runs on it, for its window (spec 62.9). */
+  app.get("/servers/:id/services", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ services: await serverServices(services, actor, c.req.param("id")) });
   });
 
   app.patch("/servers/:id", async (c) => {

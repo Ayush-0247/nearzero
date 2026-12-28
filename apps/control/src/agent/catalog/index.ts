@@ -1,5 +1,6 @@
 import type { AnyCapability } from "../capability.ts";
 import { appCapabilities } from "./apps.ts";
+import { askingCapabilities } from "./asking.ts";
 import { deployCapabilities } from "./deploys.ts";
 import { netCheckCapabilities } from "./net-checks.ts";
 import { previewCapabilities } from "./previews.ts";
@@ -16,6 +17,7 @@ import { taskCapabilities } from "./tasks.ts";
  * rows whose module isn't finished answer that they aren't available yet (see `pending`).
  */
 const CATALOG: readonly AnyCapability[] = [
+  ...askingCapabilities,
   ...projectCapabilities,
   ...appCapabilities,
   readServiceCapability,

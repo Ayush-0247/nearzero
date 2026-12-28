@@ -6,6 +6,9 @@ import { type Browser, type BrowserContext, chromium, type Page } from "playwrig
 import { generateKeyPair } from "../../control/src/ssh-keys/format.ts";
 import { phoneProblems } from "../sweep/phone.ts";
 import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts";
+import { addFakeServer } from "../test-support/fake-runner-link.ts";
+import { type FakeGitea, startFakeGitea } from "../test-support/git-seed.ts";
+import { serviceOnHost } from "../test-support/servers.ts";
 import { ApiSession } from "../test-support/stack.ts";
 
 /**
@@ -18,7 +21,8 @@ import { ApiSession } from "../test-support/stack.ts";
  * - the variables form saves straight to the service, and no stored message, model request or
  *   audit record holds the values;
  * - the permission card's "Allow and continue";
- * - a Git import with no provider: Connect links that come back to the chat's own address;
+ * - a Git import with no provider: Connect links that come back to the chat's own address, and
+ *   connecting in a small window of its own, after which the chat goes on by itself (62.2);
  * - attachments (a text file, a refused env file);
  * - renaming, moving (menu and drag) and deleting sessions;
  * - the phone slide-over, with the chat behind it out of reach of pointer, keys and screen
@@ -40,6 +44,7 @@ const ADMIN_URL =
   "postgres://nearzero:nearzero-dev@127.0.0.1:55440/nearzero";
 
 let agent: AgentStack;
+let gitea: FakeGitea;
 let browser: Browser;
 let page: Page;
 let base = "";
@@ -246,6 +251,7 @@ beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
   const dev = process.env.E2E_CONSOLE === "dev";
   if (!dev && process.env.E2E_SKIP_BUILD !== "1") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  gitea = startFakeGitea();
   agent = await startAgentStack({ console: dev ? "dev" : "built", label: "e2e" });
   base = agent.stack.consoleUrl;
   agentPath = `/${agent.workspace}/dashboard/agent`;
@@ -256,6 +262,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await agent?.stop();
+  gitea?.stop();
 }, 300_000);
 
 describe("the Agent chat", () => {
@@ -419,6 +426,20 @@ describe("the Agent chat", () => {
     ).toBe("Waiting for the variables");
     const values = form.locator(".nz-chatvar-value");
     expect(await values.first().getAttribute("type")).toBe("password");
+    // Which buttons there are says where the form stands (spec 62.4): nothing filled in, some of
+    // it, and all of it. This one saves without a deploy.
+    const buttons = () => form.locator(".nz-chatform-actions .nz-btn").allTextContents();
+    expect(await buttons()).toEqual(["Go on without them"]);
+    await values.nth(1).fill("half");
+    expect(await buttons()).toEqual(["Save anyway", "Go on without them"]);
+    expect(await form.locator(".nz-chatvar-empty").textContent()).toBe(
+      "1 value is still empty:DATABASE_URL",
+    );
+    await form.getByRole("button", { name: "What Save anyway does" }).waitFor();
+    // Its name leads to its field.
+    await form.locator(".nz-chatvar-empty button").click();
+    expect(await values.first().evaluate((node) => node === document.activeElement)).toBe(true);
+    await values.nth(1).fill("");
     // A pasted env file fills the rows and reports by line number only.
     await values.first().focus();
     await page.evaluate(() => {
@@ -440,8 +461,9 @@ describe("the Agent chat", () => {
     expect(await form.locator(".nz-chatvar-counter").textContent()).toBe("3 of 3 set");
     await form.locator("button", { hasText: "Show values" }).click();
     expect(await values.first().getAttribute("type")).toBe("text");
+    expect(await buttons()).toEqual(["Save"]);
     await page.screenshot({ path: resolve(SHOTS, "e2e-variables-form.png") });
-    await form.locator("button", { hasText: "Save 3 variables" }).click();
+    await form.locator("button", { hasText: /^Save$/ }).click();
     await page
       .locator(".nz-chatform-done", { hasText: "Saved 3 variables" })
       .waitFor({ timeout: 90_000 });
@@ -464,6 +486,39 @@ describe("the Agent chat", () => {
     }
     // The page forgot them too.
     expect(await page.content()).not.toContain("MARKER-");
+  }, 300_000);
+
+  test("spec 62.4: an .env file fills the form, and the deploy can go on without the rest", async () => {
+    await open(page);
+    await send(page, "Set the variables for web and deploy it");
+    const form = page.locator(".nz-chatform-card", { hasText: "Variables for web" });
+    await form.waitFor({ timeout: 90_000 });
+    const buttons = () => form.locator(".nz-chatform-actions .nz-btn").allTextContents();
+    expect(await buttons()).toEqual(["Deploy without them"]);
+    await form.locator("[data-env-file]").setInputFiles({
+      name: ".env.production",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from("# the shop\nAPI_TOKEN=tok-MARKER-FILE-2290\nLOG_LEVEL=info\n"),
+    });
+    await form.locator(".nz-inline-note").waitFor();
+    expect(await form.locator(".nz-inline-note").textContent()).toContain(
+      "Filled 1 value and added 1 variable from .env.production.",
+    );
+    expect(await form.locator(".nz-chatvar-empty").textContent()).toBe(
+      "1 value is still empty:DATABASE_URL",
+    );
+    expect(await buttons()).toEqual(["Deploy anyway", "Deploy without them"]);
+    // With every value in, there is only Deploy.
+    const first = form.locator(".nz-chatvar-value").first();
+    await first.fill("postgres://db/app");
+    expect(await buttons()).toEqual(["Deploy"]);
+    await first.fill("");
+    await form.getByRole("button", { name: "Deploy anyway", exact: true }).click();
+    await page
+      .locator(".nz-chatform-done", { hasText: "Saved 2 variables" })
+      .waitFor({ timeout: 90_000 });
+    await lastTurnDone(page);
+    expect(await everythingStored()).not.toContain("MARKER-FILE-2290");
   }, 300_000);
 
   test("the permission card: Allow and continue", async () => {
@@ -520,6 +575,63 @@ describe("the Agent chat", () => {
       "Deploy a Git repository",
     );
     await other.context.close();
+  }, 300_000);
+
+  test("spec 62.2, 62.3: connecting in its own window, the chat goes on by itself to a project of the person's own", async () => {
+    await open(page);
+    await page.locator(".nz-starter", { hasText: "Deploy a Git repository" }).click();
+    const connect = page.locator("a.nz-picker-option", { hasText: "Connect Gitea" });
+    await connect.waitFor({ timeout: 90_000 });
+    // The other way in is right there: the link of a public repository.
+    await page.getByLabel("Or paste the link of a public repository").waitFor();
+    const at = page.url();
+    const [popup] = await Promise.all([page.waitForEvent("popup"), connect.click()]);
+    watch(popup);
+    const dialog = popup.locator("#nz-git-connect-gitea");
+    await dialog.waitFor({ state: "visible", timeout: 60_000 });
+    await dialog.locator('input[name="name"]').fill("Team Gitea");
+    await dialog.locator('input[name="url"]').fill(gitea.base);
+    await dialog.locator('input[name="clientId"]').fill(gitea.hosts.gitea.clientId);
+    await dialog.locator('input[name="clientSecret"]').fill(gitea.hosts.gitea.clientSecret);
+    await Promise.all([
+      popup.waitForEvent("close", { timeout: 60_000 }),
+      dialog.getByRole("button", { name: "Save and connect" }).click(),
+    ]);
+    // Nothing was pressed in the chat: it saw the account and asks for the repository.
+    await page.getByText("Connected Team Gitea", { exact: true }).waitFor({ timeout: 30_000 });
+    expect(page.url()).toBe(at);
+    const repository = page.locator(".nz-picker", { hasText: "Choose the repository to deploy" });
+    await repository.getByRole("button", { name: "team/web" }).click();
+    const branch = page.locator(".nz-picker", { hasText: "Which branch of team/web" });
+    await branch.getByRole("button", { name: "main" }).click();
+    // The project: one that is there, one named after the repository, or a name of their own.
+    const name = page.getByLabel("Or a new project with a name of your own");
+    await name.waitFor({ timeout: 90_000 });
+    await page.screenshot({ path: resolve(SHOTS, "e2e-new-project.png") });
+    await name.fill("Night Owl");
+    await page.getByRole("button", { name: "Create project", exact: true }).click();
+    await page.locator(".nz-bubble", { hasText: "Night Owl" }).waitFor({ timeout: 90_000 });
+    // Nothing is ready to take it: what was picked waits, and goes on once a server is (62.1).
+    const server = page.locator(".nz-picker", { hasText: "No server is ready yet" });
+    await server.getByRole("link", { name: "Open Servers" }).waitFor({ timeout: 90_000 });
+    await page.screenshot({ path: resolve(SHOTS, "e2e-no-server.png") });
+    const made = async () =>
+      (await agent.owner.call<{ projects: { name: string }[] }>("GET", "/projects")).projects.some(
+        (project) => project.name === "Night Owl",
+      );
+    expect(await made()).toBe(false);
+    const norwood = await addFakeServer(agent.stack.controlUrl, agent.owner, { name: "Norwood" });
+    try {
+      await server.getByRole("button", { name: "Check again" }).click();
+      const deadline = Date.now() + 60_000;
+      while (!(await made()) && Date.now() < deadline) await Bun.sleep(200);
+      expect(await made()).toBe(true);
+      if ((await page.locator("[data-stop]").count()) > 0) {
+        await page.locator("[data-stop]").click();
+      }
+    } finally {
+      await norwood.close();
+    }
   }, 300_000);
 
   test("attachments: a text file uploads, an env file is refused with its reason", async () => {
@@ -723,8 +835,14 @@ describe("the Agent chat", () => {
     expect(before.length).toBeGreaterThanOrEqual(10);
     expect(before.map((control) => control.name)).toContain("Chat history");
     // The turn's three steps, each its own line in one list (spec 35.2).
-    for (const step of ["Listed projects1 project", "Listed servers1 server", "Read projectShop"]) {
-      expect(before.map((control) => control.name)).toContain(step);
+    // How many projects and servers there are is up to the tests before this one.
+    const names = before.map((control) => control.name).join("\n");
+    for (const step of [
+      /^Listed projects\d+ projects?$/m,
+      /^Listed servers\d+ servers?$/m,
+      /^Read projectShop$/m,
+    ]) {
+      expect(names).toMatch(step);
     }
     expect(before.filter((c) => !(c.pointer && c.keyboard && c.screenReader))).toEqual([]);
 
@@ -1044,6 +1162,49 @@ describe("the Agent chat", () => {
       await mine.context.close();
       await theirs.context.close();
     }
+  }, 300_000);
+
+  test("two services of one name are asked about with buttons; a name that isn't there is no failure (spec 62.1)", async () => {
+    const blog = await agent.owner.call<{ environmentId: string }>("POST", "/projects", {
+      name: "Blog",
+    });
+    await serviceOnHost(agent.stack, agent.owner, blog.environmentId, {
+      kind: "application",
+      name: "web",
+      settings: { servicePort: 3000 },
+    });
+    await open(page);
+    agent.model.queue.push(
+      { toolCalls: [{ name: "read_service", arguments: { service: "web" } }] },
+      { deltas: ["The blog's web has no deployment yet."] },
+    );
+    await send(page, "How is web doing?");
+    const question = page.locator(".nz-picker", { hasText: "Which service do you mean?" });
+    const blogWeb = question.getByRole("button", { name: /web \(Blog/ });
+    await blogWeb.waitFor({ timeout: 90_000 });
+    expect(await question.getByRole("button", { name: /web \(Shop/ }).isVisible()).toBe(true);
+    await page.screenshot({ path: resolve(SHOTS, "e2e-which-service.png") });
+    await blogWeb.click();
+    await page.getByText("The blog's web has no deployment yet.").waitFor({ timeout: 90_000 });
+    await lastTurnDone(page);
+    expect(await page.locator('.nz-action[data-state="failed"]').count()).toBe(0);
+
+    await open(page);
+    agent.model.queue.push(
+      { toolCalls: [{ name: "read_service", arguments: { service: "payments" } }] },
+      { deltas: ["There is no service called payments. You have web in Shop and in Blog."] },
+    );
+    await send(page, "How is payments doing?");
+    await lastTurnDone(page);
+    const row = page.locator('.nz-action[data-state="not_found"]');
+    await row.waitFor();
+    expect(await row.locator(".nz-action-chip").textContent()).toBe("Not found");
+    // Why is there for whoever opens it, and nothing on the page is red.
+    expect(await row.locator(".nz-action-reason").first().isVisible()).toBe(false);
+    expect(await page.locator('.nz-action[data-state="failed"]').count()).toBe(0);
+    await page.screenshot({ path: resolve(SHOTS, "e2e-not-found.png") });
+    await row.getByRole("button").click();
+    await row.getByText(/you can open matches "payments"/).waitFor();
   }, 300_000);
 
   test("no script or console errors along the way", () => {

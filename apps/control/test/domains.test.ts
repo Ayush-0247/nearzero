@@ -533,6 +533,63 @@ describe("Add domain (spec 10.5, 10.6)", () => {
   });
 });
 
+describe("an address on its way (spec 62.7)", () => {
+  test("a page that follows it has its DNS and certificate looked at again; a settled one isn't", async () => {
+    records.delete(`*.${LABEL}.${DOMAIN}`);
+    const { service } = await app("server");
+    server.certificates = emptyStatus();
+    const { routes, later } = await harness.services.hostnameProviders.collect({
+      serviceId: service.id,
+      serverId,
+      port: 3000,
+    });
+    await later;
+    const host = (routes[0] as { host: string }).host;
+    const read = async (check: boolean) =>
+      (await owner.get(`/services/${service.id}/hostnames${check ? "?check=1" : ""}`)).body
+        .hostnames[0];
+    /** As if the last look was a while ago: it isn't repeated within a few seconds. */
+    const aWhileLater = () =>
+      harness.services.db
+        .updateTable("hostname")
+        .set({ dns_checked_at: new Date(Date.now() - 60_000) })
+        .where("host", "=", host)
+        .execute();
+    expect((await read(true)).dns.status).not.toBe("points_here");
+
+    // The record appears. A plain read says what was last seen; following it finds out.
+    records.set(`*.${LABEL}.${DOMAIN}`, [SERVER_IP]);
+    expect((await read(true)).dns.status).not.toBe("points_here");
+    await aWhileLater();
+    expect((await read(false)).dns.status).not.toBe("points_here");
+    expect((await read(true)).dns.status).toBe("points_here");
+
+    // Then its certificate arrives.
+    const now = Date.now();
+    server.certificates = {
+      ...emptyStatus(),
+      certificates: [
+        {
+          names: [host],
+          notBefore: now - 60_000,
+          notAfter: now + 89 * 86_400_000,
+          issuer: "R11",
+        },
+      ],
+    };
+    await refreshSnapshot(harness.services, serverId);
+    expect((await read(true)).https.state).toBe("valid");
+
+    // Nothing more is expected of it, so following it asks the server nothing.
+    await aWhileLater();
+    const asked = server.commands.length;
+    expect((await read(true)).https.state).toBe("valid");
+    expect(server.commands.length).toBe(asked);
+    records.delete(`*.${LABEL}.${DOMAIN}`);
+    server.certificates = emptyStatus();
+  });
+});
+
 describe("hostnames at deploy (spec 10.2)", () => {
   test("a deploy on a remote server assigns <random>.<label>.<domain> before the record exists, and the log names it", async () => {
     const { service } = await app("server");
@@ -553,6 +610,10 @@ describe("hostnames at deploy (spec 10.2)", () => {
     // Nothing asked a server for a certificate: the deploy's route is written by the pipeline,
     // and the router holds it until DNS points here.
     expect(server.of("certificates.retry")).toHaveLength(0);
+    // What the lookup found is kept, so the address says what it waits for at once (spec 62.7).
+    const [kept] = (await owner.get(`/services/${service.id}/hostnames`)).body.hostnames;
+    expect(kept.dns.status).not.toBe("unknown");
+    expect(kept.dns.record).toMatchObject({ type: "A", value: SERVER_IP });
     // The same hostname on the next deploy, and once the record exists the note says so.
     records.set(`*.${LABEL}.${DOMAIN}`, [SERVER_IP]);
     const next = await harness.services.hostnameProviders.collect({

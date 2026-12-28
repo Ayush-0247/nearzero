@@ -81,6 +81,7 @@ export const AGENT_MESSAGES = {
   disclaimer: "AI answers can be wrong. Check important changes before you rely on them.",
   placeholder: "Ask Agent to deploy, check logs, or set up a server…",
   placeholderWithQuote: "Ask about the quoted text…",
+  placeholderAnswer: "Pick an answer above, or type it here…",
   sendHint: "Enter to send · Shift+Enter for a new line",
   untitled: "Untitled session",
   noSessions: "No sessions yet. Start one above.",
@@ -103,7 +104,8 @@ export const AGENT_MESSAGES = {
   emptyResponse: "Nearzero Agent received an empty model response. Send your message again.",
   emptyAfterSteps:
     "I ran the steps above, but the model gave no summary. Each step's result is in its row.",
-  formUnanswered: "The form was left unanswered.",
+  /** Beside the question of a form or picker the person moved on from. */
+  formUnanswered: "Not answered",
   fileElsewhere: "This file was already sent in another chat. Attach it again here.",
   messageEmpty: "Type a message or attach a file.",
   messageTooLong: "Messages can be up to 20,000 characters.",
@@ -190,7 +192,8 @@ export function greetingFirstLine(hour: number, name: string, variant = 0): stri
 
 // ---- Events (docs/api/agent.md)
 
-export type StepState = "succeeded" | "failed" | "stopped" | "needs_permission";
+/** `not_found`: what it was asked about isn't there. Nothing was done and nothing broke (62.1). */
+export type StepState = "succeeded" | "failed" | "not_found" | "stopped" | "needs_permission";
 export type TurnState = "working" | "waiting" | "finished" | "stopped" | "failed";
 export type StatusKind = "thinking" | "writing" | "step" | "stopping" | "waiting";
 export type AgentErrorCode =
@@ -216,7 +219,19 @@ export type PickerPurpose =
   | "how_to_run"
   | "service"
   /** A yes or no before an action, as buttons: the Agent's rollback (spec 33.2a). */
-  | "confirm";
+  | "confirm"
+  /** The Agent's own question with a few answers (62.1). */
+  | "choice";
+
+/** What a picker's own field takes, beside its options (62.2, 62.3). */
+export type PickerInputKind = "repository_link" | "project_name";
+
+export interface PickerInput {
+  kind: PickerInputKind;
+  label: string;
+  placeholder: string;
+  button: string;
+}
 
 export type FormRequest =
   | {
@@ -225,6 +240,8 @@ export type FormRequest =
       reason: string;
       names: string[];
       saveTo: string;
+      /** Whether answering it also deploys: its buttons say so (62.4). */
+      deploys: boolean;
       deployLabel: string;
       skipLabel: string;
       hint: string;
@@ -282,6 +299,8 @@ export type FormRequest =
         href?: string;
       }[];
       searchable: boolean;
+      /** A field in the same card, for an answer that isn't in the list. */
+      input?: PickerInput;
     }
   | {
       kind: "project_delete";

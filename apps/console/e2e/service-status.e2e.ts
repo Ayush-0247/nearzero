@@ -214,6 +214,52 @@ afterAll(async () => {
   await stack?.stop();
 });
 
+describe("a service and the server it runs on (spec 62.8, 62.9)", () => {
+  test("its Overview names the server, which opens that server's window with all that runs there", async () => {
+    const { context, page } = await newPage("light", 1440);
+    try {
+      const at = servicePath(
+        workspace,
+        environment.project,
+        environment.id,
+        services.Website as string,
+      );
+      await open(page, at);
+      const link = page.locator(".nz-server-fact");
+      expect((await link.textContent())?.trim()).toBe("Norwood");
+      await link.click();
+      const dialog = page.locator("#nz-server-details[open]");
+      await dialog.waitFor();
+      await dialog.locator("[data-sd-services-group]").waitFor({ state: "visible" });
+      const rows = dialog.locator("[data-sd-services] li");
+      expect(await rows.locator(".nz-sd-service-name").allTextContents()).toEqual([
+        "Orders",
+        "Website",
+      ]);
+      expect(await rows.locator(".nz-small").allTextContents()).toEqual([
+        "Postgres in Storefront / development",
+        "Application in Storefront / development",
+      ]);
+      expect(await dialog.locator("[data-sd-services-count]").textContent()).toBe("2");
+      // Their status stays current while the window is open.
+      const status = dialog.locator(`[data-service-status="${services.Website}"]`);
+      expect(await status.textContent()).toBe("Running");
+      await set("website", "exited");
+      await status.filter({ hasText: "Down" }).waitFor({ timeout: 30_000 });
+      await set("website", "running");
+      await status.filter({ hasText: "Running" }).waitFor({ timeout: 30_000 });
+      await page.screenshot({ path: `${SHOTS}/server-services-light-1440.png` });
+      // The address is the page's own again, so a reload doesn't open the window by itself.
+      expect(new URL(page.url()).search).toBe("");
+      // A service's name leads to it.
+      await rows.filter({ hasText: "Orders" }).getByRole("link").click();
+      await page.waitForURL(new RegExp(`/services/${services.Orders}$`));
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+});
+
 describe("a service that goes down (spec 5.2)", () => {
   test("its card and the list say so with no reload, and that it is back", async () => {
     const { context, page } = await newPage("dusk", 1440);
@@ -231,6 +277,60 @@ describe("a service that goes down (spec 5.2)", () => {
       await set("website", "running");
       await says(page, "Website", "Running", "ok");
       expect(await same(page)).toBe(true);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+
+  test("a menu opened while the page redraws itself stays open", async () => {
+    const { context, page } = await newPage("dark", 1440);
+    const website = services.Website as string;
+    try {
+      const at = servicePath(workspace, environment.project, environment.id, website);
+      await open(page, at);
+      await says(page, "Website", "Running", "ok");
+      // The redraw's page is held on its way, until the menu is open.
+      let asked = () => {};
+      const redraw = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(`**${at}`, async (route) => {
+        asked();
+        await held;
+        await route.continue();
+      });
+      const drawn = page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            document.addEventListener("astro:page-load", () => resolve(), { once: true });
+          }),
+      );
+      // Stopped somewhere else: the page draws itself again.
+      await api.call("POST", `/services/${website}/stop`);
+      await redraw;
+      const menu = page.locator("[data-menu]:popover-open");
+      await page.locator(".nz-head-menu").first().click();
+      await menu.waitFor();
+      release();
+      await drawn;
+      expect(await same(page)).toBe(true);
+      expect(await menu.getByRole("menuitem", { name: "Start" }).isVisible()).toBe(true);
+      expect(await page.locator(".nz-head-menu").first().getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      await page.unroute(`**${at}`);
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await api.call("POST", `/services/${website}/start`);
+      await server.runner.sendState();
+      await status(page, "Website")
+        .filter({ hasText: /^\s*Running/ })
+        .waitFor();
+      await says(page, "Website", "Running", "ok");
     } finally {
       await context.close();
     }

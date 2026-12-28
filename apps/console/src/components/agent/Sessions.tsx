@@ -18,11 +18,32 @@ import { usePresence } from "./motion.tsx";
 
 /**
  * The sessions list (spec 19.5): "New session" on top, then up to 50 of the person's sessions
- * (a working indicator, the title, the time of the last message), each with a ⋯ menu (Rename,
+ * (a mark for how it stands, the title, the time of the last message), each with a ⋯ menu (Rename,
  * Move up, Move down, Share with workspace, Delete…), rename by double-click, dragging to
  * reorder, and every failure in a line under "New session". A switcher under it goes to other
  * people's, each with whose it is: the ones they shared, or every one for an owner (60.7, 61.1).
  */
+
+/** What a chat's mark says (62.6): yellow waits for the person, blue is done, red failed. */
+function markOf(
+  session: SessionView,
+  mine: boolean,
+): { tone: "ask" | "done" | "failed" | "stopped"; label: string } | null {
+  const whose = mine ? "you" : session.author.name;
+  if (session.state === "waiting") return { tone: "ask", label: `Waiting for ${whose}` };
+  switch (session.outcome) {
+    case "permission":
+      return { tone: "ask", label: "Needs a permission" };
+    case "failed":
+      return { tone: "failed", label: "Failed" };
+    case "stopped":
+      return { tone: "stopped", label: "Stopped" };
+    case "finished":
+      return { tone: "done", label: "Done" };
+    default:
+      return null;
+  }
+}
 
 /** Pointing at a row, or reaching it with the keyboard, glides a long name past (spec 51.7). */
 function glide(link: HTMLElement): void {
@@ -223,7 +244,8 @@ function SessionRow({
   const menuButton = useRef<HTMLButtonElement>(null);
   const title = titleOf(session);
   const href = `/${workspace}/dashboard/agent?session=${encodeURIComponent(session.id)}`;
-  const working = session.state !== "idle";
+  const working = session.state === "working";
+  const mark = markOf(session, mine);
   const time = session.lastMessageAt ? new Date(session.lastMessageAt) : null;
 
   useLayoutEffect(() => {
@@ -357,21 +379,24 @@ function SessionRow({
               startRename();
             }}
           >
-            {working && (
+            {working ? (
               <span
-                className="nz-session-working"
+                className="nz-session-mark"
+                data-tone="working"
                 role="img"
-                aria-label={
-                  session.state !== "waiting"
-                    ? "Working"
-                    : mine
-                      ? "Waiting for you"
-                      : `Waiting for ${session.author.name}`
-                }
+                aria-label="Working"
+              />
+            ) : (
+              <span
+                className="nz-session-mark"
+                data-tone={mark?.tone ?? "none"}
+                {...(mark
+                  ? { role: "img", "aria-label": mark.label, title: mark.label }
+                  : { "aria-hidden": true })}
               />
             )}
             <span className="nz-session-title">
-              <span>{title}</span>
+              <span className={working ? "nz-shimmer" : undefined}>{title}</span>
               {!mine && <span className="nz-session-author nz-small">{session.author.name}</span>}
             </span>
             {time && (

@@ -114,6 +114,8 @@ The Agent cannot run arbitrary commands on a server, edit its files, or change f
 | Capability | Policy | Rules |
 | --- | --- | --- |
 | List connected providers that are fully set up, their repositories and branches | Import from Git | Repository file lists and small manifest files are read through the provider's API, never by cloning. |
+| Deploy a repository with the guided steps; show the buttons that connect an account | Create and configure services; Import from Git | From a connected account or a public repository's link, with every choice asked as buttons ([62](62-an-agent-that-keeps-asking.md) 62.1, 62.2). Without an account named, the one that can see the repository is used. |
+| Ask the person one question with 2 to 8 answers as buttons | none | For any choice no other action asks for. Never for secrets. |
 
 ## 20.12 Tasks
 

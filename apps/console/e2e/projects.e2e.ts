@@ -666,7 +666,7 @@ describe("projects, environments, services and variables, end to end", () => {
     await page.goto(back);
   }, 90_000);
 
-  test("the Overview of an app or database names no server, and the container name has no strip (spec 32.39)", async () => {
+  test("the Overview of an app or database names its server, and the container name has no strip (spec 32.39, 62.8)", async () => {
     const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-39");
     await mkdir(shots, { recursive: true });
     const placed = await api.call<{ server: { name: string; address: string } }>(
@@ -704,13 +704,16 @@ describe("projects, environments, services and variables, end to end", () => {
         ]);
         const view = await themed.newPage();
         for (const service of [app.service, database.service]) {
-          // A project's pages name no server: servers live under Infrastructure.
+          // Its server by name, which opens that server's window; never its address.
           await db`UPDATE service SET status = 'idle' WHERE id = ${service.id}`;
           await view.goto(`${base}/${service.id}`);
           // An app's summary is the card beside its screenshot (spec 42.4); a database's as before.
           const summary = view.locator(".nz-app-hero, .nz-summary");
-          expect(await summary.locator(".nz-fact", { hasText: "Server" }).count()).toBe(0);
-          expect(await summary.textContent()).not.toContain(placed.server.name);
+          const on = summary.locator(".nz-server-fact");
+          expect((await on.textContent())?.trim()).toBe(placed.server.name);
+          expect(await on.getAttribute("href")).toBe(
+            `/acme/dashboard/servers?server=${server?.id}`,
+          );
           expect(await summary.textContent()).not.toContain(placed.server.address);
           // Running: the container's name with no strip behind it. An app's is in the Source ⓘ
           // (spec 21.14), shown on a click; a database's is a fact of its own.
@@ -721,7 +724,8 @@ describe("projects, environments, services and variables, end to end", () => {
             .locator("span")
             .nth(1);
           if (service === app.service) {
-            expect(await summary.locator(".nz-hero-facts > .nz-hero-fact").count()).toBe(4);
+            // Domain, Status, Server, Last deploy and Source.
+            expect(await summary.locator(".nz-hero-facts > .nz-hero-fact").count()).toBe(5);
             const source = summary.locator(".nz-fact--source");
             await source.locator("[data-infotip-button]").click();
             await source.locator("[data-infotip-bubble]").waitFor({ state: "visible" });
@@ -732,7 +736,7 @@ describe("projects, environments, services and variables, end to end", () => {
           expect(
             await container.evaluate((element) => getComputedStyle(element).backgroundColor),
           ).toBe("rgba(0, 0, 0, 0)");
-          expect(await summary.textContent()).not.toContain(placed.server.name);
+          expect(await summary.textContent()).not.toContain(placed.server.address);
           const kind = service === app.service ? "app" : "database";
           await summary.screenshot({ path: resolve(shots, `${kind}-summary-1280-${theme}.png`) });
           if (service === app.service) {

@@ -2,16 +2,17 @@
 import { serverIsSetUp } from "@nearzero/shared/browser";
 import type { AutomaticCard } from "../../lib/data/index.ts";
 import { addressSummary, byAttention } from "../../lib/domains.ts";
+import Icon from "../ui/Icon.astro";
 import InfoTip from "../ui/InfoTip.astro";
 import AppAddress from "./AppAddress.astro";
 
 /**
- * The servers' DNS on the Automatic hostnames part (spec 10.2, 10.3, 32.3, 39): a title with an
- * ⓘ that says what automatic hostnames are, one line at a glance ("1 waiting for DNS · 3
- * ready"), then a row per server the person can reach, the ones that need something first, and
- * otherwise the Nearzero host first for those who may use it. Each row is AppAddress: the record
- * only where something needs doing, Check again, and Give N a hostname for a set-up server with
- * services that have none. HTTPS in one sentence, with a link to the docs.
+ * The servers' DNS on the Automatic hostnames part (spec 10.2, 10.3, 32.3, 39, 62.10): one closed
+ * line with an ⓘ that says what automatic hostnames are and where things stand at a glance ("1
+ * waiting for DNS · 3 ready"). Opened, it lists the servers the person can reach, the ones that
+ * need something first, each a line of its own that opens the same way: what to do, its record,
+ * Check again, and Give N a hostname for a set-up server with services that have none. A person's
+ * only server is open with the card.
  */
 interface Props {
   card: AutomaticCard;
@@ -23,32 +24,34 @@ const rows = byAttention(card.rows);
 const summary = addressSummary(rows.flatMap((row) => (row.address ? [row.address.status] : [])));
 ---
 
-<section class="nz-card nz-section nz-auto-card" aria-labelledby="nz-automatic-title" data-automatic-card>
-  <div class="nz-auto-head">
-    <div class="nz-auto-title">
-      <h2 class="nz-subtitle" id="nz-automatic-title">DNS for each server</h2>
-      <InfoTip label="About automatic hostnames" text={card.description} />
-    </div>
-    <p class="nz-auto-summary" data-auto-summary data-status={summary.tone} hidden={summary.text === ""}>
-      <span class="nz-auto-summary-dot" aria-hidden="true"></span>
-      <span data-auto-summary-text>{summary.text}</span>
-    </p>
-  </div>
-  <ul class="nz-auto-rows">
-    {
-      rows.map((row) => (
-        <li class="nz-auto-row" data-auto-row={row.target.id}>
-          <AppAddress
-            address={row.address}
-            idPrefix={`nz-auto-${row.target.id}`}
-            checkWith="domains"
-            give={row.without > 0 && setUp(row.readiness) ? { label: row.actionLabel } : null}
-          />
-        </li>
-      ))
-    }
-  </ul>
-  <p class="nz-small nz-dim nz-auto-help">
-    {card.httpsHelp} <a class="nz-text-link" href={card.learnMore} target="_blank" rel="noopener noreferrer">Learn more</a>
-  </p>
-</section>
+{
+  rows.length > 0 && (
+    <details class="nz-card nz-auto-card" id="nz-automatic" aria-labelledby="nz-automatic-title" data-automatic-card>
+      <summary class="nz-auto-head">
+        <span class="nz-auto-title">
+          <h2 class="nz-subtitle" id="nz-automatic-title">DNS for each server</h2>
+          <InfoTip label="About automatic hostnames" text={`${card.description} ${card.httpsHelp}`} />
+        </span>
+        <span class="nz-auto-summary" data-auto-summary data-status={summary.tone} hidden={summary.text === ""}>
+          <span class="nz-auto-summary-dot" aria-hidden="true"></span>
+          <span data-auto-summary-text>{summary.text}</span>
+        </span>
+        <Icon name="chevron-down" class="nz-address-chevron" size={14} />
+      </summary>
+      <ul class="nz-auto-rows">
+        {rows.map((row) => (
+          <li class="nz-auto-row" data-auto-row={row.target.id}>
+            <AppAddress
+              address={row.address}
+              idPrefix={`nz-auto-${row.target.id}`}
+              checkWith="domains"
+              dropdown
+              open={rows.length === 1}
+              give={row.without > 0 && setUp(row.readiness) ? { label: row.actionLabel } : null}
+            />
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}

@@ -73,6 +73,9 @@ import type {
 } from "../src/lib/agent/types.ts";
 import {
   counterText,
+  emptyRows,
+  formButtons,
+  importEnvFile,
   initialRows,
   mergeBody,
   multiLineValue,
@@ -80,7 +83,6 @@ import {
   pasteEnv,
   rowProblems,
   rowsToSave,
-  saveLabel,
 } from "../src/lib/agent/variables-form.ts";
 import { ApiError } from "../src/lib/api-error.ts";
 
@@ -350,7 +352,13 @@ describe("steps in a row show as one list (spec 35.2)", () => {
       keys[5] as string,
     ]);
     expect(shape([step("a", "A")])).toEqual(["list(a)"]);
-    for (const state of ["running", "failed", "stopped", "needs_permission"] as const) {
+    for (const state of [
+      "running",
+      "failed",
+      "not_found",
+      "stopped",
+      "needs_permission",
+    ] as const) {
       expect(shape([step("a", "A"), step("b", "B", state), step("c", "C")])).toEqual([
         "list(a,b,c)",
       ]);
@@ -677,7 +685,7 @@ describe("the message box (spec 19.3, 19.10)", () => {
 });
 
 describe("the variables form (spec 19.8)", () => {
-  test("fixed rows, a counter and the save label", () => {
+  test("fixed rows and a counter", () => {
     const rows = initialRows(["DATABASE_URL", "API_TOKEN", "DATABASE_URL"]);
     expect(rows.map((row) => row.name)).toEqual(["DATABASE_URL", "API_TOKEN"]);
     expect(rows.every((row) => row.fixed)).toBe(true);
@@ -685,8 +693,43 @@ describe("the variables form (spec 19.8)", () => {
     const filled = [{ ...(rows[0] as (typeof rows)[0]), value: "x" }, rows[1] as (typeof rows)[0]];
     expect(counterText(filled)).toBe("1 of 2 set");
     expect(rowsToSave(filled)).toEqual([{ name: "DATABASE_URL", value: "x" }]);
-    expect(saveLabel("Save 2 variables and deploy", 1)).toBe("Save 1 variable and deploy");
-    expect(saveLabel("Save 2 variables", 3)).toBe("Save 3 variables");
+  });
+
+  test("empty values are named and never stop anyone (62.4)", () => {
+    const none = initialRows(["DATABASE_URL", "API_TOKEN"]);
+    expect(formButtons(none, true)).toEqual({ save: null, skip: true });
+    const some = pasteEnv(none, "DATABASE_URL=postgres://x\nAPI_TOKEN=\nMODE=")?.rows ?? [];
+    expect(emptyRows(some).map((row) => row.name)).toEqual(["API_TOKEN", "MODE"]);
+    expect(formButtons(some, true)).toMatchObject({
+      save: { label: "Deploy anyway", tip: expect.stringContaining("leaves the empty ones out") },
+      skip: true,
+    });
+    expect(formButtons(some, false).save?.label).toBe("Save anyway");
+    const all = some.map((row) => ({ ...row, value: row.value || "y" }));
+    expect(formButtons(all, true)).toEqual({ save: { label: "Deploy", tip: null }, skip: false });
+    expect(formButtons(all, false).save?.label).toBe("Save");
+    // A row without a name and value yet isn't one of the empty ones.
+    expect(formButtons([...all, newRow()], true).skip).toBe(false);
+  });
+
+  test("an .env file fills the same rows, keeps what was typed, and says when it holds nothing", () => {
+    const [url, token] = initialRows(["DATABASE_URL", "API_TOKEN"]);
+    const rows = [url, { ...token, value: "typed" }] as ReturnType<typeof initialRows>;
+    const file = importEnvFile(
+      rows,
+      "\uFEFFDATABASE_URL=postgres://x\r\nAPI_TOKEN=\r\nMODE=1",
+      ".env",
+    );
+    expect(file?.rows.map((row) => [row.name, row.value])).toEqual([
+      ["DATABASE_URL", "postgres://x"],
+      ["API_TOKEN", "typed"],
+      ["MODE", "1"],
+    ]);
+    expect(file?.report).toBe("Filled 1 value and added 1 variable from .env.");
+    // One plain line is a file's variable too, though a paste of it stays in its box.
+    expect(importEnvFile([], "mode=1", ".env")?.rows).toHaveLength(1);
+    expect(importEnvFile(rows, "# nothing here\n", ".env")).toBeNull();
+    expect(importEnvFile(rows, "just words", "notes.txt")).toBeNull();
   });
 
   test("a pasted env file fills, adds and reports skipped lines by number only", () => {
@@ -748,12 +791,10 @@ describe("pickers (spec 19.8)", () => {
     label: `acme/app-${index}`,
   }));
   test("buttons up to 8, a dropdown beyond, and always for repositories and branches", () => {
-    expect(pickerStyle("project", options.slice(0, 8), false)).toBe("buttons");
-    expect(pickerStyle("project", options, false)).toBe("dropdown");
-    expect(pickerStyle("repository", options.slice(0, 2), false)).toBe("dropdown");
-    expect(pickerStyle("branch", options.slice(0, 2), false)).toBe("dropdown");
-    // The repository access card is actions, so its buttons always show (C3-02).
-    expect(pickerStyle("access", options.slice(0, 3), false)).toBe("buttons");
+    // Whatever is asked: repositories and branches look like every other choice (62.1).
+    expect(pickerStyle(options.slice(0, 2))).toBe("buttons");
+    expect(pickerStyle(options.slice(0, 8))).toBe("buttons");
+    expect(pickerStyle(options)).toBe("dropdown");
     expect(showsSearch(options.slice(0, 6))).toBe(false);
     expect(showsSearch(options.slice(0, 7))).toBe(true);
   });

@@ -49,7 +49,7 @@
 - **Canvas**: services whose last deploy succeeded.
   - Empty: "No active services" / "Deploy a service successfully to see live applications, databases, and compose services here." and "Deploy your first application →".
   - Service card: name, type, a status pill (Running, Deploying, Error, Not running) and a detail row: apps show "Framework" (detected framework, else build type, else "Unknown"); other services show "Runtime".
-  - Apps and Compose services have domain cards in a third lane, joined by lines labelled "Domain". A domain card's pill is "Live", or "Needs DNS record" (amber) with a hint naming the A record to add. The DNS check behind it is capped at 4 seconds; on timeout the card shows "Checking…" rather than guessing "Live".
+  - Apps and Compose services have domain cards in a third lane, joined by lines labelled "Domain". A domain card's pill is "Live", "Needs DNS record" (amber) with a hint naming the A record to add, or the step its address is at ("Looking up DNS", "Assigning HTTPS") or what stopped it ([62](62-an-agent-that-keeps-asking.md) 62.7). The DNS check behind it is capped at 4 seconds and never guesses "Live".
   - A service with no domain gets a dashed **"No domain yet"** card joined by a dashed line: with permission to add domains, "Give X a public URL with HTTPS." plus **Generate domain** and **Use my domain** (both open the Add domain dialog with the service chosen); without it, "X isn't reachable from the internet yet."
   - Cards can be dragged on desktop to tidy the view (after a 6px movement, never from their buttons). Positions are not saved.
   - At 640px and below the canvas becomes a list (see [21-design-system.md](21-design-system.md) 21.8).

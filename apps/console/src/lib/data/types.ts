@@ -655,6 +655,8 @@ export interface ServerBrief {
   name: string;
   /** null when unknown (the Nearzero host until the API says its address). */
   address: string | null;
+  /** Whether the reader may open the Servers page, where its window is. */
+  opens?: boolean;
 }
 
 export interface CreatedService {
@@ -726,12 +728,17 @@ export interface DatabaseCredentials {
 /** A hostname on a service (spec 10), as the canvas's domain card draws it (lib/domains.ts). */
 export interface HostnameView {
   host: string;
-  state: "live" | "needs-dns" | "checking";
+  /**
+   * "going": on its way, `label` says at which step; "problem": `label` and `note` say what is
+   * wrong (spec 62.7).
+   */
+  state: "live" | "needs-dns" | "going" | "problem";
+  label?: string;
   /** For "needs-dns": the A record to add; `value` is null while the server's public address isn't known. */
   record?: { name: string; value: string | null };
   /**
-   * For "needs-dns" without a record: why it waits, when the record is another server's that the
-   * reader wasn't given (spec 32.28c).
+   * For "problem", what to do about it. For "needs-dns" without a record: why it waits, when the
+   * record is another server's that the reader wasn't given (spec 32.28c).
    */
   note?: string;
 }

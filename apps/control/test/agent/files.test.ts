@@ -413,7 +413,7 @@ describe("finding things (spec 19.11, 20.2)", () => {
     const events = await follow(a.h, browser, sent.turn.id);
     const rows = events.filter((event) => event.type === "step.finished");
     expect(rows[0]?.data).toMatchObject({ state: "succeeded", target: "backend on Nearzero host" });
-    expect(rows[1]?.data.state).toBe("failed");
+    expect(rows[1]?.data.state).toBe("not_found");
     const candidates = a.model.turns[2]?.body.messages.at(-1).content as string;
     // The whole reason, candidates included, in words for the person (B3-09).
     expect(candidates).toContain('No service you can open matches \\"warehouse\\". There are: ');

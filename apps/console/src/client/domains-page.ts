@@ -4,12 +4,12 @@ import {
   hostnameViewOf,
   httpsPill,
   httpsStepMessage,
+  refreshedLabel,
   WIZARD_CHECK_MS,
   WIZARD_STEPS,
   type WizardStep,
   wizardDnsLabel,
 } from "../lib/domains.ts";
-import { clockTime } from "../lib/time.ts";
 import {
   asApiError,
   callApi,
@@ -712,17 +712,17 @@ function shownView(): string | null {
 
 // ---------- Wiring
 
-/** "Checked at 8:23 PM" in the viewer's own clock (the page renders it in UTC). */
-function localCheckedAt(): void {
-  for (const slot of document.querySelectorAll<HTMLElement>("[data-checked-at]")) {
-    const at = new Date(slot.dataset.checkedAt ?? "");
-    if (Number.isNaN(at.getTime())) continue;
-    slot.textContent = `Checked at ${clockTime(at)}`;
+/** "Last refreshed 8:23 PM · 3 min ago" in the viewer's own clock, kept up while it shows. */
+function showRefreshed(): void {
+  for (const slot of document.querySelectorAll<HTMLElement>("[data-refreshed-at]")) {
+    const text = refreshedLabel(slot.dataset.refreshedAt ?? "");
+    if (slot.textContent !== text) slot.textContent = text;
   }
 }
 
 export function initDomainsPage(): void {
-  document.addEventListener("astro:page-load", localCheckedAt);
+  document.addEventListener("astro:page-load", showRefreshed);
+  setInterval(showRefreshed, 15_000);
   // Switching parts happens in place (client/misc.ts fades the panels); the address follows.
   document.addEventListener("nz:tab-change", (event) => {
     const list = event.target as Element | null;
@@ -759,11 +759,16 @@ export function initDomainsPage(): void {
     if (target?.closest("[data-hostnames-refresh]")) {
       event.preventDefault();
       const button = target.closest<HTMLElement>("[data-hostnames-refresh]");
-      button?.setAttribute("aria-disabled", "true");
+      if (!button || button.getAttribute("aria-disabled") === "true") return;
+      button.setAttribute("aria-disabled", "true");
+      button.setAttribute("aria-busy", "true");
       void callApi("GET", "/domains/hostnames?refresh=1")
         .then(() => refreshPage())
         .catch((error) => showToast(asApiError(error).message, { tone: "error" }))
-        .finally(() => button?.removeAttribute("aria-disabled"));
+        .finally(() => {
+          button.removeAttribute("aria-disabled");
+          button.removeAttribute("aria-busy");
+        });
       return;
     }
     const action = target?.closest<HTMLElement>("[data-hostname-action]");

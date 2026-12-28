@@ -224,8 +224,9 @@ describe("naming what wasn't given gets the answer a name that exists nowhere ge
       const sent = await send(member, `use ${zulu}`);
       await waitClosed(a.db, sent.turn.id);
       const [named, missing] = await steps(sent.turn.id);
-      expect(named?.state).toBe("failed");
-      expect(missing?.state).toBe("failed");
+      const state = action === "read_server" ? "failed" : "not_found";
+      expect(named?.state).toBe(state);
+      expect(missing?.state).toBe(state);
       // The same words, but for the name the person typed.
       expect(JSON.stringify(named?.reason).replaceAll(zulu, nowhere)).toBe(
         JSON.stringify(missing?.reason),

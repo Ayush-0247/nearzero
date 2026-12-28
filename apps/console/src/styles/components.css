@@ -428,6 +428,59 @@
     display: none;
   }
 
+  /* A field with its own dropdown of suggestions (spec 62.8, client/combo.ts). */
+  .nz-combo {
+    position: relative;
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-combo > .nz-input {
+    padding-right: 26px;
+  }
+
+  .nz-combo > svg {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-pop.nz-combo-list {
+    max-width: none;
+    max-height: 15rem;
+    min-width: 0;
+  }
+
+  .nz-combo-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .nz-combo-option[data-active="true"] {
+    background: var(--nz-hover);
+  }
+
+  .nz-combo-option[aria-selected="true"]::after {
+    content: "";
+    width: 9px;
+    height: 5px;
+    flex: none;
+    margin: -3px 2px 0 auto;
+    border: solid currentColor;
+    border-width: 0 0 1.5px 1.5px;
+    transform: rotate(-45deg);
+  }
+
   .nz-input-icon {
     position: relative;
     display: block;
@@ -1495,6 +1548,37 @@
   .nz-hero-source .nz-src > span:not(.nz-code) {
     color: var(--nz-text);
     overflow-wrap: anywhere;
+  }
+
+  /* The last deploy's title is one line, however long the commit's (spec 62.8). */
+  .nz-hero-fact > .nz-hero-deploy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .nz-hero-deploy > .nz-hero-link {
+    max-width: calc(100% + 6px);
+  }
+
+  /* The server a service runs on: its name, which opens it. */
+  .nz-server-fact {
+    display: inline-flex;
+    align-self: flex-start;
+    min-width: 0;
+    max-width: calc(100% + 8px);
+    margin: 0 -4px;
+    padding: 0 4px;
+    border-radius: 4px;
+    color: var(--nz-text);
+    line-height: 18px;
+    text-decoration: none;
+  }
+
+  a.nz-server-fact:hover {
+    border-radius: 4px;
+    background: var(--nz-hover);
+    text-decoration: none;
   }
 
   /* A value's second line: a commit, a branch, a time. */

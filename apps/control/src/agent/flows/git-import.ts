@@ -4,12 +4,14 @@ import {
   AppError,
   appSourceRequestSchema,
   buildSettingsRequestSchema,
+  createProjectRequestSchema,
   createServiceRequestSchema,
   GIT_FLOW_MINUTES,
   GIT_PROVIDER_KINDS,
   GIT_PROVIDER_LABELS,
   type GitProviderKind,
   HOST_NOT_A_DEPLOY_TARGET,
+  type PickerInput,
   providerSourceRequestSchema,
   slugify,
 } from "@nearzero/shared";
@@ -23,11 +25,13 @@ import {
   saveProviderSource,
   usableProviders,
 } from "../../git-providers/area.ts";
+import type { UsableProvider } from "../../git-providers/reads.ts";
 import { HOST_TARGET } from "../../runners/hub.ts";
 import { saveBuild, saveSource } from "../../service-runtime/settings.ts";
 import { mayDeployToHost } from "../../services/placement.ts";
 import { createService } from "../../services/records.ts";
 import { asRequest, readyServers, requireServerReady } from "../catalog/common.ts";
+import { namedAccount } from "../catalog/git-accounts.ts";
 import { agentCreateOptions } from "../context.ts";
 import {
   editDistance,
@@ -68,7 +72,6 @@ import {
   count,
   doneRow,
   expected,
-  type FlowModule,
   type FlowResult,
   type FlowRun,
   type FlowState,
@@ -77,7 +80,7 @@ import {
   refuse,
   row,
 } from "./kit.ts";
-import type { ImportDetails } from "./parse.ts";
+import { type ImportDetails, isGenericProjectName } from "./parse.ts";
 import { HOST_LABELS, type PublicGitHost } from "./public-repo.ts";
 
 /**
@@ -89,6 +92,10 @@ import { HOST_LABELS, type PublicGitHost } from "./public-repo.ts";
 export interface ImportIntent extends Partial<ImportDetails> {
   repository: string | null;
   provider: GitProviderKind | null;
+  /** A connected account by its name, when the request names one. */
+  account?: string | null;
+  /** Connect an account first, also when some are connected already (62.2). */
+  connect?: boolean;
   project: string | null;
   server: string | null;
   branch: string | null;
@@ -101,13 +108,26 @@ export interface ImportState extends FlowState {
   /** "deploy <name>" found no service: the repository picker says so. */
   fromDeployName: string | null;
   /** The form being answered, so the answer is checked against what was offered. */
-  asking: "connect" | "provider" | "repository" | "branch" | "project" | "server" | "how" | null;
+  asking:
+    | "connect"
+    | "provider"
+    | "link"
+    | "repository"
+    | "branch"
+    | "project"
+    | "server"
+    | "how"
+    | null;
   offered: { value: string; label: string }[];
+  /** The accounts there were when Connect was shown, so a new one is noticed (62.2). */
+  known?: string[];
   provider: { id: string; name: string; kind: GitProviderKind } | null;
   repository: { fullName: string; defaultBranch: string | null } | null;
   branch: string | null;
   project: { id: string | null; name: string } | null;
   server: { id: string; name: string; onHost: boolean } | null;
+  /** They were told no server is ready and asked to look again: only what is new is said (62.1). */
+  lookedAgain?: boolean;
   how: RunOption | null;
   /**
    * A public repository no connected account can see, deployed from its URL (30d R4-01): the
@@ -153,13 +173,63 @@ function ask(
 
 // ---- 1. Provider
 
+/** The field for a public repository, in every card that asks where the code is (62.2). */
+function linkInput(alone: boolean): PickerInput {
+  return {
+    kind: "repository_link",
+    label: alone ? "The repository's link" : "Or paste the link of a public repository",
+    placeholder: "https://github.com/owner/repository",
+    button: "Use this link",
+  };
+}
+
+function useAccount(state: ImportState, account: UsableProvider): void {
+  state.provider = { id: account.id, name: account.name, kind: account.kind };
+  state.want.connect = false;
+}
+
+/** Of several accounts, the only one that has the repository the person named. */
+async function accountWith(
+  run: FlowRun,
+  accounts: UsableProvider[],
+  repository: string,
+): Promise<UsableProvider | null> {
+  const { services, actor } = run.ctx;
+  const wanted = normalizeName(repository);
+  const found = await Promise.all(
+    accounts.map(async (account): Promise<string | null> => {
+      try {
+        if (repository.includes("/")) {
+          return (await getRepository(services, actor, account.id, repository)).fullName;
+        }
+        const list = await listRepositories(services, actor, account.id, repository);
+        const same = list.repositories.filter(
+          (repo) => normalizeName(shortName(repo.fullName)) === wanted,
+        );
+        return same.length === 1 ? (same[0]?.fullName ?? null) : null;
+      } catch (error) {
+        if (!expected(error)) throw error;
+        return null;
+      }
+    }),
+  );
+  const names = new Set(found.filter((name) => name !== null));
+  return names.size === 1 ? (accounts[found.findIndex((name) => name !== null)] ?? null) : null;
+}
+
 async function providerStep(run: FlowRun, state: ImportState): Promise<FlowResult | null> {
   const { ctx } = run;
   const all = await usableProviders(ctx.services, ctx.actor, state.want.provider ?? undefined);
   const ready = all.filter((provider) => provider.ready);
-  if (ready.length === 1) {
-    const only = ready[0] as (typeof ready)[number];
-    state.provider = { id: only.id, name: only.name, kind: only.kind };
+  if (state.want.connect) return connectStep(run, state, all);
+  const known =
+    namedAccount(ready, state.want.account) ??
+    (ready.length === 1 ? ready[0] : null) ??
+    (ready.length > 1 && state.want.repository
+      ? await accountWith(run, ready, state.want.repository)
+      : null);
+  if (known) {
+    useAccount(state, known);
     return null;
   }
   if (ready.length > 1) {
@@ -175,24 +245,35 @@ async function providerStep(run: FlowRun, state: ImportState): Promise<FlowResul
           icon: provider.kind,
           ...(provider.account ? { description: `Connected as ${provider.account}` } : {}),
         })),
+        linkInput(false),
       ),
       "Waiting for a Git account",
     );
   }
+  return connectStep(run, state, all);
+}
+
+/** Connect an account, or go on without one from a public repository's link (62.2). */
+async function connectStep(
+  run: FlowRun,
+  state: ImportState,
+  all: UsableProvider[],
+): Promise<FlowResult> {
+  const { ctx } = run;
+  const mine = await usableProviders(ctx.services, ctx.actor);
+  const usable = mine.filter((provider) => provider.ready);
+  state.known = usable.map((provider) => provider.id);
   if (!ctx.actor.access.can("git-accounts.connect-own")) {
     run.say(
-      `You don't have a Git account you can use here. Ask an owner or admin to connect one and share it with the workspace, or to allow "Connect their own Git accounts" for you.`,
+      `${usable.length > 0 ? "You can't connect a Git account here." : "You don't have a Git account you can use here."} Ask an owner or admin to connect one and share it with the workspace, or to allow "Connect their own Git accounts" for you. A public repository works without one.`,
     );
-    return {
-      kind: "done",
-      summary: "No Git account is usable and the person may not connect one.",
-    };
+    return linkStep(run, state);
   }
   const paths = consolePaths(run);
   const kinds = state.want.provider ? [state.want.provider] : [...GIT_PROVIDER_KINDS];
   const unfinished = all.filter((provider) => !provider.ready);
   run.say(
-    `${unfinished.length > 0 ? `${unfinished.map((provider) => bold(provider.name)).join(", ")} ${unfinished.length === 1 ? "isn't" : "aren't"} fully connected yet. ` : ""}Connect a Git account first: you'll come back to this chat, and I'll carry on from here.`,
+    `${unfinished.length > 0 ? `${unfinished.map((provider) => bold(provider.name)).join(", ")} ${unfinished.length === 1 ? "isn't" : "aren't"} fully connected yet. ` : ""}Connect a Git account, or paste the link of a public repository. Once it's connected you're back in this chat, and I carry on from here.`,
   );
   return ask(
     state,
@@ -200,14 +281,42 @@ async function providerStep(run: FlowRun, state: ImportState): Promise<FlowResul
     picker(
       "provider",
       "Connect a Git account",
-      kinds.map((kind) => ({
-        value: `connect:${kind}`,
-        label: `Connect ${GIT_PROVIDER_LABELS[kind]}`,
-        icon: kind,
-        href: paths.connect(kind),
-      })),
+      [
+        ...kinds.map((kind) => ({
+          value: `connect:${kind}`,
+          label: `Connect ${GIT_PROVIDER_LABELS[kind]}`,
+          icon: kind,
+          href: paths.connect(kind),
+        })),
+        ...(state.want.connect && usable.length > 0
+          ? [{ value: "accounts", label: "Use a connected account" }]
+          : []),
+      ],
+      linkInput(false),
     ),
     "Waiting for a Git account",
+  );
+}
+
+/** Only the link of a public repository, for someone who wants no Git account (62.2). */
+async function linkStep(run: FlowRun, state: ImportState): Promise<FlowResult> {
+  const { ctx } = run;
+  const usable = (await usableProviders(ctx.services, ctx.actor)).some((item) => item.ready);
+  const back = usable
+    ? "Use a connected account"
+    : ctx.actor.access.can("git-accounts.connect-own")
+      ? "Connect a Git account"
+      : null;
+  return ask(
+    state,
+    "link",
+    picker(
+      "repository",
+      `Which public repository should I ${state.want.deploy ? "deploy" : "import"}?`,
+      back ? [{ value: "accounts", label: back }] : [],
+      linkInput(true),
+    ),
+    "Waiting for a repository's link",
   );
 }
 
@@ -292,6 +401,7 @@ async function repositoryStep(run: FlowRun, state: ImportState): Promise<FlowRes
         label: repo.fullName,
         ...(repo.private ? { description: "Private" } : {}),
       })),
+      linkInput(false),
     ),
     "Waiting for a repository",
   );
@@ -343,24 +453,90 @@ async function projectStep(run: FlowRun, state: ImportState): Promise<FlowResult
     }
   }
   const repo = shortName(repository.fullName);
+  // A name no project has yet: a new project by that name is the first choice.
+  const wanted = state.want.project;
+  const named = wanted && !isGenericProjectName(wanted) ? wanted : null;
   if (projects.length === 0) {
     // Nothing to choose from: a new project it is.
-    state.project = { id: null, name: repo };
+    state.project = { id: null, name: named ?? repo };
     return null;
   }
   // Never the only existing project silently: "New project" is always offered first.
   return ask(
     state,
     "project",
-    picker("project", `Which project should ${repo} go in?`, [
-      { value: "new", label: `New project "${repo}"` },
-      ...projects.map((project) => ({ value: project.id, label: project.name })),
-    ]),
+    picker(
+      "project",
+      named
+        ? `There's no project called "${named}" yet. Which project should ${repo} go in?`
+        : `Which project should ${repo} go in?`,
+      [
+        ...(named ? [{ value: "new:named", label: `New project "${named}"` }] : []),
+        ...(named?.toLowerCase() === repo.toLowerCase()
+          ? []
+          : [{ value: "new", label: `New project "${repo}"` }]),
+        ...projects.map((project) => ({ value: project.id, label: project.name })),
+      ],
+      {
+        kind: "project_name",
+        label: "Or a new project with a name of your own",
+        placeholder: "Project name",
+        button: "Create project",
+      },
+    ),
     "Waiting for a project",
   );
 }
 
+/** A typed project: the one that has that name, or a new one by it. False when it can't be. */
+async function typedProject(run: FlowRun, state: ImportState, text: string): Promise<boolean> {
+  const name = text.replace(/\s+/g, " ").trim();
+  const existing = matchByName(await visibleProjects(run.ctx), name);
+  if (existing.kind === "one" && existing.exact) {
+    state.project = { id: existing.item.id, name: existing.item.name };
+    return true;
+  }
+  if (isGenericProjectName(name)) {
+    run.say(`${bold(name)} doesn't say what the project is for. Give it a name of its own.`);
+    return false;
+  }
+  const checked = createProjectRequestSchema.safeParse({ name, description: "" });
+  if (!checked.success) {
+    run.say(checked.error.issues[0]?.message ?? "A project can't have that name.");
+    return false;
+  }
+  state.project = { id: null, name: checked.data.name };
+  return true;
+}
+
 // ---- 5. Server
+
+/**
+ * Nothing can take the app yet. What was picked so far waits with the turn until a server is
+ * ready, or the person picks another one that is (62.1), instead of being asked all over again.
+ */
+async function waitForServer(run: FlowRun, state: ImportState, title: string): Promise<FlowResult> {
+  const { actor } = run.ctx;
+  const ready = await readyServers(run.ctx);
+  return ask(
+    state,
+    "server",
+    picker("server", title, [
+      { value: "check", label: "Check again" },
+      ...(actor.access.can("servers.add")
+        ? [
+            {
+              value: "servers",
+              label: "Open Servers",
+              href: `/${actor.workspace.slug}/dashboard/servers`,
+            },
+          ]
+        : []),
+      ...ready.map((server) => ({ value: server.id, label: `Use ${server.name}` })),
+    ]),
+    "Waiting for a server that's ready",
+  );
+}
 
 async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult | null> {
   const { ctx } = run;
@@ -389,8 +565,8 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
         await requireServerReady(ctx, server, "created");
       } catch (error) {
         if (!expected(error)) throw error;
-        run.say(reasonOf(error));
-        return { kind: "done", summary: `${server.name} isn't set up; nothing was created.` };
+        run.say(state.lookedAgain ? `${server.name} still isn't ready.` : reasonOf(error));
+        return waitForServer(run, state, `${server.name} isn't ready yet`);
       }
       state.server = { id: server.id, name: server.name, onHost: server.isHost };
       return null;
@@ -398,10 +574,11 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
   }
   const ready = await readyServers(ctx);
   if (ready.length === 0) {
-    run.say(
-      "You have no server that's ready for deployments yet. Add one under Servers (or ask me to set one up), then ask again.",
-    );
-    return { kind: "done", summary: "No server is ready for deployments." };
+    const told = ctx.actor.access.can("servers.add")
+      ? "You have no server that's ready for deployments yet. Add one under Servers and set it up, then check again: what you picked here is kept."
+      : "You have no server that's ready for deployments yet. Ask an owner or admin for one, then check again: what you picked here is kept.";
+    run.say(state.lookedAgain ? "There's still no server that's ready." : told);
+    return waitForServer(run, state, "No server is ready yet");
   }
   if (ready.length === 1) {
     const only = ready[0] as (typeof ready)[number];
@@ -934,10 +1111,51 @@ export async function resumeImport(
   }
   const state = raw as ImportState;
   const asking = state.asking;
-  if (asking === "connect") {
-    // Back from connecting (or the person picked something): look again.
+  const typed = answer.outcome === "typed" ? (answer.text ?? "").trim() : null;
+  if (typed === null && (answer.option === "accounts" || asking === "connect")) {
+    // Back from connecting: the account that is new is the one to go on with (62.2).
+    const known = new Set(state.known ?? []);
+    const added = (await usableProviders(run.ctx.services, run.ctx.actor)).filter(
+      (item) => item.ready && !known.has(item.id),
+    );
     state.provider = null;
+    if (answer.option === "accounts") {
+      state.want.connect = false;
+      state.want.provider = null;
+    } else if (added.length === 1) {
+      const account = added[0] as UsableProvider;
+      useAccount(state, account);
+      state.want.provider = account.kind;
+    } else if (added.length > 1) {
+      state.want.connect = false;
+      state.want.provider = null;
+    }
     return advance(run, state);
+  }
+  if (typed !== null) {
+    switch (asking) {
+      case "connect":
+      case "provider":
+      case "link":
+        // A link is taken before it gets here (source.ts); anything else asks for one.
+        return linkStep(run, state);
+      case "repository": {
+        const provider = state.provider as NonNullable<ImportState["provider"]>;
+        try {
+          const repo = await getRepository(run.ctx.services, run.ctx.actor, provider.id, typed);
+          state.repository = { fullName: repo.fullName, defaultBranch: repo.defaultBranch };
+        } catch (error) {
+          if (!expected(error)) throw error;
+          state.want.repository = typed;
+        }
+        return advance(run, state);
+      }
+      case "project":
+        await typedProject(run, state, typed);
+        return advance(run, state);
+      default:
+        break;
+    }
   }
   const value =
     answer.outcome === "chosen" &&
@@ -972,15 +1190,23 @@ export async function resumeImport(
       state.project =
         value === "new"
           ? { id: null, name: shortName(state.repository?.fullName ?? "app") }
-          : { id: value, name: labelOf(value) };
+          : value === "new:named"
+            ? { id: null, name: state.want.project ?? shortName(state.repository?.fullName ?? "") }
+            : { id: value, name: labelOf(value) };
       break;
     case "server":
+      // Looked at again from the start: it may be ready by now.
+      state.lookedAgain = value === "check" || value === "servers";
+      if (state.lookedAgain) break;
       // It may have been turned off since the picker was shown (spec 58.3).
       if (value === HOST_TARGET && !(await mayDeployToHost(run.ctx.services.db, run.ctx.actor))) {
         run.say(HOST_NOT_A_DEPLOY_TARGET);
         break;
       }
-      state.server = { id: value, name: labelOf(value), onHost: value === HOST_TARGET };
+      for (const server of await readyServers(run.ctx)) {
+        if (server.id !== value) continue;
+        state.server = { id: value, name: server.name, onHost: value === HOST_TARGET };
+      }
       break;
     case "how":
       state.how = state.howOptions.find((option) => optionValue(option) === value) ?? null;
@@ -991,11 +1217,6 @@ export async function resumeImport(
   }
   return advance(run, state);
 }
-
-export const gitImportFlow: FlowModule<ImportIntent> = {
-  start: (run, intent) => startImport(run, newImportState(intent)),
-  resume: resumeImport,
-};
 
 /** How long the "come back to this chat" of a Connect button is honored (spec 19.7). */
 export const CONNECT_RETURN_MS = GIT_FLOW_MINUTES * 60_000;

@@ -1,3 +1,4 @@
+import { lastRefreshedText } from "@nearzero/shared/browser";
 import type {
   AppAddressView,
   DnsStatus,
@@ -6,7 +7,6 @@ import type {
   HttpsState,
 } from "./data/operations-types.ts";
 import type { HostnameView } from "./data/types.ts";
-import { clockTime } from "./time.ts";
 
 /**
  * Wording and small rules for the Domains page, a service's Add domain dialog, the app address
@@ -260,12 +260,10 @@ export function chooseHostnameView(
   return parseHostnameView(requested) ?? (counts.custom > 0 ? "custom" : "automatic");
 }
 
-/** "Checked at 8:23 PM" in the viewer's clock (the page renders UTC; the browser corrects it). */
-export function checkedAtLabel(iso: string | null): string {
-  if (!iso) return "Not checked yet";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "Not checked yet";
-  return `Checked at ${clockTime(date, "UTC")}`;
+/** "Last refreshed 8:23 PM" beside Refresh, as Analytics says it (spec 62.10). */
+export function refreshedLabel(iso: string | null, now = new Date(), timeZone?: string): string {
+  const at = new Date(iso ?? "");
+  return Number.isNaN(at.getTime()) ? "Not refreshed yet" : lastRefreshedText(at, now, timeZone);
 }
 
 /** The Service column's words (spec 10.4). */
@@ -414,20 +412,79 @@ export const RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "CAA", "NS"] as 
 /** The DNS column's words for a hostname waiting on a server the reader wasn't given (32.28c). */
 export const OTHER_SERVER_RECORD_LABEL = "Waiting for another server's DNS record";
 
-/** A hostname as the canvas's domain card draws it (spec 5.2). */
-export function canvasHostname(entry: HostnameEntry): HostnameView {
-  if (entry.dns.status === "points_here" || entry.dns.status === "check_records") {
-    return { host: entry.hostname, state: "live" };
+/** How long a new address counts as on its way before a missing certificate is a problem. */
+const NEW_ADDRESS_MS = 10 * 60_000;
+
+/** What an address's certificate says once its DNS is right, or null when all is well. */
+function httpsStep(
+  entry: Pick<HostnameEntry, "hostname" | "https" | "needsAttention" | "createdAt">,
+  now: number,
+): HostnameView | null {
+  const { hostname: host, https, needsAttention, createdAt } = entry;
+  const assigning: HostnameView = { host, state: "going", label: "Assigning HTTPS" };
+  const problem = (label: string): HostnameView => ({
+    host,
+    state: "problem",
+    label,
+    note: https.note,
+  });
+  const isNew = now - Date.parse(createdAt) < NEW_ADDRESS_MS;
+  switch (https.state) {
+    case "queued":
+    case "issuing":
+    case "waiting_for_dns":
+      return assigning;
+    case "unknown":
+      return isNew ? assigning : null;
+    case "not_trusted":
+      // Without a warning it is a name nobody issues certificates for: that is how it stays.
+      if (!needsAttention) return null;
+      return isNew ? assigning : problem("No HTTPS yet");
+    case "failed":
+      return problem("HTTPS failed");
+    case "paused":
+      return problem("HTTPS paused");
+    case "rate_limited":
+      return problem("HTTPS delayed");
+    case "expired":
+      return problem("HTTPS expired");
+    default:
+      return null;
   }
-  if (!entry.dns.record && entry.dns.label === OTHER_SERVER_RECORD_LABEL) {
-    return { host: entry.hostname, state: "needs-dns", note: entry.dns.note };
+}
+
+/**
+ * A hostname as the canvas's domain card draws it (spec 5.2, 62.7): the step it is at on its way
+ * to being live, never only that something is being checked.
+ */
+export function canvasHostname(entry: HostnameEntry, now = Date.now()): HostnameView {
+  const { hostname: host, dns } = entry;
+  if (!dns.record && dns.label === OTHER_SERVER_RECORD_LABEL) {
+    return { host, state: "needs-dns", note: dns.note };
   }
-  if (entry.dns.record && entry.dns.status !== "unknown") {
-    return {
-      host: entry.hostname,
-      state: "needs-dns",
-      record: { name: entry.dns.record.name, value: entry.dns.record.value ?? null },
-    };
+  switch (dns.status) {
+    case "points_here":
+    case "check_records":
+      return httpsStep(entry, now) ?? { host, state: "live" };
+    // The proxy in front answers over HTTPS itself.
+    case "proxied":
+      return { host, state: "live" };
+    case "unknown":
+      return { host, state: "going", label: "Looking up DNS" };
+    case "lookup_failed":
+      return { host, state: "problem", label: "DNS lookup failed", note: dns.note };
+    default:
+      return {
+        host,
+        state: "needs-dns",
+        ...(dns.record
+          ? { record: { name: dns.record.name, value: dns.record.value ?? null } }
+          : { note: dns.note }),
+      };
   }
-  return { host: entry.hostname, state: "checking" };
+}
+
+/** What tells a card apart from the one it would be now: when it changes, the page draws it again. */
+export function addressMark(view: HostnameView): string {
+  return `${view.state} ${view.label ?? ""} ${view.record?.name ?? ""} ${view.record?.value ?? ""}`.trim();
 }

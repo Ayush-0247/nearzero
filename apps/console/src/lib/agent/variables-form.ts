@@ -53,11 +53,30 @@ export function rowsToSave(rows: readonly VariableRow[]): { name: string; value:
     .map((row) => ({ name: row.name.trim(), value: row.value }));
 }
 
-/** "Save 2 variables and deploy" (or without "and deploy" when the form doesn't deploy). */
-export function saveLabel(deployLabel: string, count: number): string {
-  const deploys = /and deploy\s*$/i.test(deployLabel);
-  const noun = count === 1 ? "variable" : "variables";
-  return `Save ${count} ${noun}${deploys ? " and deploy" : ""}`;
+/** The rows with a name and no value yet, in order: what the form says is still empty. */
+export function emptyRows(rows: readonly VariableRow[]): VariableRow[] {
+  return rows.filter((row) => (row.fixed || row.name.trim() !== "") && row.value === "");
+}
+
+export interface FormButtons {
+  /** The blue button: "Deploy" once every value is in, "Deploy anyway" with some still empty. */
+  save: { label: string; tip: string | null } | null;
+  /** Going on without any of them; gone once every value is in. */
+  skip: boolean;
+}
+
+const LEFT_OUT =
+  "Saves the values you filled in and leaves the empty ones out. You can add them later on the service's Variables tab.";
+
+/** Which buttons the form shows (spec 62.4): empty values are said, and never stop anyone. */
+export function formButtons(rows: readonly VariableRow[], deploys: boolean): FormButtons {
+  const filled = rowsToSave(rows).length;
+  if (filled === 0) return { save: null, skip: true };
+  const complete = emptyRows(rows).length === 0;
+  const label = deploys ? "Deploy" : "Save";
+  return complete
+    ? { save: { label, tip: null }, skip: false }
+    : { save: { label: `${label} anyway`, tip: LEFT_OUT }, skip: true };
 }
 
 export interface RowProblem {
@@ -86,6 +105,9 @@ export function rowProblems(rows: readonly VariableRow[]): RowProblem[] {
   });
 }
 
+/** The largest .env file the form reads: what a service's variables may hold (spec 7.2). */
+export const ENV_FILE_MAX_BYTES = 256 * 1024;
+
 export interface PasteOutcome {
   rows: VariableRow[];
   /** Fixed or existing rows whose value came from the paste. */
@@ -107,22 +129,42 @@ function listLines(lines: readonly number[]): string {
  * only. Otherwise null, and the paste goes into the box as usual.
  */
 export function pasteEnv(rows: readonly VariableRow[], text: string): PasteOutcome | null {
-  if (!looksLikeEnvFile(text)) return null;
+  return looksLikeEnvFile(text) ? readEnv(rows, text, "the paste") : null;
+}
+
+/** An .env file picked or dropped on the form (62.4); null when it holds no variables. */
+export function importEnvFile(
+  rows: readonly VariableRow[],
+  text: string,
+  fileName: string,
+): PasteOutcome | null {
+  const outcome = readEnv(rows, text.replace(/^\uFEFF/, ""), fileName);
+  return outcome.rows.length > rows.length || outcome.filled + outcome.named > 0 ? outcome : null;
+}
+
+function readEnv(
+  rows: readonly VariableRow[],
+  text: string,
+  from: string,
+): PasteOutcome & { named: number } {
   const merged = mergePaste(
     rows.map((row) => ({ name: row.name, value: row.value })),
     text,
   );
   const next: VariableRow[] = merged.rows.map((row, index) => {
     const existing = rows[index];
-    if (existing) return { ...existing, value: row.value };
+    // An empty value in the file never wipes one that was typed.
+    if (existing) return { ...existing, value: row.value || existing.value };
     return { ...newRow(), name: row.name, value: row.value };
   });
-  const filled = merged.updated;
+  const filled = rows.filter(
+    (row, index) => merged.rows[index]?.value !== "" && merged.rows[index]?.value !== row.value,
+  ).length;
   const parts: string[] = [];
   parts.push(
     `Filled ${filled} ${filled === 1 ? "value" : "values"} and added ${merged.added} ${
       merged.added === 1 ? "variable" : "variables"
-    } from the paste.`,
+    } from ${from}.`,
   );
   const skipped = [...merged.leftOutLines];
   if (skipped.length > 0) parts.push(`Skipped ${listLines(skipped)}: not one-line NAME=value.`);
@@ -131,6 +173,7 @@ export function pasteEnv(rows: readonly VariableRow[], text: string): PasteOutco
     rows: next,
     filled,
     added: merged.added,
+    named: merged.updated,
     skippedLines: skipped,
     report: parts.join(" "),
   };

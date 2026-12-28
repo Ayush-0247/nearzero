@@ -10,7 +10,7 @@ import {
   needsFirstVariables,
   newDeployState,
 } from "./deploy-loop.ts";
-import { newImportState, resumeImport, startImport } from "./git-import.ts";
+import { newImportState, startImport } from "./git-import.ts";
 import {
   type FlowModule,
   type FlowResult,
@@ -20,6 +20,7 @@ import {
   refuse,
 } from "./kit.ts";
 import { isDatabaseWord } from "./parse.ts";
+import { resumeSource } from "./source.ts";
 
 /**
  * "deploy <name>" (spec 19.7): one app or Compose service by that name (typos tolerated) is
@@ -115,7 +116,7 @@ export const deployNameFlow: FlowModule<{ name: string }> = {
   },
 
   async resume(run: FlowRun, state: FlowState, answer: AgentFormAnswer) {
-    if (state.stage !== "pick") return resumeImport(run, state, answer);
+    if (state.stage !== "pick") return resumeSource(run, state, answer);
     const pick = state as PickState;
     const value =
       answer.outcome === "chosen" &&

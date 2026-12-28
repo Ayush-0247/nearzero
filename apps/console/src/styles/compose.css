@@ -157,19 +157,33 @@
     border-bottom: 1px solid var(--nz-line);
   }
 
-  /* The status and the Compose pill sit at the title's right without narrowing the line under it. */
+  /* The server, the status and the Compose pill are at the title's right; phones have them on a
+     line of their own under it. */
   .nz-cs-section--first > .nz-cs-section-head {
-    position: relative;
     padding-top: 32px;
   }
 
   .nz-cs-marks {
-    position: absolute;
-    top: 32px;
-    right: 24px;
-    display: inline-flex;
+    display: flex;
+    flex: none;
+    max-width: 100%;
     align-items: center;
     gap: 12px;
+  }
+
+  #nz-compose-title {
+    overflow-wrap: anywhere;
+  }
+
+  /* The server it runs on: its label and its name (spec 62.8). */
+  .nz-cs-server {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 16rem;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   /* Section headings: system UI 600 20px with -0.5px tracking (spec 21.10, as corrected after
@@ -621,6 +635,11 @@
 
   /* Phones: 26px action buttons wrapping 16px apart; the tabs wrap too (spec 21.10). */
   @media (max-width: 639.98px) {
+    .nz-cs-section--first > .nz-cs-section-head {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
     .nz-cs-actions {
       gap: 16px;
     }

@@ -110,12 +110,40 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
   }
 
   .nz-log-find {
-    flex: 1 1 12rem;
-    max-width: 20rem;
+    flex: 0 1 14rem;
+  }
+
+  .nz-log-tools > [data-log-find-count]:empty {
+    display: none;
+  }
+
+  /* A deployment's page: the tools stand on the heading's own line, at its right end (spec
+     62.8). They aren't inside the heading, so using them never folds the log. */
+  @media (min-width: 640px) {
+    .nz-acc--log {
+      position: relative;
+    }
+
+    .nz-acc--log > .nz-acc-head {
+      min-height: 40px;
+    }
+
+    .nz-acc--log .nz-log-tools {
+      position: absolute;
+      top: 8px;
+      right: 12px;
+      flex-wrap: nowrap;
+    }
+
+    .nz-acc--log .nz-log-find {
+      flex: none;
+      width: 14rem;
+    }
   }
 
   .nz-log {
@@ -745,6 +773,11 @@
     margin: 0;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  /* Copy and Visit stand right after the address, not across the page from it. */
+  .nz-deployment-facts .nz-url-text {
+    flex: 0 1 auto;
   }
 
   /* Phones: labels take only the room the longest needs, and an address wraps whole beside its
@@ -1519,8 +1552,28 @@
     gap: 8px;
   }
 
-  .nz-hostnames-tools {
+  /* The switch at the left and, on the same line, search and Show at the right (spec 62.10). */
+  .nz-hostnames-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 4px;
+  }
+
+  .nz-hostnames-bar[hidden] {
+    display: none;
+  }
+
+  .nz-toolbar.nz-hostnames-tools {
+    flex: 0 1 auto;
     flex-wrap: nowrap;
+    margin: 0 0 0 auto;
+  }
+
+  .nz-hostnames-tools > .nz-toolbar-search {
+    flex: 0 1 200px;
   }
 
   /* A part of the Hostnames tab (spec 32.26): the Automatic hostnames card above its rows, or the
@@ -1632,14 +1685,31 @@
     border-top: 1px solid var(--nz-line);
   }
 
-  /* The servers' DNS (spec 39.1): the title with its ⓘ, and the line at a glance at the right. */
+  /* The servers' DNS (spec 39.1, 62.10): one line that opens, with its title, where things stand
+     and the chevron at the right end. */
   .nz-auto-head {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    justify-content: space-between;
-    gap: 4px 16px;
-    margin-bottom: 10px;
+    gap: 2px 12px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border-radius: 5px;
+    list-style: none;
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .nz-auto-head::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-auto-head:hover {
+    background: var(--nz-hover);
+  }
+
+  .nz-auto-card[open] > .nz-auto-head {
+    border-radius: 5px 5px 0 0;
   }
 
   .nz-auto-title {
@@ -1682,23 +1752,19 @@
     background: var(--nz-fail-dot);
   }
 
-  /* A row per server, between lines like a table's. */
+  /* A line per server, between lines like a table's. */
   .nz-auto-rows {
-    display: flex;
-    flex-direction: column;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   .nz-auto-row {
-    padding: 10px 0;
+    border-top: 1px solid var(--nz-line);
   }
 
-  /* The one line about HTTPS under the rows (spec 32.3). */
-  .nz-auto-help {
-    margin: 0;
-    padding-top: 10px;
+  .nz-auto-row:last-child > .nz-address--fold:not([open]) > .nz-address-line {
+    border-radius: 0 0 5px 5px;
   }
 
   /* ---------- About Nearzero (spec 18.2, 21.10) ---------- */
@@ -2003,10 +2069,6 @@
     .nz-addr-live-dot {
       animation: none;
     }
-  }
-
-  .nz-checked-at {
-    flex: none;
   }
 
   .nz-chip-row {
@@ -2321,6 +2383,12 @@
   }
 
   /* SSH keys: four equal columns edge to edge, 48px rows. */
+  /* Room between the switch above it and its headings. */
+  .nz-ssh-keys-table {
+    margin-top: 12px;
+    border-top: 1px solid var(--nz-line);
+  }
+
   .nz-ssh-keys-table .nz-table {
     table-layout: fixed;
   }
@@ -2665,21 +2733,43 @@
       margin-bottom: 6px;
     }
 
-    .nz-checked-at {
-      flex: 0 0 auto;
-      white-space: nowrap;
-    }
-
-    /* Hostnames: the search on its own row, then Show (taking what is left), "Checked at" and
-       Refresh (spec 21.8). */
-    .nz-hostnames-tools {
-      flex-wrap: wrap;
+    /* Hostnames: search and Show share the row under the switch (spec 21.8, 62.10). */
+    .nz-hostnames-bar > .nz-segmented,
+    .nz-toolbar.nz-hostnames-tools {
+      flex: 1 1 100%;
     }
   }
 }
 
 /* Phone rules that must win over the shell's own breakpoints (which sit outside the layer). */
 @media (max-width: 639.98px) {
+  .nz-hostnames-tools > .nz-toolbar-search {
+    flex: 1 1 0;
+  }
+
+  .nz-hostnames-tools > .nz-toolbar-filter {
+    flex: 0 0 auto;
+    width: 9rem;
+  }
+
+  /* Phones have the refresh button alone: when it was last refreshed isn't worth a line there. */
+  .nz-domains-head .nz-refreshed {
+    display: none;
+  }
+
+  /* Where things stand goes under the title; the chevron stays at the right end of both. */
+  .nz-auto-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .nz-auto-summary {
+    grid-area: 2 / 1;
+  }
+
+  .nz-auto-head > .nz-address-chevron {
+    grid-area: 1 / 2 / span 2;
+  }
+
   .nz-servers-filter {
     flex-wrap: nowrap;
   }

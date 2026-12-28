@@ -18,12 +18,15 @@ import {
   hostnameViewCounts,
   parseHostnameFilter,
   parseHostnameView,
+  refreshedLabel,
   visibleTabs,
 } from "../../../../lib/domains.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath, settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
+import { knownTimeZone } from "../../../../lib/time.ts";
 
-// Domains (spec 10.3–10.8): the header with Add domain and More, the "No domain yet" card when
+// Domains (spec 10.3–10.8): the header with Refresh and when the list was last refreshed (62.10),
+// Add domain and More, the "No domain yet" card when
 // there is no domain at all, and the tabs, each with its count: Hostnames always; DNS zones and
 // Environment defaults once a zone exists; Uploaded certificates once one exists. Hidden tabs stay
 // reachable by address (?tab=…). With a platform domain the Hostnames tab is split in two parts,
@@ -98,6 +101,12 @@ const servers = targets.map((target) => ({
     ) : (
       <div class="nz-fill" data-domains-page data-base={base}>
         <PageHead title={page.title} info={page.description} class="nz-domains-head">
+            {hostnames && (everything ?? hostnames).hostnames.length > 0 && (
+              <span class="nz-refresh">
+                <span class="nz-refreshed" id="nz-domains-refreshed" data-refreshed-at={hostnames.checkedAt ?? ""}>{refreshedLabel(hostnames.checkedAt, new Date(), knownTimeZone(Astro.cookies.get("nz_tz")?.value))}</span>
+                <Button variant="icon" icon="refresh" label="Refresh" aria-describedby="nz-domains-refreshed" data-hostnames-refresh />
+              </span>
+            )}
             <Button variant="primary" data-wizard-open>Add domain</Button>
             {(canZones || canCertificates || consoleDomain) && (
               <>

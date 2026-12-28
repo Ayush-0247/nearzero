@@ -1,7 +1,6 @@
 ---
 import type { AutomaticCard as AutomaticCardData, HostnameList } from "../../lib/data/index.ts";
 import {
-  checkedAtLabel,
   HOSTNAME_FILTERS,
   HOSTNAME_VIEWS,
   type HostnameViewId,
@@ -16,12 +15,12 @@ import HostnameTable from "./HostnameTable.astro";
 import WithoutDomain from "./WithoutDomain.astro";
 
 /**
- * The Hostnames tab (spec 10.4): search, Show, "Checked at HH:MM" with Refresh, the table
- * (Hostname, Service, DNS, HTTPS) with Details and a row menu, and the services that have no
- * domain, each with Add domain.
+ * The Hostnames tab (spec 10.4): search and Show, the table (Hostname, Service, DNS, HTTPS) with
+ * Details and a row menu, and the services that have no domain, each with Add domain. Refresh and
+ * when it was last refreshed are in the page's title row (spec 62.10).
  *
- * With a platform domain (spec 32.26) it starts with a switcher between two parts, each with its
- * total: Custom domains (Your DNS provider, Nearzero DNS · zone), then the services with no
+ * With a platform domain (spec 32.26) it starts with a switcher between two parts, search and
+ * Show at the right of the same line, each part with its total: Custom domains (Your DNS provider, Nearzero DNS · zone), then the services with no
  * domain; and Automatic hostnames (Platform domain), with the Automatic hostnames card first.
  * Search and Show narrow the rows of the part shown. Both parts are rendered, the chosen one
  * shown, so switching needs no load; the choice lives in the address as `view`
@@ -66,6 +65,7 @@ const switcher = "nz-hostname-views";
 ---
 
 <div data-hostnames-tab class="nz-hostnames">
+  <div class="nz-hostnames-bar" hidden={bare && !view}>
   {
     view && counts ? (
       <Segmented
@@ -82,7 +82,7 @@ const switcher = "nz-hostname-views";
     {view && <input type="hidden" name="view" value={keptView ?? ""} data-hostname-view-field />}
     <label class="nz-toolbar-search">
       <span class="nz-visually-hidden">Search hostnames or services</span>
-      <input type="search" name="q" class="nz-input nz-input--search" placeholder="Search hostnames or services" value={q} autocomplete="off" />
+      <input type="search" name="q" class="nz-input nz-input--search" placeholder="Search" title="Search hostnames or services" value={q} autocomplete="off" />
     </label>
     <label class="nz-select-wrap nz-toolbar-filter">
       <span class="nz-visually-hidden">Show</span>
@@ -91,9 +91,8 @@ const switcher = "nz-hostname-views";
       </select>
       <Icon name="chevron-down" />
     </label>
-    <span class="nz-small nz-dim nz-checked-at" data-checked-at={list.checkedAt ?? ""}>{checkedAtLabel(list.checkedAt)}</span>
-    <Button variant="outline" data-hostnames-refresh>Refresh</Button>
   </form>
+  </div>
   {list.unreadableMessage && <p class="nz-inline-note nz-warn-note mb-3">{list.unreadableMessage}</p>}
 
   {

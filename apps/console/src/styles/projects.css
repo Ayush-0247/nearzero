@@ -1506,8 +1506,9 @@
     background: var(--nz-line);
   }
 
-  /* The new-application page (spec 21.10): a top row with "← Overview", the centred title and
-     "Create without Git"; the provider step is a centred 350px column. */
+  /* The new-application page (spec 21.10, 62.8): a top row the page's whole width, with
+     "← Overview" at its left edge, the centred title and "Create without Git" at its right; the
+     provider step is a centred 350px column. */
   .nz-new-app.nz-body {
     padding: 0 16px 24px;
   }
@@ -1517,9 +1518,7 @@
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 12px;
-    width: min(100%, 1044px);
     min-height: 62px;
-    margin: 0 auto;
     padding-top: 2px;
   }
 

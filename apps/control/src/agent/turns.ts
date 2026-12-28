@@ -30,20 +30,29 @@ import {
   modelResultText,
   newStepId,
   runCall,
-  runWithChosenServer,
+  runWithChoice,
   safeTarget,
+  thrownOutcome,
   toolDefinitions,
 } from "./capability.ts";
 import { capabilityCatalog } from "./catalog/index.ts";
 import {
   type AgentContext,
   type CapabilityOutcome,
-  isServerChoice,
   PolicyRefusal,
+  pendingChoice,
   type SubStep,
 } from "./context.ts";
 import { agentBus, readEvents, TurnEvents } from "./events.ts";
-import { GUIDED_CAPABILITY, type GuidedHost, resumeGuided, startGuided } from "./flows.ts";
+import type { Intent } from "./flows/parse.ts";
+import {
+  GUIDED_CAPABILITY,
+  type GuidedHost,
+  type GuidedOutcome,
+  resumeGuided,
+  startGuided,
+  startGuidedIntent,
+} from "./flows.ts";
 import { buildMessages, loadItems, type ModelItem, type StoredItem, saveItem } from "./history.ts";
 import { guidedWords, placesNote } from "./places.ts";
 import { CLOSING_SUMMARY_NOTE, EMPTY_REPLY_NOTE, PERMISSION_NOTE, systemPrompt } from "./prompt.ts";
@@ -518,45 +527,55 @@ async function runLoop(
   // The guided steps read an attached project and server as words. A message they can't be
   // written into is the model's, when there is one.
   const guidedText = guidedWords(message.text, message.places);
-  if (guided && (start.kind !== "fresh" || guidedText !== null || modelKey === null)) {
-    const host: GuidedHost = {
-      ctx,
-      message: guidedText ?? message.text,
-      hasModel: modelKey !== null,
-      say: (text) => {
-        status("writing", "Writing");
-        state.answer = streamAnswer(state.answer, text, events);
+  const host: GuidedHost = {
+    ctx,
+    message: guidedText ?? message.text,
+    hasModel: modelKey !== null,
+    say: (text) => {
+      status("writing", "Writing");
+      state.answer = streamAnswer(state.answer, text, events);
+    },
+    saveQuestion,
+    remember,
+  };
+  /** Ends or parks the turn after guided steps; false when the model goes on in it. */
+  const settleGuided = async (outcome: GuidedOutcome): Promise<boolean> => {
+    if (outcome.kind === "stopped" || signal.aborted) {
+      await end("stopped", false);
+      return true;
+    }
+    if (outcome.kind === "answered") {
+      await end("finished", true);
+      return true;
+    }
+    // "none": no flow took it; "handover": the model goes on in this turn with the flow's note.
+    if (outcome.kind !== "waiting") return false;
+    await enterWait(
+      services,
+      turnId,
+      events,
+      state,
+      persist,
+      {
+        kind: "form",
+        formId: newFormId(),
+        formKind: outcome.form.kind,
+        label: outcome.waitLabel,
+        toolCallId: "",
+        capability: GUIDED_CAPABILITY,
+        context: outcome.context,
+        since: new Date().toISOString(),
       },
-      saveQuestion,
-      remember,
-    };
+      outcome.form,
+    );
+    return true;
+  };
+  if (guided && (start.kind !== "fresh" || guidedText !== null || modelKey === null)) {
     const outcome =
       start.kind === "fresh"
         ? await startGuided(host)
         : await resumeGuided(host, start.wait.context, start.answer);
-    if (outcome.kind === "stopped" || signal.aborted) return end("stopped", false);
-    if (outcome.kind === "answered") return end("finished", true);
-    if (outcome.kind === "waiting") {
-      return enterWait(
-        services,
-        turnId,
-        events,
-        state,
-        persist,
-        {
-          kind: "form",
-          formId: newFormId(),
-          formKind: outcome.form.kind,
-          label: outcome.waitLabel,
-          toolCallId: "",
-          capability: GUIDED_CAPABILITY,
-          context: outcome.context,
-          since: new Date().toISOString(),
-        },
-        outcome.form,
-      );
-    }
-    // "none": no flow took it; "handover": the model goes on in this turn with the flow's note.
+    if (await settleGuided(outcome)) return;
   }
   if (routed.status !== "ok") return withoutModel(routed);
 
@@ -565,20 +584,17 @@ async function runLoop(
   } else if (start.wait.capability !== GUIDED_CAPABILITY) {
     // A form answer: the action that asked for it continues and gives the model its result.
     const capability = catalog.get(start.wait.capability);
+    const choice = pendingChoice(start.wait.context);
     let outcome: CapabilityOutcome;
-    if (capability && isServerChoice(start.wait.context)) {
-      // The server the person picked for an action that was given none (30d R4-08).
+    if (capability && choice) {
+      // What the person picked for an action that couldn't go on without it (30d R4-08, 62.1).
       try {
         for (const policy of capability.policies) {
           if (!ctx.policies[policy]) throw new PolicyRefusal(policy);
         }
-        outcome = await runWithChosenServer(ctx, capability, start.wait.context, start.answer);
+        outcome = await runWithChoice(ctx, capability, choice, start.answer);
       } catch (error) {
-        outcome = {
-          target: "",
-          result: { error: (error as Error).message },
-          failed: (error as Error).message,
-        };
+        outcome = thrownOutcome(ctx, capability.name, error);
       }
     } else if (!capability?.answer) {
       outcome = { target: "", result: { outcome: start.answer.outcome } };
@@ -590,22 +606,13 @@ async function runLoop(
         }
         outcome = await capability.answer(ctx, start.wait.context, start.answer);
       } catch (error) {
-        outcome = {
-          target: "",
-          result: { error: (error as Error).message },
-          failed: (error as Error).message,
-        };
+        outcome = thrownOutcome(ctx, capability.name, error);
       }
     }
-    // The server picked for an action, the access card's Check again, or a confirmed command
-    // run the action itself now: it gets its own row (C1-17, 34.4). Other answers make their own
+    // What was picked for an action, the access card's Check again, or a confirmed command run
+    // the action itself now: it gets its own row (C1-17, 34.4). Other answers make their own
     // rows, or none.
-    if (
-      capability &&
-      (capability.rowForAnswer ||
-        isServerChoice(start.wait.context) ||
-        "gitAccess" in start.wait.context)
-    ) {
+    if (capability && (capability.rowForAnswer || choice || "gitAccess" in start.wait.context)) {
       await answeredRow(ctx, capability, outcome);
     }
     await remember({
@@ -614,7 +621,13 @@ async function runLoop(
       name: start.wait.capability,
       content: modelResultText(outcome.result),
     });
-    if (capability?.changes && !outcome.failed && !outcome.form && outcome.target) {
+    if (
+      capability?.changes &&
+      !outcome.failed &&
+      !outcome.notFound &&
+      !outcome.form &&
+      outcome.target
+    ) {
       await auditAgent(ctx, capability.name, outcome.target, start.wait.context, outcome.refs?.[0]);
     }
     if (outcome.form && capability) {
@@ -739,6 +752,7 @@ async function runLoop(
       capability: AnyCapability;
       outcome: NonNullable<CapabilityOutcomeForm>;
     } | null = null;
+    let handedOver: Intent | null = null;
     const toShow: string[] = [];
     for (const call of calls) {
       if (signal.aborted) {
@@ -750,7 +764,7 @@ async function runLoop(
         });
         continue;
       }
-      if (pendingForm || permissionStop) {
+      if (pendingForm || permissionStop || handedOver) {
         await remember({
           role: "tool",
           toolCallId: call.id,
@@ -794,6 +808,7 @@ async function runLoop(
       if (outcome.form && capability) {
         pendingForm = { callId: call.id, capability, outcome: outcome.form };
       }
+      if (outcome.guided) handedOver = outcome.guided;
       await persist();
     }
     if (toShow.length > 0 && (modelInputs.images || modelInputs.pdfs)) {
@@ -820,6 +835,7 @@ async function runLoop(
         pendingForm.outcome.form,
       );
     }
+    if (handedOver && (await settleGuided(await startGuidedIntent(host, handedOver)))) return;
     if (permissionStop) {
       note = PERMISSION_NOTE;
       toolsOff = true;

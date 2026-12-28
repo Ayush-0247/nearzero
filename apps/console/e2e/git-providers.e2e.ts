@@ -199,6 +199,48 @@ describe("connecting Gitea and importing a repository", () => {
       ).some((option) => option.value === "apps/api"),
     );
     expect(await page.inputValue('input[name="name"]')).toBe("web");
+    // The branches are the console's own dropdown (spec 62.8): the whole list, the one that is
+    // chosen marked, narrowed by typing, picked with the keyboard, and any other name still typed.
+    const branch = page.locator("[data-git-branch]");
+    await page.waitForFunction(
+      () => document.querySelectorAll("[data-git-branches] option").length > 0,
+    );
+    const offered = await page
+      .locator("[data-git-branches] option")
+      .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+    await branch.click();
+    const list = page.locator(".nz-combo-list");
+    await list.waitFor();
+    expect(await list.locator("[role=option]").allTextContents()).toEqual(offered);
+    expect(await list.locator('[aria-selected="true"]').textContent()).toBe("main");
+    expect(await branch.getAttribute("aria-expanded")).toBe("true");
+    await page.screenshot({
+      path: resolve(CONSOLE_ROOT, "test-artifacts", "git-providers", "branch-list.png"),
+    });
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    await branch.fill("ma");
+    await list.waitFor();
+    await page.keyboard.press("Enter");
+    await list.waitFor({ state: "detached" });
+    expect(await branch.inputValue()).toBe("main");
+    // Picked with the mouse too, and it stays closed after.
+    await branch.click();
+    await list.locator("[role=option]", { hasText: "develop" }).click();
+    expect(await branch.inputValue()).toBe("develop");
+    await page.waitForTimeout(100);
+    expect(await list.count()).toBe(0);
+    // Nothing matches: no empty list, and the name stays as typed.
+    await branch.fill("not-pushed-yet");
+    expect(await list.isVisible()).toBe(false);
+    await branch.fill("main");
+    await page.keyboard.press("Escape");
+    // "Overview" at the page's left edge, not over the form in the middle.
+    const [back, form] = await Promise.all([
+      page.locator(".nz-newapp-top a").first().boundingBox(),
+      branch.boundingBox(),
+    ]);
+    expect((back?.x ?? 999) + 40).toBeLessThan(form?.x ?? 0);
     await Promise.all([
       page.waitForURL(/\/services\/[0-9a-f-]{36}$/, { timeout: 30_000 }),
       page.getByRole("button", { name: "Create application" }).click(),

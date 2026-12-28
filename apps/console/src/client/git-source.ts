@@ -45,7 +45,8 @@ async function suggestRepositories(form: HTMLFormElement): Promise<void> {
   }
 }
 
-async function suggestBranches(form: HTMLFormElement): Promise<void> {
+/** The chosen repository's branches; with `pick`, its default branch fills an empty field. */
+async function suggestBranches(form: HTMLFormElement, pick = true): Promise<void> {
   const account = form.querySelector<HTMLSelectElement>("[data-git-source-account]")?.value;
   const repository = form.querySelector<HTMLInputElement>("[data-git-source-repo]")?.value.trim();
   if (!account || !repository?.includes("/")) return;
@@ -59,7 +60,8 @@ async function suggestBranches(form: HTMLFormElement): Promise<void> {
       answer.branches.map((item) => item.name),
     );
     const branch = form.querySelector<HTMLInputElement>("[data-git-source-branch]");
-    if (branch && !branch.value && answer.defaultBranch) branch.value = answer.defaultBranch;
+    if (pick && branch && !branch.value && answer.defaultBranch)
+      branch.value = answer.defaultBranch;
   } catch {
     // The save checks the repository and says what is wrong.
   }
@@ -131,8 +133,13 @@ export function initGitSource(): void {
     "focusin",
     (event) => {
       const target = event.target as HTMLElement | null;
+      const form = target?.closest?.<HTMLFormElement>("form");
+      if (target?.matches?.("[data-git-source-branch]")) {
+        const list = form?.querySelector<HTMLDataListElement>("[data-git-source-branches]");
+        if (form && list && list.children.length === 0) void suggestBranches(form, false);
+        return;
+      }
       if (!target?.matches?.("[data-git-source-repo]")) return;
-      const form = target.closest<HTMLFormElement>("form");
       const list = form?.querySelector<HTMLDataListElement>("[data-git-source-repos]");
       if (form && list && list.children.length === 0) void suggestRepositories(form);
     },

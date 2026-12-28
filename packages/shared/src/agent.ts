@@ -65,6 +65,8 @@ export const agentFormAnswerRequestSchema = z
     name: z.string().max(200).optional(),
     option: z.string().max(500).optional(),
     label: z.string().max(300).optional(),
+    /** What the person wrote instead of choosing (outcome "typed"). */
+    text: z.string().max(1000).optional(),
   })
   .passthrough();
 export type AgentFormAnswer = z.output<typeof agentFormAnswerRequestSchema>;

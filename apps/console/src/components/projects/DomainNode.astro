@@ -1,5 +1,6 @@
 ---
 import type { HostnameView, ServiceView } from "../../lib/data/index.ts";
+import { addressMark } from "../../lib/domains.ts";
 import { domainStatus } from "../../lib/projects.ts";
 import CopyButton from "../ui/CopyButton.astro";
 import StatusPill from "../ui/StatusPill.astro";
@@ -8,9 +9,10 @@ import VisitButton from "../ui/VisitButton.astro";
 /**
  * A domain card on the canvas (spec 5.2, 21.10), framed like a service card: the hostname, a
  * dashed hairline, then its state as coloured text ("Live", or what keeps its service from
- * answering there, spec 60.10; "Needs DNS record" with the A record to add, or, for a server the
- * reader wasn't given, why it waits; "Checking…" while the 4-second DNS check is still out) with
- * Copy and Visit.
+ * answering there, spec 60.10; the step a new address is at, "Looking up DNS" then "Assigning
+ * HTTPS", or what stopped it, spec 62.7; "Needs DNS record" with the A record to add, or, for a
+ * server the reader wasn't given, why it waits) with Copy and Visit. client/address-steps.ts
+ * follows one that isn't live yet.
  */
 interface Props {
   hostname: HostnameView;
@@ -19,13 +21,23 @@ interface Props {
 
 const { hostname, service } = Astro.props;
 const url = `https://${hostname.host}`;
-// Kept current while the page is open (client/service-status.ts) once its DNS is right.
-const live = hostname.state === "live";
-const state = live
-  ? domainStatus(service)
-  : hostname.state === "needs-dns"
-    ? { pill: "warn" as const, label: "Needs DNS record" }
-    : { pill: "idle" as const, label: "Checking…" };
+// Kept current while the page is open (client/service-status.ts) once it is ready. A service that
+// is down, or on its way, says so before the certificate does: that is what a visitor would meet.
+const running = domainStatus(service);
+const deploying = service.status === "deploying" && hostname.state === "going";
+const serviceFirst = hostname.state !== "needs-dns" && (running.label !== "Live" || deploying);
+const live = hostname.state === "live" || serviceFirst;
+const state = deploying
+  ? { pill: "run" as const, label: "Deploying" }
+  : live
+    ? running
+    : hostname.state === "needs-dns"
+      ? { pill: "warn" as const, label: "Needs DNS record" }
+      : {
+          pill: hostname.state === "going" ? ("run" as const) : ("warn" as const),
+          label: hostname.label ?? "",
+        };
+const watched = hostname.state !== "live";
 ---
 
 <div class="nz-node nz-node--domain" data-node="domain">
@@ -44,8 +56,11 @@ const state = live
         status={state.pill}
         label={state.label}
         kind="text"
-        data-domain-status={live ? service.id : undefined}
-        data-domain-kind={live ? service.kind : undefined}
+        data-domain-status={live && !deploying ? service.id : undefined}
+        data-domain-kind={live && !deploying ? service.kind : undefined}
+        data-address-of={watched ? service.id : undefined}
+        data-address-host={watched ? hostname.host : undefined}
+        data-address-mark={watched ? addressMark(hostname) : undefined}
       />
       <span class="nz-node-tools">
         <CopyButton text={url} what="URL" />
@@ -60,6 +75,6 @@ const state = live
         </p>
       )
     }
-    {hostname.state === "needs-dns" && !hostname.record && hostname.note && <p class="nz-dim">{hostname.note}</p>}
+    {!live && !hostname.record && hostname.note && <p class="nz-dim">{hostname.note}</p>}
   </div>
 </div>

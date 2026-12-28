@@ -213,7 +213,9 @@ describe("secure forms (spec 19.8)", () => {
       kind: "variables",
       names: ["DATABASE_URL"],
       saveTo: `/api/v1/services/${app.service.id}/variables`,
-      deployLabel: "Save 1 variable and deploy",
+      deploys: true,
+      deployLabel: "Deploy",
+      skipLabel: "Deploy without them",
     });
     expect(events.find((event) => event.type === "waiting")?.data.label).toBe(
       "Waiting for the variables",
