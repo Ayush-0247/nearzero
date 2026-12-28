@@ -30,6 +30,8 @@ on:
           - uninstall
           - restart
           - templates
+          - upgrade
+          - upgrade-older
 
 permissions:
   contents: read
@@ -57,9 +59,10 @@ jobs:
           matrix=$(jq -nc --arg suite "$SUITE" '
             [
               (("runner", "deploys", "domains", "backups", "moves", "m10", "compose", "install",
-                "uninstall") as $name | ("newest", "29-classic") | { suite: $name, docker: . }),
+                "uninstall", "upgrade") as $name | ("newest", "29-classic") | { suite: $name, docker: . }),
               { suite: "restart", docker: "newest" },
-              { suite: "templates", docker: "newest" }
+              { suite: "templates", docker: "newest" },
+              { suite: "upgrade-older", docker: "newest" }
             ]
             | { include: map(select($suite == "all" or .suite == $suite)) }')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"

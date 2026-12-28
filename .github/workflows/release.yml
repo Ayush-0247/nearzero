@@ -329,6 +329,23 @@ jobs:
         # Also checks that the image carries every runner server setup sends, matching SHA256SUMS.
         run: bun run --cwd e2e test:install
 
+  # What people have is upgraded before a release goes out (spec 64): the last public release,
+  # with a server, an app, a database and a backup, moves to this source while the app and the
+  # database are used, and the documented way back works.
+  upgrade-suite:
+    name: Upgrade suite (from the last public release)
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Upgrade the last public release, and go back to it
+        run: bun run --cwd e2e test:upgrade
+
   # Server setup installs Docker's newest release, so the deploy engine is tested on it before a
   # release goes out (spec 32.24): Dockerfile, Railpack, buildpacks, Nixpacks and static builds
   # and an image deploy and serve in a Docker-in-Docker host running docker:dind.
@@ -427,7 +444,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [version, installer, runner, notices, deploys-suite, shot-image-tag]
+    needs: [version, installer, runner, notices, deploys-suite, upgrade-suite, shot-image-tag]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release

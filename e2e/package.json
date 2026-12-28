@@ -19,6 +19,8 @@
     "test:moves": "bun test ./moves/moves.e2e.ts --timeout=3600000",
     "test:compose": "bun test ./compose/compose.e2e.ts --timeout=3600000",
     "test:templates": "bun test ./templates/templates.e2e.ts --timeout=3600000",
+    "test:upgrade": "NZ1_E2E_HOST=${NZ1_E2E_HOST:-nz1-e2e-upgrade-host} bun test ./upgrade/upgrade.e2e.ts --timeout=3600000",
+    "test:upgrade-older": "NZ1_E2E_HOST=${NZ1_E2E_HOST:-nz1-e2e-older-host} bun test ./upgrade/older.e2e.ts --timeout=3600000",
     "test:db-restart": "bun test ./control/db-restart.e2e.ts --timeout=900000"
   },
   "dependencies": {

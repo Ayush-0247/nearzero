@@ -79,6 +79,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 61 | [61-calmer-settings.md](61-calmer-settings.md) | After 1.4.13 (2026-12-28): whose chats are listed is a switch, switchers in the title bar, Roles and Access policies in one part, and easier Domain, Sign-in & security, Agent policies and Notifications pages |
 | 62 | [62-an-agent-that-keeps-asking.md](62-an-agent-that-keeps-asking.md) | After 1.4.13 (2026-12-28): the Agent asks with buttons every time, connecting a Git account or pasting a link in the chat, .env files, marks for how a chat stands, the step a new address is at, what runs on a server, and a calmer Domains page |
 | 63 | [63-half-done-and-half-said.md](63-half-done-and-half-said.md) | After 1.4.13 (2026-12-28): deploys, backups and restores that survive an interruption, Deploy newest commit beside Redeploy, an Agent that finishes the whole request and never takes talk or a similar name for the thing meant, fields that keep what is typed, and hidden characters refused or cleaned |
+| 64 | [64-upgrades-tested.md](64-upgrades-tested.md) | With 1.4.14 (2026-12-28): the last public release is upgraded for real, with apps and data in use, before a release is published; the way back; and older releases straight to the newest |
 
 ## Changes from today's product at a glance
 
