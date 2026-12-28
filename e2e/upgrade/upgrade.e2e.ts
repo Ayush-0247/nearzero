@@ -284,7 +284,9 @@ beforeAll(async () => {
   }
   await $`docker rm --force --volumes ${SERVER}`.quiet().nothrow();
   await $`docker network rm ${NETWORK}`.quiet().nothrow();
-  await $`docker network create --label nz1-e2e=true ${NETWORK}`.quiet();
+  // Addresses kept for examples (RFC 5737): like a rented server's, they count as public ones, so
+  // Nearzero points domains at the server.
+  await $`docker network create --label nz1-e2e=true --subnet 203.0.113.0/24 ${NETWORK}`.quiet();
   const addressOf = async (name: string) =>
     (
       await $`docker inspect --format ${`{{(index .NetworkSettings.Networks "${NETWORK}").IPAddress}}`} ${name}`.text()
@@ -310,7 +312,7 @@ beforeAll(async () => {
   );
   // The DNS people ask: shop.example.com and the rest of example.com point at the server.
   await mustOnServer(
-    `apk add --no-cache -q dnsmasq >/dev/null && dnsmasq --no-resolv --no-hosts --bind-interfaces --listen-address=${serverIp} --address=/example.com/${serverIp}`,
+    `apk add --no-cache -q dnsmasq >/dev/null && dnsmasq --no-resolv --no-hosts --bind-interfaces --listen-address=${serverIp} --address=/example.com/${serverIp} --local=/example.com/`,
   );
   // What a public release pulls from Docker Hub on the server, from this machine's copy.
   for (const image of [V1, V2]) await loadInto(SERVER, image);
