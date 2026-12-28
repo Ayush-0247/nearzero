@@ -16,6 +16,7 @@
   <a href="https://nearzero.dev/docs">Documentation</a> |
   <a href="https://discord.gg/CmnygJepAn">Discord</a> |
   <a href="https://nearzero.dev/changelog">Changelog</a> |
+  <a href="https://nearzero.dev/roadmap">Roadmap</a> |
   <a href="LICENSE">License (AGPL 3.0)</a> |
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
