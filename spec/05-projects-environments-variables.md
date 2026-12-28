@@ -64,7 +64,7 @@
 
 A service that Nearzero itself just started says **Starting** until its server has reported since, and its containers coming and going while somebody starts or stops it are no news.
 
-An open page keeps them current by itself, within about 15 seconds and without reloading. When a service was deployed, stopped or started from somewhere else, the page draws itself again, so its last deploy and its buttons are right too; what is typed on it stays. A stopped service stays "Not running": somebody chose that. The Agent reads the same.
+An open page keeps them current by itself, within about 15 seconds and without reloading. When a service was deployed, stopped or started from somewhere else, the page draws itself again, so its last deploy and its buttons are right too; what is typed on it stays. An open dialog is never closed by this: the page waits until it is closed, and one opened while the new page is on its way moves into it with what is typed in it. The same holds when a deploy ends, on a service's page and on Deployments. A stopped service stays "Not running": somebody chose that. The Agent reads the same.
 
 **Services page**: every service in the environment with its status.
 - Row menu: "Open service", "Delete service".

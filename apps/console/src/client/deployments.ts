@@ -2,6 +2,7 @@ import { navigate } from "astro:transitions/client";
 import type { DeploymentView } from "../lib/data/operations-types.ts";
 import { deploymentPill, deploymentPillLabel, durationLabel } from "../lib/deploys.ts";
 import { refreshPage } from "./api.ts";
+import { whenNoDialog } from "./dialogs.ts";
 
 /**
  * The Deployments page in the browser (spec 11.1): the search applies after a short pause and
@@ -98,7 +99,10 @@ function follow(page: HTMLElement): void {
 
 function reloadSoon(): void {
   window.clearTimeout(reloadTimer);
-  reloadTimer = window.setTimeout(() => void refreshPage(), 800);
+  reloadTimer = window.setTimeout(
+    () => whenNoDialog(() => void refreshPage({ keepTyped: true })),
+    800,
+  );
 }
 
 function stop(): void {

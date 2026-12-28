@@ -69,6 +69,9 @@ export async function callApi<T = unknown>(
   return parsed as T;
 }
 
+/** How Astro names an element that stays through a page change. */
+const PERSIST = "data-astro-transition-persist";
+
 let keptScroll: number | null = null;
 /** Which folds (details with an id) were open, so a refresh keeps them as the person left them. */
 let keptFolds: Map<string, boolean> | null = null;
@@ -79,6 +82,14 @@ let keptTyped: TypedFields | null = null;
 /** The menu that was open just before the redraw: opened while the page's data was on its way. */
 let keptMenu: string | null = null;
 
+/** The dialogs that were open just before the redraw, opened while its data was on its way. */
+let keptDialogs: KeptDialog[] = [];
+
+interface KeptDialog {
+  dialog: HTMLDialogElement;
+  focus: Element | null;
+}
+
 interface TypedFields {
   fields: { id: string; value: string; checked: boolean | null }[];
   focus: { id: string; start: number | null; end: number | null } | null;
@@ -87,6 +98,33 @@ interface TypedFields {
 /** Whether the navigation starting now only redraws this page with what is typed on it kept. */
 export function keepsTyping(to: URL): boolean {
   return keepingTyped !== null && keepingTyped === to.pathname;
+}
+
+/**
+ * Takes the open dialogs into the redrawn page as they are, with what is typed in them. One the
+ * new page doesn't have any more goes with the old one.
+ */
+function carryDialogs(next: Document): KeptDialog[] {
+  const carried: KeptDialog[] = [];
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>("dialog[open][id]")) {
+    const place = next.getElementById(dialog.id);
+    if (!place) continue;
+    // Astro moves an element that both pages mark with the same name (its transition:persist).
+    dialog.setAttribute(PERSIST, dialog.id);
+    place.setAttribute(PERSIST, dialog.id);
+    const active = document.activeElement;
+    carried.push({ dialog, focus: active && dialog.contains(active) ? active : null });
+  }
+  return carried;
+}
+
+/** Shows them again: leaving the old page took them from the top layer. */
+function showCarried({ dialog, focus }: KeptDialog): void {
+  dialog.removeAttribute(PERSIST);
+  if (!dialog.isConnected) return;
+  dialog.removeAttribute("open");
+  dialog.showModal();
+  if (focus instanceof HTMLElement) focus.focus({ preventScroll: true });
 }
 
 /** The fields with an id that differ from what the page came with, outside dialogs. */
@@ -375,12 +413,13 @@ export function initApiForms(): void {
 
   // Taken at the last moment: typing goes on while the page's data is on its way.
   document.addEventListener("astro:before-swap", (event) => {
-    const { to } = event as Event & { to?: URL };
+    const { to, newDocument } = event as Event & { to?: URL; newDocument?: Document };
     const redraw = to !== undefined && keepsTyping(to);
     keptTyped = redraw ? typedFields() : null;
     keptMenu = redraw
       ? (document.querySelector<HTMLElement>("[data-menu][id]:popover-open")?.id ?? null)
       : null;
+    keptDialogs = redraw && newDocument ? carryDialogs(newDocument) : [];
     keepingTyped = null;
   });
   // Put back at once, so the next key typed lands in the same field. The folds first: nothing
@@ -393,6 +432,8 @@ export function initApiForms(): void {
     const menu = keptMenu ? document.getElementById(keptMenu) : null;
     if (menu?.matches("[data-menu]:not(:popover-open)")) menu.showPopover();
     keptMenu = null;
+    for (const kept of keptDialogs) showCarried(kept);
+    keptDialogs = [];
   });
   document.addEventListener("astro:page-load", () => {
     if (keptScroll === null) return;

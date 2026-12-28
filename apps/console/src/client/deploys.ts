@@ -3,7 +3,7 @@ import type { DeployStart } from "../lib/data/types.ts";
 import { RUNTIME_ACTION_DONE, type RuntimeAction, startDeploy } from "../lib/deploys.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
 import { openDeployLog } from "./deploy-log.ts";
-import { openDialog } from "./dialogs.ts";
+import { openDialog, whenNoDialog } from "./dialogs.ts";
 import { dismissToasts, showToast } from "./toasts.ts";
 
 /**
@@ -342,7 +342,7 @@ function watchDeploys(): void {
         } else if (detail.status === "active" || detail.status === "not_running") {
           showToast("Deployment complete", { tone: "success" });
         }
-        window.setTimeout(() => void refreshPage(), 600);
+        window.setTimeout(() => whenNoDialog(() => void refreshPage({ keepTyped: true })), 600);
       },
       { once: true },
     );

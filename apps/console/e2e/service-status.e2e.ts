@@ -336,6 +336,64 @@ describe("a service that goes down (spec 5.2)", () => {
     }
   }, 120_000);
 
+  test("a dialog opened while the page redraws itself stays, with what is typed in it", async () => {
+    const { context, page } = await newPage("light", 1440);
+    const website = services.Website as string;
+    try {
+      const at = servicePath(workspace, environment.project, environment.id, website);
+      await open(page, at);
+      await says(page, "Website", "Running", "ok");
+      let asked = () => {};
+      const redraw = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(`**${at}`, async (route) => {
+        asked();
+        await held;
+        await route.continue();
+      });
+      const drawn = page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            document.addEventListener("astro:page-load", () => resolve(), { once: true });
+          }),
+      );
+      await api.call("POST", `/services/${website}/stop`);
+      await redraw;
+      const dialog = page.locator("dialog[open]");
+      await page.locator('[data-dialog-open="nz-add-domain"]:visible').first().click();
+      await dialog.waitFor();
+      await dialog.getByText("Use my own domain").click();
+      const field = dialog.locator("[data-domain-host]");
+      await field.click();
+      await page.keyboard.type("shop.exa");
+      release();
+      await drawn;
+      expect(await same(page)).toBe(true);
+      expect(await dialog.count()).toBe(1);
+      // Typing goes on where it was, and the page behind is still out of reach.
+      await page.keyboard.type("mple.com");
+      expect(await field.inputValue()).toBe("shop.example.com");
+      expect(await page.evaluate(() => document.querySelector("dialog:modal") !== null)).toBe(true);
+      await says(page, "Website", "Not running", "idle");
+      await page.unroute(`**${at}`);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await api.call("POST", `/services/${website}/start`);
+      await server.runner.sendState();
+      await status(page, "Website")
+        .filter({ hasText: /^\s*Running/ })
+        .waitFor();
+      await says(page, "Website", "Running", "ok");
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+
   test("its own page offers Start only while it is down, and Start brings it back", async () => {
     const { context, page } = await newPage("light", 1440);
     try {
