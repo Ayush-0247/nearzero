@@ -20,6 +20,7 @@ import {
   countText,
   DEFAULT_PAGE_SIZE,
   type DeploymentsResult,
+  deploymentsEmptyState,
   deploymentsQuery,
   environmentChoices,
   loadDeployments,
@@ -94,6 +95,7 @@ const inPanel = [
       ]
     : []),
 ];
+const empty = deploymentsEmptyState(query);
 // What a row's ⓘ holds (spec 21.14): where it ran, its source and how it was started.
 const rowFacts = (item: DeploymentView): [string, string][] =>
   [
@@ -177,7 +179,9 @@ const rowFacts = (item: DeploymentView): [string, string][] =>
         failure ? (
           <EmptyState title="Could not load deployments" text={failure} />
         ) : !page || page.deployments.length === 0 ? (
-          <EmptyState title="No deployments found" text="Deployment history and queued deployments appear here." />
+          <EmptyState title={empty.title} text={empty.text}>
+            {empty.filtered && <Button variant="outline" href={base}>Clear filters</Button>}
+          </EmptyState>
         ) : (
           <div class="nz-card nz-deploys-card">
             <TableWrap label="Deployments" class="nz-deployments-table nz-table-wrap--flush">
