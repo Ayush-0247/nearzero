@@ -15,6 +15,8 @@ Many people come to a self hosted platform for apps that already exist: a blog, 
 - A service waits for its database to be healthy. A web service has a health check only when its image brings one or its makers document one, because a wrong check fails a good deploy.
 - Every `${NAME}` is one of the template's variables or one Nearzero gives (56.4). Passwords and keys are written `${NAME:?}`, so a blank one stops the deploy before anything changes.
 - No app is left with a password everyone knows. One whose makers give it such a password (Umami) gets a step that sets its own before anyone can reach it.
+- Nobody gets an account just by opening an app's address once its administrator has one. NocoDB takes people by invitation, and Gitea's administrator approves each new account. Vaultwarden's people sign up themselves, so its first visit sentence says how to close that afterwards.
+- An app that sizes itself from the memory it sees (Stirling PDF) has a limit of what its makers ask for, so it can't take the whole server's.
 - Where an app documents a switch for its own usage statistics, the template turns them off.
 - Unit tests check these rules for every template, so one that breaks them can't be released.
 

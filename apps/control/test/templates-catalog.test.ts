@@ -145,6 +145,32 @@ for (const template of TEMPLATES) {
   });
 }
 
+describe("who gets an account (spec 56.2)", () => {
+  const settings = (id: string) => {
+    const template = findTemplate(id);
+    if (!template) throw new Error(`no template ${id}`);
+    const web = servicesOf(parsed(template.file).model).find(([, item]) => item.expose);
+    return web?.[1].environment as Record<string, string>;
+  };
+
+  test("NocoDB takes people by invitation once it has its administrator", () => {
+    expect(settings("nocodb").NC_INVITE_ONLY_SIGNUP).toBe("true");
+    // Without a key the passwords of connected databases are kept as they are typed.
+    expect(settings("nocodb").NC_CONNECTION_ENCRYPT_KEY).toBe(`\${ENCRYPT_KEY:?}`);
+  });
+
+  test("Gitea's administrator approves every later account", () => {
+    expect(settings("gitea").GITEA__service__REGISTER_MANUAL_CONFIRM).toBe("true");
+    // Gitea ignores the approval when accounts are confirmed by email.
+    expect(settings("gitea")).not.toHaveProperty("GITEA__service__REGISTER_EMAIL_CONFIRM");
+  });
+
+  test("Vaultwarden, whose people sign up themselves, says how to close it", () => {
+    expect(settings("vaultwarden").SIGNUPS_ALLOWED).toBe("$" + "{SIGNUPS_ALLOWED:-true}");
+    expect(findTemplate("vaultwarden")?.firstVisit).toContain("SIGNUPS_ALLOWED");
+  });
+});
+
 describe("the catalog", () => {
   test("has twenty apps, each once, and at least one per category", () => {
     expect(TEMPLATES).toHaveLength(20);

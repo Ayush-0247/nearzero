@@ -9,6 +9,13 @@ services:
       NC_SITE_URL: ${NEARZERO_URL}
       NC_SECURE_ATTACHMENTS: "true"
       NC_DISABLE_TELE: "true"
+      # After the first account, people join by invitation. Without this anyone who opens the
+      # address can make one.
+      NC_INVITE_ONLY_SIGNUP: "true"
+      # Encrypts the passwords of databases people connect. Never change it afterwards.
+      NC_CONNECTION_ENCRYPT_KEY: ${ENCRYPT_KEY:?}
+      # One router stands in front, so limits and the log see each visitor's own address.
+      NC_TRUST_PROXY: "1"
     volumes:
       - files:/usr/app/data
     healthcheck:

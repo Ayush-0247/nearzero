@@ -222,7 +222,8 @@ export const TEMPLATES: readonly Template[] = [
     summary: "Git repositories and pull requests.",
     category: "developer",
     website: "https://about.gitea.com",
-    firstVisit: "Open it and register. The first account is the administrator.",
+    firstVisit:
+      "Open it and register. The first account is the administrator, who approves every later one.",
     file: gitea,
     secrets: { GITEA_SECRET: "hex-64", DB_PASSWORD: "password" },
   },
@@ -232,9 +233,10 @@ export const TEMPLATES: readonly Template[] = [
     summary: "Spreadsheets on top of a database.",
     category: "developer",
     website: "https://nocodb.com",
-    firstVisit: "Open it and sign up. The first account is the administrator.",
+    firstVisit:
+      "Open it and sign up. The first account is the administrator, who invites everyone else.",
     file: nocodb,
-    secrets: { JWT_SECRET: "hex-64", DB_PASSWORD: "password" },
+    secrets: { JWT_SECRET: "hex-64", ENCRYPT_KEY: "hex-64", DB_PASSWORD: "password" },
   },
   {
     id: "adminer",

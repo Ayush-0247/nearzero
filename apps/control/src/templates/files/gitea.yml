@@ -10,6 +10,9 @@ services:
       GITEA__server__DISABLE_SSH: "true"
       GITEA__security__INSTALL_LOCK: "true"
       GITEA__security__SECRET_KEY: ${GITEA_SECRET:?}
+      # The first account is the administrator, who approves every later one under Site
+      # administration. Without this anyone who opens the address gets an account.
+      GITEA__service__REGISTER_MANUAL_CONFIRM: "true"
       GITEA__database__DB_TYPE: postgres
       GITEA__database__HOST: db:5432
       GITEA__database__NAME: gitea

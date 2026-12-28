@@ -3,11 +3,15 @@ services:
     image: stirlingtools/stirling-pdf:3.6.3
     restart: unless-stopped
     expose: ["8080"]
+    # Java takes up to 70 percent of the memory it sees. Without a limit that is the whole server's.
+    mem_limit: 4g
     environment:
       SECURITY_ENABLELOGIN: "true"
       SECURITY_INITIALLOGIN_USERNAME: admin
       SECURITY_INITIALLOGIN_PASSWORD: ${ADMIN_PASSWORD:?}
       SYSTEM_ENABLEANALYTICS: "false"
+      # The address in links that people share.
+      SYSTEM_FRONTENDURL: ${NEARZERO_URL}
     volumes:
       - settings:/configs
       - custom:/customFiles
