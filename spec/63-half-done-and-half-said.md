@@ -31,7 +31,7 @@ A search for bugs through deploys, backups, the Agent and the console. Most of w
 - **"The second one"** picks from every set of buttons, by their order on the screen. A list with search has no order to go by.
 - **A different number is a different thing.** A name is a slip of another only when their numbers are the same and every part of up to three letters has the same letters: "prod-2" never means prod-1, nor "client-b" client-a, nor "acme/api" acme/app. In a deploy, a project is used only when its name is exact; a similar one is offered first.
 - **A server that can't be used is never swapped for another.** The person picks one, also when only one is ready.
-- **The whole request is done.** After the guided steps of a deploy the Agent started, it goes on with what is left: the second repository, the domain, the backup. "Deploy acme/web and acme/api" deploys both.
+- **The whole request is done.** After the guided steps of a deploy the Agent started, it goes on with what is left: the second repository, the domain, the task. "Deploy acme/web and acme/api" deploys both.
 - **An answer in words to any question** reaches the Agent when it is none of the choices, instead of closing the question. On the card that asks for access to a repository, another link is used at once.
 - **A policy that is off** is asked for the same way after a choice as before one: a yellow row, the card, and a record in the audit log.
 
