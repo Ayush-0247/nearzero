@@ -619,6 +619,37 @@ describe("Redeploy rebuilds the running commit; Deploy takes the newest (R2-09)"
     expect(view.commit).toBe("fedcba9876543210fedcba9876543210fedcba98");
   });
 
+  test("Redeploy on one that failed tries its own commit again, not the running one's (63.4)", async () => {
+    const service = await gitApp({ servicePort: 3000 });
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    const newest = "fedcba9876543210fedcba9876543210fedcba98";
+    runner.headCommit = newest;
+    runner.buildFailure = "npm install failed";
+    const failed = await deployAndRun(service.id);
+    expect(failed).toMatchObject({ status: "failed", commit: newest });
+    runner.buildFailure = null;
+    const later = "1111111111111111111111111111111111111111";
+    runner.headCommit = later;
+    const retry = async () => {
+      const again = await owner.post(`/deployments/${failed.id}/redeploy`, {});
+      expect(again.status).toBe(202);
+      await runJobs();
+      return (await owner.get(`/deployments/${again.body.deployment.id}`)).body.deployment;
+    };
+    expect(await retry()).toMatchObject({ status: "active", commit: newest });
+    expect((await deployAndRun(service.id)).commit).toBe(later);
+    // The app comes from another repository since, which doesn't have that commit: what runs is
+    // built again, as before.
+    const moved = await owner.put(`/services/${service.id}/source`, {
+      type: "git",
+      url: "https://git.example.test/acme/other.git",
+    });
+    expect(moved.status).toBe(200);
+    await retry();
+    expect(runner.commandsOf("source.git").at(-1)?.params.commit).toBe(later);
+  });
+
   test("a deploy already waiting is never turned into a rebuild of the old commit", async () => {
     const service = await gitApp({ servicePort: 3000 });
     await deployAndRun(service.id);

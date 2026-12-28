@@ -324,6 +324,39 @@ export async function startLeftStopped(
 }
 
 /**
+ * Reads a volume's containers for a restore over it, and refuses when anything else uses it (spec
+ * 17.3). Asked again right before the volume is emptied (63.2): downloading takes a while, and a
+ * container a service of `allowed` started meanwhile is that service's, to be stopped as well.
+ */
+export function usersOf(
+  docker: DockerClient,
+  volume: string,
+  allowed: readonly string[],
+): () => Promise<VolumeUserContainer[]> {
+  const services = new Set<string>();
+  const serviceOf = (user: VolumeUserContainer) => user.labels[NEARZERO_LABELS.service] ?? "";
+  const known = (user: VolumeUserContainer) =>
+    allowed.includes(user.id) || allowed.includes(user.name);
+  return async () => {
+    const users = await inspectUsers(docker, { volume: [volume] });
+    for (const user of users) if (known(user) && serviceOf(user)) services.add(serviceOf(user));
+    const others = users.filter((user) => !known(user) && !services.has(serviceOf(user)));
+    if (others.length > 0 && others.every((user) => user.labels[BACKUP_HELPER_LABEL])) {
+      // Another backup or restore's helper still has it (C1-11): not another service.
+      throw new BackupStepError(
+        "Another backup or restore of this volume is still running on the server, so nothing was overwritten. Restore again once it has finished.",
+      );
+    }
+    if (others.length > 0) {
+      throw new BackupStepError(
+        "Another service also uses this volume, so Nearzero won't overwrite it.",
+      );
+    }
+    return users;
+  };
+}
+
+/**
  * Runs `work` with these containers stopped, and starts every one it stopped again whatever
  * happens, a failure while stopping included (spec 17.3, B2-17). The first failure is the
  * result; a failure to start again is reported too. While they are down, the list is kept in the
@@ -666,21 +699,8 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
     if (!exists && !params.create) {
       throw new BackupStepError(`The volume ${params.volume} isn't on this server.`);
     }
-    // Refused when anything else uses the volume (spec 17.3), checked here as well.
-    const users = exists ? await inspectUsers(docker, { volume: [params.volume] }) : [];
-    const allowed = new Set(params.allowedContainers);
-    const others = users.filter((user) => !allowed.has(user.id) && !allowed.has(user.name));
-    if (others.length > 0 && others.every((user) => user.labels[BACKUP_HELPER_LABEL])) {
-      // Another backup or restore's helper still has it (C1-11): not another service.
-      throw new BackupStepError(
-        "Another backup or restore of this volume is still running on the server, so nothing was overwritten. Restore again once it has finished.",
-      );
-    }
-    if (others.length > 0) {
-      throw new BackupStepError(
-        "Another service also uses this volume, so Nearzero won't overwrite it.",
-      );
-    }
+    const volumeUsers = usersOf(docker, params.volume, params.allowedContainers);
+    if (exists) await volumeUsers();
     const helpers = helperContext(context, params.runId, destinationSecrets(params.destination));
     const scratch = await createScratch(docker, params.runId);
     const plain = isPlainArchive(params.key);
@@ -709,6 +729,8 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
         });
         helpers.out(`Created the volume ${params.volume}.\n`);
       }
+      // Downloading took a while: the containers that use it now are the ones to stop.
+      const users = await volumeUsers();
       const restarted = await whileStopped(
         docker,
         users.map((user) => user.id),

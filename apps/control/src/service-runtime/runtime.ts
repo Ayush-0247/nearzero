@@ -1,6 +1,7 @@
 import { AppError, NEARZERO_LABELS } from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
+import { refuseWhileHeld } from "../backups/held.ts";
 import { startedAgain } from "../deploys/answers.ts";
 import { deployBus } from "../deploys/log.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
@@ -121,13 +122,16 @@ async function setStatus(
 const NOT_DEPLOYED = "This service hasn't been deployed yet. Deploy it first.";
 const WHILE_DEPLOYING = "Wait for the deployment to finish first.";
 
-/** The containers of the service's serving deployment. */
+/** The containers of the service's serving deployment, and any other version's that still run. */
 async function currentContainers(services: ControlServices, row: ServiceRow) {
   const active = await activeDeployment(services, row.id);
   if (!active) throw new AppError("conflict", NOT_DEPLOYED);
   const ops = opsFor(services, row);
-  const list = (await ops.serviceContainers(row.id)).filter(
-    (item) => item.labels[NEARZERO_LABELS.deployment] === active.id,
+  const all = await ops.serviceContainers(row.id);
+  const current = (item: ContainerSummary) => item.labels[NEARZERO_LABELS.deployment] === active.id;
+  const list = all.filter(current);
+  const others = all.filter(
+    (item) => !current(item) && (item.state === "running" || item.state === "restarting"),
   );
   if (list.length === 0) {
     throw new AppError(
@@ -135,7 +139,7 @@ async function currentContainers(services: ControlServices, row: ServiceRow) {
       "The deployed container isn't on the server any more. Deploy the service again.",
     );
   }
-  return { active, ops, list };
+  return { active, ops, list, others };
 }
 
 export type RuntimeAction = "start" | "stop" | "reload";
@@ -169,9 +173,10 @@ async function act(
   }
   if (row.status === "deploying") throw new AppError("conflict", WHILE_DEPLOYING);
   if (row.status === "idle") throw new AppError("conflict", NOT_DEPLOYED);
+  await refuseWhileHeld(services.db, row.id);
   if (action === "reload" && row.kind === "application")
     return reloadApplication(services, actor, row);
-  const { active, ops, list } = await currentContainers(services, row);
+  const { active, ops, list, others } = await currentContainers(services, row);
   const stopSeconds = row.kind === "application" ? 10 : 30;
   if (action === "stop" || action === "reload") {
     for (const item of list) {
@@ -185,6 +190,9 @@ async function act(
     }
   }
   if (action === "start" || action === "reload") {
+    // What a deploy cut off with its server left running goes first (spec 63.1): two versions of
+    // a database must never open the same data.
+    for (const item of others) await ops.stopAndRemove(item.id, stopSeconds);
     for (const item of list) await ops.command("container.start", { id: item.id }, 60_000);
   }
   const running = action !== "stop";

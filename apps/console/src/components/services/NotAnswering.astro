@@ -13,14 +13,14 @@ import InfoTip from "../ui/InfoTip.astro";
  */
 interface Props {
   service: ServiceDetail;
-  /** The service's tabs this person sees. */
-  tabs: readonly { label: string; href: string; current: boolean }[];
+  /** The service's tabs this person sees; a Compose stack's page has none. */
+  tabs?: readonly { label: string; href: string; current: boolean }[];
 }
 
-const { service, tabs } = Astro.props;
+const { service, tabs = [] } = Astro.props;
 const unanswered = service.live === "silent" ? (service.unanswered ?? null) : null;
 // The ⓘ stays beside the last word, never alone on a line.
-const words = unanswered ? notAnsweringText(unanswered).split(" ") : [];
+const words = unanswered ? notAnsweringText(unanswered, service.kind).split(" ") : [];
 const last = words.pop();
 const elsewhere = unanswered !== null && unanswered.listening.length > 0;
 const links = tabs.filter(

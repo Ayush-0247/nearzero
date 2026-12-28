@@ -1708,6 +1708,51 @@ describe("teardown through the runner (spec 23.1)", () => {
     expect(runner.routes.size).toBe(0);
     expect((await deployment(started.id)).status).toBe("removed");
   });
+
+  test("what a first deploy cancelled half way left on the server goes too (63.1)", async () => {
+    const service = await app({ servicePort: 3000 });
+    await owner.put(`/services/${service.id}/mounts`, {
+      mounts: [{ type: "volume", name: "data", containerPath: "/data" }],
+    });
+    const started = await deploy(service.id);
+    runner.volumes.set(`${service.appName}-data`, {});
+    const cancelled = { status: "cancelled", finished_at: new Date() } as const;
+    const remove = async () => {
+      const row = await h.test.db
+        .selectFrom("service")
+        .selectAll()
+        .where("id", "=", service.id)
+        .executeTakeFirstOrThrow();
+      return runnerTeardown(h.services).remove(
+        {
+          serviceId: row.id,
+          workspaceId: row.workspace_id,
+          projectId: row.project_id,
+          environmentId: row.environment_id,
+          kind: row.kind,
+          name: row.name,
+          appName: row.app_name,
+          serverId: row.server_id,
+          status: "idle",
+          settings: row.settings,
+        },
+        { stopFirst: true, removeVolumes: true, signal: new AbortController().signal },
+      );
+    };
+    // One cancelled while it waited never reached the server, so it isn't needed there.
+    await h.test.db.updateTable("deployment").set(cancelled).execute();
+    runner.disconnect();
+    expect(await remove()).toEqual({ removed: true });
+    await runner.reconnect();
+    expect(runner.volumes.size).toBe(1);
+    await h.test.db
+      .updateTable("deployment")
+      .set({ ...cancelled, started_at: new Date() })
+      .where("id", "=", started.id)
+      .execute();
+    expect(await remove()).toEqual({ removed: true });
+    expect(runner.volumes.size).toBe(0);
+  });
 });
 
 describe("uploads (spec 6.3)", () => {

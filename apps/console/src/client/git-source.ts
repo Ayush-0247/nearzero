@@ -10,6 +10,7 @@ import { showToast } from "./toasts.ts";
 
 let suggestTimer: number | undefined;
 let ticket = 0;
+let branchTicket = 0;
 
 function tabOf(element: Element | null): HTMLElement | null {
   return element?.closest<HTMLElement>("[data-git-source-tab]") ?? null;
@@ -25,9 +26,9 @@ function fill(list: HTMLDataListElement | null, values: string[]): void {
   );
 }
 
-async function suggestRepositories(form: HTMLFormElement): Promise<void> {
+/** The account's repositories that match, or all of them: a saved name isn't a search. */
+async function suggestRepositories(form: HTMLFormElement, search = ""): Promise<void> {
   const account = form.querySelector<HTMLSelectElement>("[data-git-source-account]")?.value;
-  const search = form.querySelector<HTMLInputElement>("[data-git-source-repo]")?.value.trim() ?? "";
   if (!account) return;
   const mine = ++ticket;
   try {
@@ -49,12 +50,15 @@ async function suggestRepositories(form: HTMLFormElement): Promise<void> {
 async function suggestBranches(form: HTMLFormElement, pick = true): Promise<void> {
   const account = form.querySelector<HTMLSelectElement>("[data-git-source-account]")?.value;
   const repository = form.querySelector<HTMLInputElement>("[data-git-source-repo]")?.value.trim();
+  const mine = ++branchTicket;
   if (!account || !repository?.includes("/")) return;
   try {
     const answer = await callApi<{ branches: { name: string }[]; defaultBranch: string | null }>(
       "GET",
       `/git-providers/${encodeURIComponent(account)}/branches?repository=${encodeURIComponent(repository)}`,
     );
+    // Another repository was chosen meanwhile: its own branches are on their way.
+    if (mine !== branchTicket) return;
     fill(
       form.querySelector<HTMLDataListElement>("[data-git-source-branches]"),
       answer.branches.map((item) => item.name),
@@ -116,8 +120,9 @@ export function initGitSource(): void {
     const target = event.target as HTMLElement | null;
     if (!tabOf(target) || !target?.matches("[data-git-source-repo]")) return;
     const form = target.closest<HTMLFormElement>("form");
+    const search = (target as HTMLInputElement).value.trim();
     window.clearTimeout(suggestTimer);
-    if (form) suggestTimer = window.setTimeout(() => void suggestRepositories(form), 250);
+    if (form) suggestTimer = window.setTimeout(() => void suggestRepositories(form, search), 250);
   });
 
   document.addEventListener("change", (event) => {

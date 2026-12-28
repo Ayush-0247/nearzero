@@ -407,6 +407,64 @@ export async function answeredRow(
 }
 
 /**
+ * An action the person's answer started met a policy that is off (63.5): its row, and the audit
+ * record, are the same as when the model runs it. The permission card hangs on the row.
+ */
+export async function refusedRow(
+  ctx: AgentContext,
+  capability: AnyCapability,
+  refusal: PolicyRefusal,
+  target: string,
+): Promise<string> {
+  const stepId = newStepId();
+  await ctx.events.emit("step.started", {
+    stepId,
+    capability: capability.name,
+    label: capability.label.running,
+    target: safeTarget(target),
+    startedAt: new Date().toISOString(),
+  });
+  await ctx.events.emit("step.finished", {
+    stepId,
+    state: "needs_permission",
+    label: capability.label.running,
+    target: safeTarget(target),
+    reason: shortReason(refusal.message),
+    result: null,
+    resultTruncated: false,
+    durationMs: 0,
+    refs: [],
+  });
+  await auditRefusal(ctx, capability, refusal, target);
+  return stepId;
+}
+
+async function auditRefusal(
+  ctx: AgentContext,
+  capability: AnyCapability,
+  refusal: PolicyRefusal,
+  target: string,
+): Promise<void> {
+  await recordAudit(ctx.services.db, ctx.services.log, agentAuditActor(ctx), {
+    action: "agent.refused",
+    workspaceId: ctx.actor.workspace.id,
+    details: {
+      capability: capability.name,
+      policy: refusal.policy,
+      role: ctx.actor.role,
+      sessionId: ctx.session.id,
+      turnId: ctx.turn.id,
+      target,
+    },
+  });
+}
+
+/** What the model reads when a policy that is off stopped an action. */
+export function refusedResult(refusal: PolicyRefusal): string {
+  return `Refused by the workspace's Agent policies: ${refusal.message} The person sees a permission card for "${AGENT_POLICIES[refusal.policy].label}". In one sentence, say what you need permission for, then stop.`;
+}
+
+/**
  * What the person has to choose before an action can go on, if that is what stopped it: a server
  * nobody named, or which of the several things a name fits (62.1).
  */
@@ -484,6 +542,17 @@ export function choiceOutcome(
   };
 }
 
+/** They answered with something that isn't one of the choices: the model acts on it (63.5). */
+export function ownWords(text: string): CapabilityOutcome {
+  return {
+    target: "",
+    result: {
+      inTheirOwnWords: text,
+      note: "They picked none of the choices, and nothing was done yet. Act on what they said.",
+    },
+  };
+}
+
 /** Runs an action again with what the person picked for it. */
 export async function runWithChoice(
   ctx: AgentContext,
@@ -493,6 +562,7 @@ export async function runWithChoice(
 ): Promise<CapabilityOutcome> {
   const chosen =
     answer.outcome === "chosen" && typeof answer.option === "string" ? answer.option : null;
+  if (answer.outcome === "typed" && answer.text) return ownWords(answer.text);
   if (!chosen || !pending.offered.includes(chosen)) {
     return {
       target: "",
@@ -566,20 +636,9 @@ async function failCall(
 ): Promise<CallOutcome> {
   if (error instanceof PolicyRefusal) {
     await finish("needs_permission", target, error.message, null);
-    await recordAudit(ctx.services.db, ctx.services.log, agentAuditActor(ctx), {
-      action: "agent.refused",
-      workspaceId: ctx.actor.workspace.id,
-      details: {
-        capability: capability.name,
-        policy: error.policy,
-        role: ctx.actor.role,
-        sessionId: ctx.session.id,
-        turnId: ctx.turn.id,
-        target,
-      },
-    });
+    await auditRefusal(ctx, capability, error, target);
     return {
-      toolResult: `Refused by the workspace's Agent policies: ${error.message} The person sees a permission card for "${AGENT_POLICIES[error.policy].label}". In one sentence, say what you need permission for, then stop.`,
+      toolResult: refusedResult(error),
       stepId,
       state: "needs_permission",
       permission: { policy: error.policy },

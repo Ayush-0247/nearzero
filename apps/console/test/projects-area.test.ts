@@ -471,6 +471,15 @@ describe("services on the Overview (spec 05 5.2)", () => {
       "listens on ports 8080 and 9090, but its address sends visitors to ports 3000 and 4000",
     );
     expect(text([3000], [], [3000])).toContain("(127.0.0.1, port 3000)");
+    // A Compose stack's port belongs to its address (63.3).
+    const stack = (listening: number[]) =>
+      notAnsweringText({ ports: [80], listening, inside: [] }, "compose");
+    expect(stack([])).toStartWith(
+      "This stack runs, but nothing in it accepts connections on port 80",
+    );
+    expect(stack([8080])).toEndWith(
+      "Under Domains, change the address's port to the one that serves its pages.",
+    );
   });
 
   test("the first deploy's closing line tells whether the app answers (60.10)", () => {

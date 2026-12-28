@@ -16,7 +16,13 @@ import {
   refuse,
   row,
 } from "./kit.ts";
-import { type ImportDetails, type RepositoryLink, repositoryLink } from "./parse.ts";
+import {
+  type ImportDetails,
+  type RepositoryAddress,
+  type RepositoryLink,
+  repositoryAddress,
+  repositoryLink,
+} from "./parse.ts";
 import { HOST_LABELS, type PublicGitHost, publicCloneUrl } from "./public-repo.ts";
 
 /**
@@ -73,8 +79,13 @@ function importIntent(want: LinkIntent) {
 /** Connected accounts that may hold the repository: its kind, on its host for GitLab and Gitea. */
 export async function candidateAccounts(ctx: AgentContext, host: PublicGitHost) {
   const kind = KIND_OF[host];
+  if (kind === "gitlab" || kind === "gitea") return accountsOnHost(ctx, host, kind);
+  return (await usableProviders(ctx.services, ctx.actor, kind)).filter((item) => item.ready);
+}
+
+/** Connected GitLab or Gitea accounts of one host, a company's own included. */
+export async function accountsOnHost(ctx: AgentContext, host: string, kind: "gitlab" | "gitea") {
   const ready = (await usableProviders(ctx.services, ctx.actor, kind)).filter((item) => item.ready);
-  if (kind !== "gitlab" && kind !== "gitea") return ready;
   const rows = await ctx.services.db
     .selectFrom("git_provider")
     .select(["id", "settings"])
@@ -94,6 +105,21 @@ export async function candidateAccounts(ctx: AgentContext, host: PublicGitHost) 
       .map((item) => item.id),
   );
   return ready.filter((item) => onHost.has(item.id));
+}
+
+/**
+ * What a repository's address other than a link of the four public hosts is told (63.6). The
+ * address itself is never said again: it may hold a password.
+ */
+export function addressWords(address: RepositoryAddress): string {
+  switch (address.kind) {
+    case "credentials":
+      return "That link has a login in it, so I didn't use it. Paste it without the user name and token, or connect the Git account that can see the repository.";
+    case "ssh":
+      return "I can't use an SSH address here. Paste the repository's https link, or connect the Git account that can see it.";
+    default:
+      return "I can use links of GitHub, GitLab, Bitbucket and Codeberg here. For a repository on another host, connect its Git account.";
+  }
 }
 
 export async function checkLink(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
@@ -293,6 +319,8 @@ export async function resumeLink(
   // Another link instead of access to this one.
   const link = answer.outcome === "typed" ? repositoryLink(answer.text ?? "") : null;
   if (link) return checkLink(run, { ...state.want, link });
+  const address = answer.outcome === "typed" ? repositoryAddress(answer.text ?? "") : null;
+  if (address) run.say(addressWords(address));
   if (state.asking === "branch") {
     const chosen =
       answer.outcome === "chosen" && typeof answer.option === "string" ? answer.option : null;

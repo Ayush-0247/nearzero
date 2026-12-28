@@ -7,6 +7,9 @@ import {
   type ServiceKind,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import { heldByRun } from "../backups/held.ts";
+import { handOverService } from "../backups/runs.ts";
+import type { BackupOperation } from "../backups/tables.ts";
 import type { Db } from "../db/database.ts";
 import { noteFirstDeployment } from "../first-deployment/state.ts";
 import { JobQueue } from "../jobs/queue.ts";
@@ -372,6 +375,8 @@ export async function startBuilding(
         cleanup?: boolean;
         restarting?: boolean;
         runnerUpdate?: string;
+        /** A backup or a restore has the service to itself (spec 63.2). */
+        backup?: BackupOperation;
       };
     }
 > {
@@ -410,6 +415,15 @@ export async function startBuilding(
       .where("status", "=", "building")
       .executeTakeFirst();
     if (other) return { start: false as const };
+    // A backup that stops the service, or a restore into it, ends first (spec 63.2). A run starts
+    // under the lock on the service's row too, so neither misses the other.
+    const backup = await heldByRun(trx, row.service_id);
+    if (backup) {
+      return {
+        start: false as const,
+        serverBusy: { serverName: row.server_name ?? "this server", backup },
+      };
+    }
     // Only deploys that build count toward the server's limit (G2-05): Reload, databases,
     // image-only deploys and Make public or Make private start at once.
     const builds = await deploymentBuilds(trx, row);
@@ -658,6 +672,9 @@ export async function finishDeployment(
   });
   // The waiting deploy starts first, so a notification that fails never holds up the queue.
   if (next) await enqueueRun(db, next);
+  // Then a backup or a restore that waited for this one (spec 63.2). The scheduler finds it in a
+  // minute if this fails.
+  if (serviceId) await handOverService(db, serviceId, deploymentId).catch(() => {});
   // A screenshot of an app that went live, a few seconds from now (spec 43); never fails.
   if (wentLive) await queueScreenshot(db, deploymentId);
   // "Deploy succeeded" / "Deploy failed" for notification channels (spec 15.3); once per outcome.

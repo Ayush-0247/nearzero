@@ -275,9 +275,35 @@ describe("finding things (spec 19.11)", () => {
       kind: "one",
       item: { id: "1" },
     });
-    expect(matchByName(items, "worker-ex")).toMatchObject({ kind: "one", item: { id: "4" } });
-    expect(matchByName(items, "worker-xx")).toMatchObject({ kind: "many" });
+    expect(matchByName(items, "worker-ue")).toMatchObject({ kind: "one", item: { id: "4" } });
     expect(matchByName(items, "worker eu")).toMatchObject({ kind: "one", item: { id: "4" } });
+  });
+
+  test("another thing's name is never a typo of this one (63.5)", () => {
+    const only = (name: string, said: string) => matchByName([{ id: "1", name }], said).kind;
+    for (const [name, said] of [
+      ["prod-1", "prod-2"],
+      ["prod-1", "prod"],
+      ["client-a", "client-b"],
+      ["customer-a", "customer"],
+      ["acme/api-1", "acme/api-2"],
+      ["acme/api", "acme/app"],
+      ["acme-dev", "acme-web"],
+      ["release-1.2", "release-1.3"],
+      ["worker-eu", "worker-ex"],
+      ["2027-report", "2026-report"],
+    ] as const) {
+      expect([name, said, only(name, said)]).toEqual([name, said, "none"]);
+    }
+    for (const [name, said] of [
+      ["prod-1", "prdo-1"],
+      ["prod-1", "prod1"],
+      ["shop-backend", "shop-bakcend"],
+      ["acme/web", "acme/wbe"],
+      ["front-end", "frontend"],
+    ] as const) {
+      expect([name, said, only(name, said)]).toEqual([name, said, "one"]);
+    }
   });
 });
 

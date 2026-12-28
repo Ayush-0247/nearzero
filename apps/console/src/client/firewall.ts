@@ -26,6 +26,7 @@ import {
 } from "../lib/firewall.ts";
 import { iconSvg } from "../lib/icons.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
+import { closeCombo } from "./combo.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -500,6 +501,12 @@ function fillEditor(page: RulesPage): void {
     const input = field<HTMLInputElement>(editor, selector);
     if (input) input.value = String(value);
   }
+  // Nothing half typed for the last rule stays behind.
+  for (const input of editor.querySelectorAll<HTMLInputElement>(
+    ".nz-fw-chip-input, [data-fw-address-add] input",
+  )) {
+    input.value = "";
+  }
   for (const error of editor.querySelectorAll<HTMLElement>(".nz-field-error")) error.hidden = true;
   const tested = field(editor, "[data-fw-tested-text]");
   if (tested) tested.textContent = testedText(page, rule, isNew);
@@ -572,10 +579,29 @@ function readEditor(page: RulesPage): FirewallRule | null {
   return rule;
 }
 
+/**
+ * What was typed but not added yet is part of the rule too (spec 63.7): left out, a rule meant for
+ * one domain would be saved for every domain. False when it can't be added as it is.
+ */
+function takeTyped(page: RulesPage, editor: HTMLElement): boolean {
+  for (const input of editor.querySelectorAll<HTMLInputElement>(".nz-fw-chip-input")) {
+    if (input.closest("[hidden]") || !input.value.trim()) continue;
+    addChip(editor, input);
+    if (input.value === "") continue;
+    input.focus();
+    return false;
+  }
+  const address = field<HTMLInputElement>(editor, "[data-fw-address-value]");
+  if (!address || address.closest("[hidden]") || !address.value.trim()) return true;
+  addAllowed(page);
+  return address.value === "";
+}
+
 function saveEditor(page: RulesPage): void {
+  const editor = editorOf(page);
+  if (editor && page.editing && page.data.editable && !takeTyped(page, editor)) return;
   const rule = readEditor(page);
   const editing = page.editing;
-  const editor = editorOf(page);
   if (!rule || !editing || !editor || !page.data.editable) return;
   const problem = ruleProblem(rule);
   editorError(page, problem);
@@ -617,6 +643,7 @@ function addChip(editor: HTMLElement, input: HTMLInputElement): boolean {
   const values = chipValues(editor, name);
   if (!values.includes(value)) renderChips(editor, name, [...values, value]);
   input.value = "";
+  closeCombo(input);
   return true;
 }
 
@@ -944,6 +971,19 @@ function onChange(event: Event): void {
   }
 }
 
+/**
+ * Picked from the list: one of the rule's domains at once. What is only typed waits for Enter, a
+ * comma or Save: adding it as the field is left would move Save away from under the pointer.
+ */
+function onPick(event: Event): void {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !input.matches(".nz-fw-chip-input")) return;
+  const editor = input.closest<HTMLElement>("[data-fw-editor]");
+  if (editor) addChip(editor, input);
+  const page = rulesPage(input);
+  if (page) renderLockout(page);
+}
+
 function onSubmit(event: SubmitEvent): void {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
@@ -1092,6 +1132,7 @@ export function initFirewall(): void {
   document.addEventListener("click", onClick);
   document.addEventListener("keydown", onKeydown);
   document.addEventListener("change", onChange);
+  document.addEventListener("nz:combo-pick", onPick);
   document.addEventListener("submit", onSubmit);
   document.addEventListener("input", (event) => {
     const input = event.target as HTMLElement | null;

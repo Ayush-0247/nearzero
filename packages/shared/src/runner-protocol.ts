@@ -913,17 +913,24 @@ export type ControlMessage = z.infer<typeof controlMessageSchema>;
 
 /** Parses one frame; null when it isn't a valid message (the caller closes the connection). */
 export function parseRunnerMessage(frame: string): RunnerMessage | null {
-  return parseFrame(frame, runnerMessageSchema);
+  // A program's message (an error, a label) can hold a zero byte, which can't be saved.
+  return parseFrame(frame, runnerMessageSchema, (_key, value) =>
+    typeof value === "string" ? value.replaceAll("\0", "") : value,
+  );
 }
 
 export function parseControlMessage(frame: string): ControlMessage | null {
   return parseFrame(frame, controlMessageSchema);
 }
 
-function parseFrame<T>(frame: string, schema: z.ZodType<T>): T | null {
+function parseFrame<T>(
+  frame: string,
+  schema: z.ZodType<T>,
+  clean?: (key: string, value: unknown) => unknown,
+): T | null {
   let value: unknown;
   try {
-    value = JSON.parse(frame);
+    value = JSON.parse(frame, clean && frame.includes("\\u0000") ? clean : undefined);
   } catch {
     return null;
   }

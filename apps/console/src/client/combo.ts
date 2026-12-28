@@ -2,7 +2,9 @@
  * A text field with the console's own dropdown of suggestions (spec 62.8), in place of the
  * browser's: `data-combo` names the <datalist> its choices are kept in, so what fills that list
  * needs nothing else. Everything shows when it opens; typing narrows it, and what isn't in the list
- * can still be typed. Arrow keys move, Enter picks, Escape closes (WAI-ARIA combobox).
+ * can still be typed. Arrow keys move, Enter picks, Escape closes (WAI-ARIA combobox). Enter only
+ * picks what the arrows chose, or what was typed in full: it never swaps typed text for a choice
+ * that merely holds it, and never sends the form while the list is open (spec 63.7).
  */
 
 /** How many choices are drawn at once: typing finds the rest. */
@@ -27,13 +29,22 @@ function values(source: HTMLDataListElement): string[] {
   return [...new Set(Array.from(source.options, (option) => option.value).filter(Boolean))];
 }
 
-/** The choices to draw: those that start with what was typed first, then those that hold it. */
+/** Where the choice is that says exactly what was typed, or -1. */
+export function exactly(shown: readonly string[], typed: string): number {
+  const said = typed.trim().toLowerCase();
+  return shown.findIndex((value) => value.toLowerCase() === said);
+}
+
+/** The choices to draw: what was typed in full, those that start with it, then those that hold it. */
 export function matching(all: readonly string[], typed: string): string[] {
   const needle = typed.trim().toLowerCase();
   if (!needle) return all.slice(0, SHOWN);
   const holds = all.filter((value) => value.toLowerCase().includes(needle));
-  const starts = holds.filter((value) => value.toLowerCase().startsWith(needle));
-  return [...starts, ...holds.filter((value) => !starts.includes(value))].slice(0, SHOWN);
+  const rank = (value: string) => {
+    const lower = value.toLowerCase();
+    return lower === needle ? 0 : lower.startsWith(needle) ? 1 : 2;
+  };
+  return [0, 1, 2].flatMap((at) => holds.filter((value) => rank(value) === at)).slice(0, SHOWN);
 }
 
 function place({ input, list }: Open): void {
@@ -87,11 +98,14 @@ function draw(): void {
   if (!list.matches(":popover-open")) list.showPopover();
   input.setAttribute("aria-expanded", "true");
   place(open);
-  mark(typed ? 0 : shown.indexOf(input.value));
-  if (!typed && !shown.includes(input.value)) {
-    open.active = -1;
-    for (const option of list.children) (option as HTMLElement).dataset.active = "false";
+  const at = typed ? exactly(shown, input.value) : shown.indexOf(input.value);
+  if (at !== -1) {
+    mark(at);
+    return;
   }
+  open.active = -1;
+  input.removeAttribute("aria-activedescendant");
+  for (const option of list.children) (option as HTMLElement).dataset.active = "false";
 }
 
 function show(input: HTMLInputElement, typed = false): void {
@@ -118,6 +132,11 @@ function show(input: HTMLInputElement, typed = false): void {
   draw();
 }
 
+/** Closes the list of a field whose text a script just took or changed. */
+export function closeCombo(input: HTMLInputElement): void {
+  if (open?.input === input) close();
+}
+
 function close(): void {
   if (!open) return;
   const { input, list, watcher } = open;
@@ -138,6 +157,8 @@ function pick(value: string): void {
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
   picking = false;
+  // For a field that takes several: this one is chosen, not still being typed.
+  input.dispatchEvent(new Event("nz:combo-pick", { bubbles: true }));
 }
 
 /** What a pick tells the page isn't the person typing: the list stays closed. */
@@ -150,7 +171,8 @@ export function initCombos(): void {
   });
   document.addEventListener("input", (event) => {
     const input = picking ? null : comboOf(event.target);
-    if (input) show(input, true);
+    // Text a redraw puts back isn't typing: its field isn't the one in use.
+    if (input && input === document.activeElement) show(input, true);
   });
   // The field keeps the keyboard while its list is clicked or scrolled.
   document.addEventListener("pointerdown", (event) => {
@@ -180,9 +202,11 @@ export function initCombos(): void {
           );
       } else if (event.key === "Enter" && showing) {
         const value = open?.list.querySelector<HTMLElement>('[data-active="true"]')?.dataset.value;
-        // With nothing marked, Enter is the form's own.
-        if (value === undefined) return close();
+        // With the list open, Enter is about the list and never sends the form: half a branch's
+        // name would become the app's branch. The next Enter does.
         event.preventDefault();
+        // Nothing is marked: what was typed stays. A field that takes several adds it.
+        if (value === undefined) return close();
         event.stopPropagation();
         pick(value);
       } else if (event.key === "Escape" && showing) {

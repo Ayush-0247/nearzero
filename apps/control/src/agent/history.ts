@@ -1,4 +1,5 @@
 import type { Db } from "../db/database.ts";
+import { storableJson } from "../db/storable.ts";
 import { type FileRow, newBudget, renderMessage, sessionFiles } from "./files.ts";
 import type { ModelInputs, ModelMessage, ModelReasoning, ToolCall } from "./provider/provider.ts";
 import { clipMiddle } from "./servers/output.ts";
@@ -48,7 +49,7 @@ export async function saveItem(
 ): Promise<void> {
   await db
     .insertInto("agent_model_item")
-    .values({ session_id: sessionId, turn_id: turnId, item: JSON.stringify(item) })
+    .values({ session_id: sessionId, turn_id: turnId, item: storableJson(item) })
     .execute();
 }
 

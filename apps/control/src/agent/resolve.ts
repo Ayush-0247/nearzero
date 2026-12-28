@@ -49,6 +49,27 @@ export function typoAllowance(length: number): number {
   return 0;
 }
 
+/**
+ * Whether one name can be a slip of the other's keys rather than another thing's name (63.5):
+ * their numbers are the same, a part of three letters or fewer has the same letters, and longer
+ * parts have a typo at most. "prod-2" never means prod-1, nor "acme/api" acme/app.
+ */
+function isSlip(name: string, wanted: string): boolean {
+  const numbers = (value: string) => (value.match(/\d+/g) ?? []).join(" ");
+  if (numbers(name) !== numbers(wanted)) return false;
+  const letters = (value: string) => [...value].sort().join("");
+  const said = wanted.split(/[-/]/);
+  const parts = name.split(/[-/]/);
+  if (parts.length !== said.length) return parts.join("") === said.join("");
+  return parts.every((part, index) => {
+    const other = said[index] as string;
+    const allowance = typoAllowance(Math.min(part.length, other.length));
+    return allowance === 0
+      ? letters(part) === letters(other)
+      : editDistance(part, other) <= allowance;
+  });
+}
+
 export const normalizeName = (value: string) =>
   value
     .trim()
@@ -94,6 +115,7 @@ export function matchByName<T extends Named>(items: readonly T[], query: string)
       return { item, distance, allowance };
     })
     .filter((entry) => entry.allowance > 0 && entry.distance <= entry.allowance)
+    .filter((entry) => isSlip(normalizeName(entry.item.name), wanted))
     .sort((a, b) => a.distance - b.distance);
   if (close.length === 0) return { kind: "none" };
   const best = close[0]?.distance ?? 0;

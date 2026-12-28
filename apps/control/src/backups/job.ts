@@ -288,7 +288,11 @@ async function backup(
   // The file is this schedule's: its Keep N counts it, no other schedule's does (B1-52).
   await services.db
     .insertInto("backup_file")
-    .values({ schedule_id: schedule.id, key: result.key })
+    .values({
+      schedule_id: schedule.id,
+      key: result.key,
+      database_name: run.kind === "database" ? (plan.database ?? "") : null,
+    })
     .onConflict((conflict) => conflict.columns(["schedule_id", "key"]).doNothing())
     .execute();
   if (schedule.keep !== null) {

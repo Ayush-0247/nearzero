@@ -134,6 +134,7 @@ function Chat() {
   const empty = useAgent((state) => state.chat.turns.length === 0 && !state.chat.loading);
   const loading = useAgent((state) => state.chat.loading);
   const sheetOpen = useAgent((state) => state.sheetOpen);
+  const heading = useAgent((state) => state.chat.session?.title) || "New session";
   const slideOver = useSlideOverWidth();
   useEscapeToStop();
   // From 720px the list is a column again, so a slide-over left open closes.
@@ -144,6 +145,8 @@ function Chat() {
   const behind = sheetOpen && slideOver;
   return (
     <section className="nz-chat" data-empty={empty ? "true" : "false"} aria-label="Chat">
+      {/* The greeting is the page's heading; an open session's is its name. */}
+      {(loading || !empty) && <h1 className="nz-visually-hidden">{heading}</h1>}
       {/* Phones: a 34px row with icon-only history and new-session buttons (spec 21.10). */}
       <div className="nz-chat-bar" inert={behind}>
         <button

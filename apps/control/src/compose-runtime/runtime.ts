@@ -1,6 +1,7 @@
 import { AppError, NEARZERO_LABELS, PRIVATE_NETWORK } from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
+import { refuseWhileHeld } from "../backups/held.ts";
 import { deployBus } from "../deploys/log.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { RunnerCommandError } from "../runners/hub.ts";
@@ -118,6 +119,7 @@ export async function composeRuntimeAction(
 ): Promise<{ status: string; message: string; deploymentId?: string }> {
   if (row.status === "deploying") throw new AppError("conflict", WHILE_DEPLOYING);
   if (row.status === "idle") throw new AppError("conflict", NOT_DEPLOYED);
+  await refuseWhileHeld(services.db, row.id);
   if (action === "reload") {
     // Reload is a redeploy for a stack (spec 07 7.2).
     const { startServiceDeploy } = await import("../deploys/routes.ts");

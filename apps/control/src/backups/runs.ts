@@ -11,6 +11,7 @@ import type { WorkspaceAccess } from "../access/grants.ts";
 import type { Redactor } from "../access/redact.ts";
 import type { Db } from "../db/database.ts";
 import type { Database } from "../db/schema.ts";
+import { storable } from "../db/storable.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { BackupOperation, BackupRunTable, BackupTrigger } from "./tables.ts";
 
@@ -272,7 +273,8 @@ export class RunLog {
     return this.#tail;
   }
 
-  #append(text: string): void {
+  #append(given: string): void {
+    const text = storable(given);
     this.#pending += text;
     this.#tail = (this.#tail + text).slice(-8 * 1024);
     if (Buffer.byteLength(this.#pending) >= PIECE_BYTES) {
@@ -398,7 +400,13 @@ export async function enqueueRunJob(
     maxAttempts: 2,
     idempotencyKey: `${kind}:${runId}:${reason}`,
   });
-  await db.updateTable("backup_run").set({ job_id: job.id }).where("id", "=", runId).execute();
+  // Not for a run another job started meanwhile: that job is the one to follow.
+  await db
+    .updateTable("backup_run")
+    .set({ job_id: job.id })
+    .where("id", "=", runId)
+    .where("status", "=", "queued")
+    .execute();
   return job.id;
 }
 
@@ -569,16 +577,27 @@ async function serviceBusy(
   return (await query.executeTakeFirst()) !== undefined;
 }
 
+/** Whether a deploy of this service is going: it replaces the containers a run would stop. */
+async function deploying(trx: Trx, serviceId: string): Promise<boolean> {
+  const found = await trx
+    .selectFrom("deployment")
+    .select("id")
+    .where("service_id", "=", serviceId)
+    .where("status", "=", "building")
+    .executeTakeFirst();
+  return found !== undefined;
+}
+
 /**
  * Moves a queued run to running, unless it was cancelled meanwhile, another run of its schedule
  * is still running, or (for a run that stops the service or restores into it) another such run
- * of the same service is (R3-48). Returns the running row, or null when there is nothing to do.
+ * of the same service is (R3-48) or a deploy of it (63.2). Returns the running row, or null when there is nothing to do.
  */
 export async function claimRun(db: Db, runId: string): Promise<RunRow | "wait" | null> {
   return db.transaction().execute(async (trx) => {
     const row = await trx
       .selectFrom("backup_run")
-      .select(["id", "schedule_id", "status", "service_id", "exclusive"])
+      .select(["id", "schedule_id", "status", "service_id", "exclusive", "into_copy"])
       .where("id", "=", runId)
       .executeTakeFirst();
     if (row?.status !== "queued") return null;
@@ -591,6 +610,10 @@ export async function claimRun(db: Db, runId: string): Promise<RunRow | "wait" |
         .forUpdate()
         .executeTakeFirst();
       if (await serviceBusy(trx, row.service_id, row.id, row.exclusive)) return "wait" as const;
+      // The deploy hands over when it ends. A restore into a new copy deploys that copy itself.
+      if (row.exclusive && !row.into_copy && (await deploying(trx, row.service_id))) {
+        return "wait" as const;
+      }
     }
     if (row.schedule_id) {
       await trx

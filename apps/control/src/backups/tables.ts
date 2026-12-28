@@ -122,6 +122,8 @@ export interface BackupRunTable {
 export interface BackupFileTable {
   schedule_id: string;
   key: string;
+  /** The database it holds; "" when the run named none, null when that isn't known. */
+  database_name: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: DbTime;
 }
 

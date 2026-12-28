@@ -15,6 +15,9 @@ type Option = Picker["options"][number];
 const LONGEST_ANSWER = 300;
 const LONGEST_OWN_WORDS = 1_000;
 
+/** More than this many options are a list with search, whose order says nothing. */
+const MOST_BUTTONS = 8;
+
 const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
 
 /** "use the main branch please" → "main": the words around a choice. */
@@ -42,6 +45,8 @@ function plain(text: string): string {
 /** The names an option goes by: its label, without what's in brackets, its repository, its account. */
 function namesOf(option: Option): string[] {
   const names = [option.label, option.label.replace(/\s*\([^)]*\)\s*$/, "")];
+  // "Use prod-1" goes by the server's name too.
+  names.push(option.label.replace(/^Use (?!a )/, ""));
   if (option.label.includes("/")) names.push(option.label.split("/").pop()?.trim() ?? "");
   const account = /^Connected as (.+)$/.exec(option.description ?? "")?.[1];
   if (account) names.push(account);
@@ -73,12 +78,17 @@ function chosenOption(options: Option[], text: string): Option | null {
 
 /** "2", "the second one", "last": only for answers shown side by side, in this order. */
 function chosenByPlace(options: Option[], text: string): Option | null {
+  if (options.length > MOST_BUTTONS) return null;
   const said = plain(text).toLowerCase();
-  if (/^\d$/.test(said)) return options[Number(said) - 1] ?? null;
   const word = plain(said.replace(AROUND, " ").replace(NOUNS, " "));
-  if (word === "last") return options.at(-1) ?? null;
-  const at = ORDINALS.indexOf(word);
-  return at === -1 ? null : (options[at] ?? null);
+  const at = /^\d$/.test(said)
+    ? Number(said) - 1
+    : word === "last"
+      ? options.length - 1
+      : ORDINALS.indexOf(word);
+  const option = options[at];
+  // A button that leaves the page isn't pressed by a message.
+  return option && !option.href ? option : null;
 }
 
 const chose = (option: Option): AgentFormAnswer => ({
@@ -103,7 +113,7 @@ function pickerAnswer(form: Picker, text: string): AgentFormAnswer | null {
   }
   // The words before the option: "new project called shop" isn't an existing "shop project".
   if (form.purpose === "project") {
-    const option = chosenOption(form.options, text);
+    const option = chosenOption(form.options, text) ?? chosenByPlace(form.options, text);
     if (option && !/\bnew\b/i.test(text)) return chose(option);
     if (/^(?:(?:a|the)\s+)?new\s+(?:project|one)$/i.test(plain(text))) {
       const fresh = form.options.find((item) => item.value.startsWith("new"));
@@ -115,7 +125,7 @@ function pickerAnswer(form: Picker, text: string): AgentFormAnswer | null {
   if (form.purpose === "provider" && NO_ACCOUNT.test(text) && !/\?\s*$/.test(text)) {
     return { outcome: "typed", text };
   }
-  const option = chosenOption(form.options, text);
+  const option = chosenOption(form.options, text) ?? chosenByPlace(form.options, text);
   if (option) return chose(option);
   if (isOwnRequest(text)) return null;
   if (form.purpose === "repository") {

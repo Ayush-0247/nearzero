@@ -35,7 +35,7 @@ An application is one container built from a Git repository, an uploaded archive
 ## 6.2 The application page
 
 **Header**: back arrow, name, and actions (all need deploy rights):
-- **Deploy** / **Redeploy** (confirm "Rebuild application"), hidden while deploying.
+- **Deploy** / **Redeploy** (confirm "Rebuild application"), hidden while deploying. An app from Git that has run also has **Deploy newest commit** ([63](63-half-done-and-half-said.md) 63.4).
 - **Reload** (restart without rebuilding) when running.
 - **Start** when stopped; **Stop** unless stopped or deploying.
 - **Terminal** when running (see 6.7).

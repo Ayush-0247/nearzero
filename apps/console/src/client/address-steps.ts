@@ -20,9 +20,17 @@ let timer: number | undefined;
 let turn = 0;
 /** What the page was last drawn again for: the same news twice would draw it for ever. */
 let drawnFor = "";
+/** A redraw waits for a dialog to close: one is enough. */
+let waiting = false;
+/** The page that was looked at last: another one has nothing drawn yet. */
+let path = "";
+/** Services this person can't ask about any more (signed out, or taken off the project). */
+const refused = new Set<string>();
 
 function shown(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>("[data-address-of]"));
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-address-of]")).filter(
+    (card) => !refused.has(card.dataset.addressOf ?? ""),
+  );
 }
 
 function plan(): void {
@@ -44,6 +52,7 @@ async function read(serviceId: string): Promise<Map<string, string> | null> {
       signal: AbortSignal.timeout(LATE_MS),
     },
   );
+  if ([401, 403, 404].includes(response.status)) refused.add(serviceId);
   if (!response.ok) return null;
   const { hostnames } = (await response.json()) as ServiceHostnames;
   // How new an address is goes by Nearzero's clock, as on the page, not by this computer's.
@@ -71,10 +80,13 @@ async function look(): Promise<void> {
   const moved = news.join("\n");
   // Not under an open menu or a card that is being moved: the next look draws it then.
   const inHand = document.querySelector("[data-menu]:popover-open, [data-dragging]");
-  if (moved !== "" && moved !== drawnFor && !inHand) {
+  if (moved === "") drawnFor = "";
+  else if (moved !== drawnFor && !inHand && !waiting) {
+    waiting = true;
     dropPrefetched();
     whenNoDialog(() => {
       if (asked !== turn) return;
+      waiting = false;
       drawnFor = moved;
       void refreshPage({ keepTyped: true });
     });
@@ -94,6 +106,10 @@ export function initAddressSteps(): void {
 /** A page was drawn: what isn't live on it is looked at at once, then followed. */
 export function watchAddressesOnPage(): void {
   turn += 1;
+  waiting = false;
+  refused.clear();
+  if (path !== location.pathname) drawnFor = "";
+  path = location.pathname;
   window.clearTimeout(timer);
   if (shown().length > 0) timer = window.setTimeout(() => void look(), 400);
 }

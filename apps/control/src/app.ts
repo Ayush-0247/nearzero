@@ -18,6 +18,7 @@ import { gitProviderRoutes } from "./git-providers/routes.ts";
 import { type AppEnv, requestContext } from "./http/context.ts";
 import { handleError, handleNotFound } from "./http/errors.ts";
 import { originGuard } from "./http/origin-guard.ts";
+import { refuseHiddenCharacters } from "./http/validate.ts";
 import { identityRoutes } from "./identity/routes.ts";
 import { sessionMiddleware } from "./identity/sessions.ts";
 import type { Logger } from "./log.ts";
@@ -59,6 +60,7 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   app.notFound(handleNotFound);
 
   const api = new Hono<AppEnv>();
+  api.use("*", refuseHiddenCharacters);
 
   // Answers carry people's data, so nothing in between keeps a copy unless a route says so.
   api.use("*", async (c, next) => {

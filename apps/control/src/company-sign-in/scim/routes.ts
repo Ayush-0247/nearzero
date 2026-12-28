@@ -2,6 +2,7 @@ import { AppError, unknownErrorMessage } from "@nearzero/shared";
 import { type Context, Hono } from "hono";
 import { sql } from "kysely";
 import { recordAudit } from "../../audit/audit.ts";
+import { unstorablePath } from "../../db/storable.ts";
 import { auditActor, workspaceActorFor } from "../../http/actor.ts";
 import { clientInfo } from "../../http/client.ts";
 import type { AppEnv } from "../../http/context.ts";
@@ -41,11 +42,21 @@ async function readScimBody(c: Context<AppEnv>): Promise<unknown> {
   if (!/^application\/(scim\+)?json\b/i.test(c.req.header("content-type") ?? "")) {
     throw new ScimError(415, "Send the body as application/scim+json.");
   }
+  let body: unknown;
   try {
-    return JSON.parse(await c.req.text());
+    body = JSON.parse(await c.req.text());
   } catch {
     throw new ScimError(400, "The body is not valid JSON.", "invalidSyntax");
   }
+  const at = unstorablePath(body);
+  if (at !== null) {
+    throw new ScimError(
+      400,
+      `${at || "The body"} has a character that can't be saved.`,
+      "invalidValue",
+    );
+  }
+  return body;
 }
 
 /** The endpoints under /scim/v2, whose every answer is SCIM's. */

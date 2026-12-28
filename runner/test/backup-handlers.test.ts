@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backupCommandSchemas, NEARZERO_LABELS } from "@nearzero/shared";
-import { backupHandlers, guardVolume } from "../src/backups/handlers.ts";
+import { backupHandlers, guardVolume, usersOf } from "../src/backups/handlers.ts";
 import type { CommandContext } from "../src/commands.ts";
 import type { DockerClient } from "../src/docker/client.ts";
 
@@ -182,5 +182,21 @@ describe("stop while copying (spec 17.3, B2-17)", () => {
       "start web-a",
     ]);
     expect(docker.containers.get("a")?.running).toBe(true);
+  });
+});
+
+describe("the containers a restore stops (spec 63.2)", () => {
+  test("those that use the volume when it is emptied, not when the download began", async () => {
+    const docker = new FakeDocker();
+    const labels = { [NEARZERO_LABELS.service]: "web" };
+    docker.add({ id: "a", name: "web-1", running: true, labels, volumes: ["web-data"] });
+    const users = usersOf(docker as unknown as DockerClient, "web-data", ["a"]);
+    expect((await users()).map((user) => user.id)).toEqual(["a"]);
+    // A new version of the same service took over meanwhile.
+    docker.containers.delete("a");
+    docker.add({ id: "b", name: "web-2", running: true, labels, volumes: ["web-data"] });
+    expect((await users()).map((user) => user.id)).toEqual(["b"]);
+    docker.add({ id: "c", name: "other", running: true, labels: {}, volumes: ["web-data"] });
+    await expect(users()).rejects.toThrow("Another service also uses this volume");
   });
 });

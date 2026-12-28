@@ -208,7 +208,13 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
         .selectFrom("deployment")
         .select("id")
         .where("service_id", "=", target.serviceId)
-        .where("status", "not in", ["queued", "cancelled"])
+        // One cancelled after it started may have left a volume, an image or its code.
+        .where((eb) =>
+          eb.or([
+            eb("status", "not in", ["queued", "cancelled"]),
+            eb("started_at", "is not", null),
+          ]),
+        )
         .executeTakeFirst();
       const routes = await db
         .selectFrom("router_route")

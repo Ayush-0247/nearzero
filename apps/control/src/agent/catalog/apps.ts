@@ -29,7 +29,7 @@ import {
 import { createService, loadService, serviceView } from "../../services/records.ts";
 import { sshKeyTarget } from "../../ssh-keys/keys.ts";
 import { currentWebhookToken } from "../../webhooks/tokens.ts";
-import { choiceOutcome, defineCapability } from "../capability.ts";
+import { choiceOutcome, defineCapability, ownWords } from "../capability.ts";
 import {
   type AgentContext,
   agentCreateOptions,
@@ -485,8 +485,13 @@ export const createAppFromGitUrl = defineCapability({
   async answer(ctx, context, answer) {
     const saved = (context as { gitAccess?: { input?: unknown } }).gitAccess;
     const parsed = gitUrlInput.safeParse(saved?.input);
-    const link = parsed.success ? publicRepositoryOf(normalizeGitUrl(parsed.data.url)) : null;
-    const again = answer.outcome === "connected" || answer.option === "check";
+    const typed = answer.outcome === "typed" && answer.text ? answer.text : null;
+    // Another link instead of access to this one (63.5).
+    const other = typed ? repositoryLink(typed) : null;
+    if (typed && !other) return ownWords(typed);
+    const link =
+      other ?? (parsed.success ? publicRepositoryOf(normalizeGitUrl(parsed.data.url)) : null);
+    const again = other !== null || answer.outcome === "connected" || answer.option === "check";
     if (!parsed.success || !link || !again) {
       return {
         target: "",

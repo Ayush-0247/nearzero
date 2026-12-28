@@ -219,8 +219,17 @@ describe("connecting Gitea and importing a repository", () => {
     });
     await page.keyboard.press("Escape");
     await list.waitFor({ state: "detached" });
+    // Enter keeps what was typed (63.7); the arrow keys choose from the list.
     await branch.fill("ma");
     await list.waitFor();
+    await page.keyboard.press("Enter");
+    await list.waitFor({ state: "detached" });
+    expect(await branch.inputValue()).toBe("ma");
+    // And nothing was sent: it only closed the list.
+    expect(new URL(page.url()).pathname).toEndWith("/new-application");
+    await branch.fill("mai");
+    await list.waitFor();
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await list.waitFor({ state: "detached" });
     expect(await branch.inputValue()).toBe("main");

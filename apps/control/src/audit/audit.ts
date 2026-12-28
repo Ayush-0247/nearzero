@@ -1,5 +1,6 @@
 import type { Kysely } from "kysely";
 import type { AuditActorKind, Database } from "../db/schema.ts";
+import { storableJson } from "../db/storable.ts";
 import type { Logger } from "../log.ts";
 
 /**
@@ -68,7 +69,7 @@ export async function recordAudit(
         target_kind: event.target?.kind ?? null,
         target_id: event.target?.id ?? null,
         client_address: actor.clientAddress ?? null,
-        details: JSON.stringify(redact(event.details ?? {})),
+        details: storableJson(redact(event.details ?? {})),
       })
       .execute();
   } catch (error) {

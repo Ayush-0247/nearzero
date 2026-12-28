@@ -1275,6 +1275,32 @@ describe("a volume shared by two apps (spec 32.15, 31b G2-08)", () => {
 });
 
 describe("restoring into the database a backup came from (R3-45, B1-19)", () => {
+  test("still once the run that wrote it is gone and the schedule backs up another one (63.2)", async () => {
+    const destination = await addDestination();
+    const db = await database("pg");
+    runner.addContainer(db.id);
+    const made = await schedule(db.id, { destinationId: destination.id, database: "analytics" });
+    // A file from a run that named no database, and one that failed after its upload.
+    await runNow(made.body.schedule.id);
+    await runJobs();
+    const files = async () =>
+      (
+        await owner.get(
+          `/services/${db.id}/backup-files?destinationId=${destination.id}&folder=daily`,
+        )
+      ).body.files.map((file: { database: string }) => file.database);
+    await h.test.db.updateTable("backup_run").set({ status: "failed" }).execute();
+    await h.test.db.updateTable("backup_schedule").set({ database_name: "billing" }).execute();
+    expect(await files()).toEqual(["analytics"]);
+    await h.test.db.deleteFrom("backup_run").execute();
+    expect(await files()).toEqual(["analytics"]);
+    await h.test.db.updateTable("backup_file").set({ database_name: "" }).execute();
+    expect(await files()).toEqual(["postgres"]);
+    // Files from before 1.4.14 say nothing: the schedule's database, as before.
+    await h.test.db.updateTable("backup_file").set({ database_name: null }).execute();
+    expect(await files()).toEqual(["billing"]);
+  });
+
   test("a schedule of a non-default database restores into it, or into the database typed", async () => {
     const destination = await addDestination();
     const db = await database("pg");

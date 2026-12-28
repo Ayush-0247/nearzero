@@ -1113,6 +1113,17 @@
     }
   }
 
+  /* Five parts don't fit a small phone: they come closer together, and what is left scrolls. */
+  @media (max-width: 399.98px) {
+    .nz-tabs.nz-segmented {
+      overflow-x: auto;
+    }
+
+    .nz-segmented > .nz-segment {
+      padding-inline: 5px;
+    }
+  }
+
   /* ---------- Status pills and badges (spec 21.10) ---------- */
   /* Labels: 18px, 6px corners, 0 6px, 12px weight 500, a 1px outline and no dot. */
   .nz-pill {

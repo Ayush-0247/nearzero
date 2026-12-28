@@ -290,20 +290,55 @@ export interface RepositoryLink {
 }
 
 const LINK =
-  /(?:^|[\s(<"'])(?:https?:\/\/)?(?:www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:-\/)?(?:tree|src\/branch)\/([\w./-]+?))?\/?\.?(?=$|[\s,!?)>"'])/i;
+  /(?:^|[\s(<"'])(?:https?:\/\/)?(?:www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/([\w.-]+(?:\/[\w.-]+)+?)(?:\/(?:-\/)?(?:tree|src\/branch)\/([\w./-]+?))?\/?(?:[?#][^\s)>"']*)?\.?(?=$|[\s,!?)>"'])/i;
 
-/** The repository a link names, on one of the four public hosts; SSH links aren't read. */
+/**
+ * The repository a link names, on one of the four public hosts; SSH links aren't read. What the
+ * host adds to a link ("?tab=readme", "#install") is left out, and only GitLab has groups in
+ * groups: elsewhere a longer path is a page of the repository (an issue, a file).
+ */
 export function repositoryLink(text: string): RepositoryLink | null {
   if (/\bgit@|ssh:\/\//i.test(text)) return null;
   const match = LINK.exec(text);
   if (!match) return null;
-  const [, host = "", owner = "", name = "", branch] = match;
-  if (name === "" || owner === "" || /^\.+$/.test(name)) return null;
+  const [, said = "", path = "", branch] = match;
+  const host = said.toLowerCase() as PublicGitHost;
+  const fullName = path.replace(/\.+$/, "").replace(/\.git$/i, "");
+  const parts = fullName.split("/");
+  if (parts.length > (host === "gitlab.com" ? 20 : 2)) return null;
+  if (parts.some((part) => /^(?:\.*|-)$/.test(part))) return null;
   return {
-    host: host.toLowerCase() as PublicGitHost,
-    fullName: `${owner}/${name}`,
+    host,
+    fullName,
     branch: branch ? branch.replace(/\/+$/, "") : null,
   };
+}
+
+/** A repository's address on any host, as far as a deploy from the chat can tell (63.6). */
+export type RepositoryAddress =
+  | { kind: "path"; host: string; fullName: string }
+  /** Why it can't be used: a login inside it (never shown again), or SSH. */
+  | { kind: "credentials" | "ssh" | "unknown" };
+
+/** What a repository's address says besides the four public hosts' links, or null for a name. */
+export function repositoryAddress(text: string): RepositoryAddress | null {
+  const value = text.trim();
+  if (!hasGitUrl(value)) return null;
+  if (/\bgit@|ssh:\/\//i.test(value)) return { kind: "ssh" };
+  if (/:\/\/[^/\s]*@/.test(value)) return { kind: "credentials" };
+  try {
+    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
+    const fullName = url.pathname
+      .split(/\/-\/|\/(?:tree|src|blob)\//)[0]
+      ?.replace(/^\/+|\/+$/g, "")
+      .replace(/\.git$/i, "");
+    if (/\s/.test(value) || !fullName || !/^[\w.-]+(?:\/[\w.-]+)+$/.test(fullName)) {
+      return { kind: "unknown" };
+    }
+    return { kind: "path", host: url.hostname.toLowerCase(), fullName };
+  } catch {
+    return { kind: "unknown" };
+  }
 }
 
 /** Words that may sit around a pasted link when the person wants it deployed. */
@@ -344,6 +379,8 @@ function linkIntent(said: string): Intent | null {
   // A question about a link is the model's ("what does github.com/acme/web do?").
   if (/\?\s*$/.test(clause) || QUESTION_START.test(clause)) return null;
   const withoutLink = clause.replace(LINK, " ");
+  // Two repositories are two deploys: the model does both, one after the other (63.6).
+  if (hasGitUrl(withoutLink)) return null;
   const project = notADetail(projectIn(withoutLink));
   const server = notADetail(serverIn(withoutLink));
   const branch = found.branch ?? notADetail(branchIn(withoutLink));
@@ -773,6 +810,9 @@ export function saysNoDeploy(text: string): boolean {
   );
 }
 
+const TWO_REPOSITORIES =
+  /(?:^|\s)[a-z0-9][\w.-]*\/[\w.-]+\s*(?:,|&|\+|\band\b|\bplus\b)\s*(?:also\s+)?[a-z0-9][\w.-]*\/[\w.-]+/i;
+
 function nothingKnown(provider: GitProviderKind | null, connect: boolean): Intent {
   return {
     flow: "git_import",
@@ -808,6 +848,8 @@ function gitImportIntent(said: string): Intent | null {
   if (!account && !(verb && (IMPORT_NOUN.test(clause) || ownerName))) return null;
   if (!account && NOT_GIT.test(clause) && !GIT_WORDS.test(clause)) return null;
   if (!account && OTHER_TOPICS.test(clause)) return null;
+  // Two repositories are two deploys: the model does both, one after the other (63.6).
+  if (TWO_REPOSITORIES.test(clause)) return null;
   const provider = /\b(github|gitlab|bitbucket|gitea)\b/i.exec(clause)?.[1]?.toLowerCase() as
     | GitProviderKind
     | undefined;
@@ -853,7 +895,19 @@ export function intentOf(clause: string): Intent | null {
 // ---- A project's name, typed as the answer to "which project?" (62.3)
 
 const NOT_A_PROJECT_ANSWER =
-  /^(?:no|nope|nah|not|none|cancel|stop|never\s*mind|nvm|skip|later|wait|back|yes|yep|yeah|ok(?:ay)?|sure|hello|hi|hey|thanks|thank)\b/i;
+  /^(?:no|nope|nah|not|none|cancel|stop|never|nvm|skip|later|wait|back|yes|yep|yeah|ok(?:ay)?|sure|hello|hi|hey|thanks|thank|actually|sorry|oops|um+|uh+|hm+|well)\b/i;
+
+/** On its own none of these is a name: "whatever", "idk", "wrong", "the second". */
+const NOT_A_NAME_ALONE = new Set(
+  `whatever anywhere idk dunno wrong right same different another other others either neither both
+  any anyone correct fine good great cool perfect nice done nothing quit exit abort undo restart
+  forget leave hold hang maybe perhaps default existing first second third fourth fifth sixth
+  seventh eighth last`.split(/\s+/),
+);
+
+/** Words people talk with; a project's name of a few words has none of them (63.5). */
+const TALK =
+  /\b(?:it|this|that|them|these|those|one|not|don'?t|i|i'?m|you|me|we|us|idk|dunno|know|whatever|forget|leave|hold|hang|wrong|maybe|sorry|wait|mind|else|instead|already|anymore|actually|no|yes|please|what|which|how|why)\b/i;
 
 /** The project a short answer names: "Shop", "the Shop project", "new project called Shop". */
 export function projectNameFromWords(text: string): string | null {
@@ -861,19 +915,28 @@ export function projectNameFromWords(text: string): string | null {
   const said = cleanClause(text);
   const asked = createProjectIntent(said) ?? createProjectIntent(`create ${said}`);
   if (asked?.flow === "create_project") return asked.name;
-  const rest = said.replace(/^(?:call|name)\s+it\s+|^(?:put\s+it\s+)?(?:in|into)\s+/i, "");
+  const named = /^(?:call|name)\s+it\s+(.+)$/i.exec(said)?.[1];
+  const rest = named ?? said.replace(/^(?:put\s+it\s+)?(?:in|into)\s+/i, "");
   const bare = unquote(rest.replace(/\s+project$/i, "").replace(DETERMINERS, ""));
   if (
     bare === "" ||
     words(bare).length > 3 ||
     startsWithVerb(bare) ||
     nameProblem(bare) !== null ||
-    NOT_A_PROJECT_ANSWER.test(bare) ||
-    isGenericProjectName(bare)
+    isGenericProjectName(bare) ||
+    // Said as a name ("call it Second One"), it is one, whatever it is.
+    (!named && saysNoName(bare))
   ) {
     return null;
   }
   return bare;
+}
+
+/** "forget it", "hold on", "the second one", "wrong repo": talk, never a name to create (63.5). */
+function saysNoName(text: string): boolean {
+  if (NOT_A_PROJECT_ANSWER.test(text)) return true;
+  const said = words(text.toLowerCase());
+  return said.length === 1 ? NOT_A_NAME_ALONE.has(said[0] as string) : TALK.test(text);
 }
 
 /** A clause that starts like a question or a request of its own. */

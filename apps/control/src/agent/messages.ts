@@ -185,11 +185,14 @@ async function startTurn(
         if (open?.state === "working") throw busy();
         if (open) {
           // A turn only waiting on a form ends: the new message moves the chat on.
-          await trx
+          const ended = await trx
             .updateTable("agent_turn")
             .set({ state: "finished", wait: null, finished_at: new Date() })
             .where("id", "=", open.id)
-            .execute();
+            .where("state", "=", "waiting")
+            .executeTakeFirst();
+          // The form was answered in this moment, in another window: that turn works again.
+          if (Number(ended.numUpdatedRows) === 0) throw busy();
         }
         const priorMessages = await trx
           .selectFrom("agent_message")

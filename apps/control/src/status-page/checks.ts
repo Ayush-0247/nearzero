@@ -12,6 +12,7 @@ import {
 } from "@nearzero/shared";
 import { z } from "zod";
 import type { Db } from "../db/database.ts";
+import { storableJson } from "../db/storable.ts";
 import { deployedAmong } from "../deploys/pending.ts";
 import { certificateValidUntil, loadSnapshots } from "../domains/certificates.ts";
 import { defineJob } from "../jobs/definition.ts";
@@ -531,7 +532,7 @@ async function sendNotices(
           workspace_id: notice.workspaceId,
           event: STATUS_NOTIFICATION_EVENT,
           dedupe_key: `downtime:${notice.downtimeId}:${notice.state}`,
-          payload: JSON.stringify({
+          payload: storableJson({
             service: { id: service.id, name: service.name, kind: service.kind },
             project: service.project,
             environment: service.environment,

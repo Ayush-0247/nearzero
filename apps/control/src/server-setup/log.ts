@@ -1,4 +1,5 @@
 import type { Db } from "../db/database.ts";
+import { storable } from "../db/storable.ts";
 import { redact } from "./parse.ts";
 
 /**
@@ -86,7 +87,7 @@ export class SetupLog {
   }
 
   clean(text: string): string {
-    return redact(text, this.#secrets);
+    return redact(storable(text), this.#secrets);
   }
 
   line(text: string): void {

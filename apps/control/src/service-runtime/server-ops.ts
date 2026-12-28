@@ -59,6 +59,9 @@ export class Cancelled extends Error {
   }
 }
 
+/** How long work under way waits for a server that dropped off; tests shorten it. */
+export const serverBack = { waitMs: 2 * 60_000 };
+
 /** Why the sockets couldn't be read on a runner from before spec 32.27b. */
 export const OLD_RUNNER_LISTENING =
   "This server's runner is older than this check. It updates itself after Nearzero is upgraded, or use Update runner on the server's page.";
@@ -69,23 +72,28 @@ export class ServerOps {
   readonly #signal: AbortSignal;
   readonly #resume: boolean;
   readonly #throughHold: boolean;
+  readonly #patient: boolean;
+  /** When this work stops waiting for the server that dropped off; null while it is there. */
+  #backBy: number | null = null;
 
   /**
    * `resume`: this job's work was started before a control-plane restart; keyed streams follow
    * that work again and never start it (B2-20).
    * `throughHold`: this is the work the server's hold is for (a restart, spec 46.7).
+   * `patient`: see {@link patient}.
    */
   constructor(
     services: ControlServices,
     target: string,
     signal: AbortSignal,
-    options: { resume?: boolean; throughHold?: boolean } = {},
+    options: { resume?: boolean; throughHold?: boolean; patient?: boolean } = {},
   ) {
     this.#services = services;
     this.target = target;
     this.#signal = signal;
     this.#resume = options.resume ?? false;
     this.#throughHold = options.throughHold ?? false;
+    this.#patient = options.patient ?? false;
   }
 
   checkCancelled(): void {
@@ -116,10 +124,42 @@ export class ServerOps {
 
   /**
    * The same server's operations, which a cancel doesn't stop: for putting things back after one
-   * (the new container removed, the old version started again).
+   * (the new container removed, the old version started again). They are {@link patient}: half
+   * done, they would leave two versions on the server, or none.
    */
   uncancellable(): ServerOps {
-    return new ServerOps(this.#services, this.target, new AbortController().signal);
+    return new ServerOps(this.#services, this.target, new AbortController().signal, {
+      patient: true,
+    });
+  }
+
+  /**
+   * The same operations for work that is half done: a command waits for a server that dropped off
+   * for a moment instead of refusing at once, for up to two minutes in all.
+   */
+  patient(): ServerOps {
+    return new ServerOps(this.#services, this.target, this.#signal, {
+      resume: this.#resume,
+      throughHold: this.#throughHold,
+      patient: true,
+    });
+  }
+
+  /** Waits for the server as a patient command does, for work that isn't a command of these. */
+  async ready(): Promise<void> {
+    if (!this.#patient) return;
+    const { runners } = this.#services;
+    if (!runners.isOnline(this.target)) {
+      this.#backBy ??= Date.now() + serverBack.waitMs;
+      const back = await runners.runnerReady(this.target, {
+        resumed: true,
+        waitMs: this.#backBy - Date.now(),
+        signal: this.#signal,
+      });
+      this.checkCancelled();
+      if (!back) return;
+    }
+    this.#backBy = null;
   }
 
   async command<K extends CommandKind>(
@@ -128,6 +168,7 @@ export class ServerOps {
     timeoutMs = 60_000,
   ): Promise<unknown> {
     this.checkCancelled();
+    await this.ready();
     try {
       return await this.#services.runners.command(this.target, kind, params, {
         timeoutMs,
@@ -154,6 +195,7 @@ export class ServerOps {
     options: { key?: string } = {},
   ): Promise<unknown> {
     this.checkCancelled();
+    await this.ready();
     const hub = this.#services.runners;
     let opened: Awaited<ReturnType<typeof hub.openStream>> | null;
     if (options.key && this.#resume) {

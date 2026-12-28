@@ -124,6 +124,17 @@ const moreLabel = `More actions for ${service.name}${waiting ? " (changes waitin
               </MenuItem>
             )}
             {cancel && (deployGroup || runtimeGroup || actions.terminal) && <hr class="nz-menu-sep" />}
+            {actions.newest && (
+              <MenuItem
+                icon="commit"
+                data-service-action="deploy"
+                data-service-id={service.id}
+                data-confirm-text={confirmText("deploy-newest", service, environment)}
+                data-confirm-label="Deploy"
+              >
+                Deploy newest commit
+              </MenuItem>
+            )}
             {actions.primary && (
               <MenuItem
                 icon="deployments"

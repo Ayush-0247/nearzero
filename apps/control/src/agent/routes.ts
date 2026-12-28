@@ -19,7 +19,7 @@ import { Hono } from "hono";
 import { lastEventId, sseResponse } from "../deploys/streaming.ts";
 import { type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
-import { check } from "../http/validate.ts";
+import { check, parseJson } from "../http/validate.ts";
 import { isRealName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
 import { agentPoliciesFor } from "../settings/agent-policies.ts";
@@ -66,11 +66,7 @@ async function jsonBody(c: Context<AppEnv>): Promise<unknown> {
       "Send the request body as JSON with Content-Type: application/json.",
     );
   }
-  try {
-    return await c.req.json();
-  } catch {
-    throw new AppError("invalid_request", "The request body is not valid JSON.");
-  }
+  return parseJson(await c.req.text());
 }
 
 async function readUpload(c: Context<AppEnv>, max: number): Promise<Uint8Array> {

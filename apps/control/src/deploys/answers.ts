@@ -7,11 +7,12 @@ import { JobQueue } from "../jobs/queue.ts";
 import { type Logger, silentLogger } from "../log.ts";
 import { upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
-import { ServerOps } from "../service-runtime/server-ops.ts";
+import { Cancelled, ServerOps } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
 import { appSockets, isLoopback } from "./listen-check.ts";
 import { DeployLog } from "./log.ts";
 import { routePrefix } from "./route-keys.ts";
+import { savedRoutes } from "./routes-back.ts";
 
 /**
  * Apps that run but answer nobody (spec 60.10). A deploy goes live without an app that listens
@@ -25,6 +26,10 @@ import { routePrefix } from "./route-keys.ts";
  * Every other running app with an address is looked at now and then too, and soon after it is
  * given one, so an app that stopped listening while its container runs on doesn't say Running.
  * Its traffic is never sent elsewhere: the port left open may be one that isn't for visitors.
+ *
+ * A Compose stack is looked at the same way (spec 63.3): each address leads to one of its services,
+ * and that service's container is asked. Which port it goes to is written with the address, so a
+ * stack's traffic is never sent elsewhere either.
  */
 
 export interface Unanswered {
@@ -131,7 +136,7 @@ export async function givenAddress(db: Db, serviceId: string): Promise<void> {
     .selectFrom("deployment")
     .select("id")
     .where("service_id", "=", serviceId)
-    .where("service_kind", "=", "application")
+    .where("service_kind", "in", ["application", "compose"])
     .where("status", "=", "active")
     .executeTakeFirst();
   if (row) await planLook(db, row.id, 0);
@@ -178,6 +183,7 @@ type Services = Pick<ControlServices, "db" | "runners"> & { log?: Logger };
 interface Waiting {
   id: string;
   service_id: string;
+  kind: string;
   server_id: string | null;
   unanswered: Unanswered | null;
   automatic: boolean;
@@ -191,6 +197,7 @@ function reachable(db: Db) {
     .select([
       "d.id",
       "s.id as service_id",
+      "s.kind",
       "s.server_id",
       "d.unanswered",
       sql<boolean>`coalesce(s.settings -> 'servicePortAuto' = 'true'::jsonb, false)`.as(
@@ -198,11 +205,87 @@ function reachable(db: Db) {
       ),
     ])
     .where("d.status", "=", "active")
-    .where("s.kind", "=", "application")
+    .where("s.kind", "in", ["application", "compose"])
     .where("s.status", "=", "running")
     .where("s.deleting_run_id", "is", null)
     .where("s.moving_id", "is", null)
     .where(hasRoute(sql.ref("s.id")));
+}
+
+/**
+ * What a stack's addresses find: each leads to one inner service's container. Not readable when
+ * no container is one an address leads to, so nothing can be told. The containers come from the
+ * server itself: its own reports carry Nearzero's labels only, not Compose's.
+ */
+async function stackGap(
+  ops: ServerOps,
+  containers: readonly { id: string; labels: Record<string, string> }[],
+  specs: readonly RouteSpec[],
+): Promise<{ readable: boolean; gap: Gap | null }> {
+  const gaps: Gap[] = [];
+  let matched = false;
+  for (const container of containers) {
+    const inner = container.labels["com.docker.compose.service"]?.toLowerCase();
+    // An address reaches a stack's service by "<app name>-<service>" (compose-runtime/render.ts).
+    const own = inner
+      ? specs.filter(
+          (spec) =>
+            spec.upstream.host === `${container.labels["com.docker.compose.project"]}-${inner}`,
+        )
+      : [];
+    if (own.length === 0) continue;
+    matched = true;
+    const answer = await ops.listening(container.id);
+    if (!answer.readable) return { readable: false, gap: null };
+    const gap = gapOf(
+      answer.sockets,
+      own.map((spec) => spec.upstream.port),
+    );
+    if (gap) gaps.push(gap);
+  }
+  const all = (of: (gap: Gap) => number[]) => [...new Set(gaps.flatMap(of))].sort((a, b) => a - b);
+  return {
+    readable: matched,
+    gap:
+      gaps.length === 0
+        ? null
+        : {
+            ports: all((gap) => gap.ports),
+            listening: all((gap) => gap.listening),
+            inside: all((gap) => gap.inside),
+          },
+  };
+}
+
+/**
+ * A stack that just went live: what its addresses don't find yet, noted so it is looked at soon
+ * again, or null when they are answered (or that can't be told). It never fails the deploy.
+ */
+export async function stackAnswers(
+  services: ControlServices,
+  ops: ServerOps,
+  serviceId: string,
+  deploymentId: string,
+): Promise<Gap | null> {
+  try {
+    const containers = (await ops.serviceContainers(serviceId)).filter(
+      (item) =>
+        item.state === "running" && item.labels[NEARZERO_LABELS.deployment] === deploymentId,
+    );
+    const routes = await savedRoutes(services.db, ops.target, serviceId);
+    const { gap } = await stackGap(ops, containers, [...routes.values()]);
+    if (gap) {
+      await noteUnanswered(services.db, deploymentId, {
+        ...gap,
+        since: new Date().toISOString(),
+        fromDeploy: true,
+      });
+    }
+    return gap;
+  } catch (error) {
+    if (error instanceof Cancelled) throw error;
+    return null;
+  }
 }
 
 /** One look at an app: whether its addresses are answered now, null when that can't be told. */
@@ -214,14 +297,13 @@ async function lookAt(
   const { db, runners } = services;
   const target = app.server_id ?? HOST_TARGET;
   if (!runners.isOnline(target)) return null;
-  const container = runners
-    .state(target)
-    ?.containers.find(
-      (item) =>
-        item.state === "running" &&
-        item.labels[NEARZERO_LABELS.service] === app.service_id &&
-        item.labels[NEARZERO_LABELS.deployment] === app.id,
-    );
+  const containers = (runners.state(target)?.containers ?? []).filter(
+    (item) =>
+      item.state === "running" &&
+      item.labels[NEARZERO_LABELS.service] === app.service_id &&
+      item.labels[NEARZERO_LABELS.deployment] === app.id,
+  );
+  const [container] = containers;
   if (!container) return null;
   const readRoutes = async () =>
     (
@@ -257,6 +339,22 @@ async function lookAt(
   if (specs.length === 0) return null;
 
   const ops = new ServerOps(services as ControlServices, target, signal);
+  if (app.kind === "compose") {
+    const running = new Set(containers.map((item) => item.id));
+    const { readable, gap } = await stackGap(
+      ops,
+      (await ops.serviceContainers(app.service_id)).filter((item) => running.has(item.id)),
+      specs.map(({ spec }) => spec),
+    );
+    if (!readable) return null;
+    if (!gap) return app.unanswered ? settle(null) : true;
+    return settle({
+      since: new Date().toISOString(),
+      fromDeploy: false,
+      ...app.unanswered,
+      ...gap,
+    });
+  }
   const answer = await ops.listening(container.id);
   if (!answer.readable) return null;
   const gap = gapOf(

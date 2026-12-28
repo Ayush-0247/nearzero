@@ -13,6 +13,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
+import { storableJson } from "../db/storable.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
@@ -432,7 +433,7 @@ export async function recordOutput(
         workspace_id: workspace.id,
         event: SERVER_RESTART_EVENT,
         dedupe_key: `restart-needed:${target}:${now.toISOString()}`,
-        payload: JSON.stringify({
+        payload: storableJson({
           server: { id: target, name: workspace.name },
           packages: check.restartPackages,
           foundAt: now.toISOString(),

@@ -1,6 +1,7 @@
 import type { AgentEventMap, AgentEventType } from "@nearzero/shared";
 import { type Redactor, redactDeep, redacts } from "../access/redact.ts";
 import type { Db } from "../db/database.ts";
+import { storableJson } from "../db/storable.ts";
 import { EventQueue, type SseWriter } from "../deploys/streaming.ts";
 import type { Logger } from "../log.ts";
 import "./tables.ts";
@@ -160,7 +161,7 @@ export class TurnEvents {
       const insert = (seq: number) =>
         this.db
           .insertInto("agent_event")
-          .values({ turn_id: this.turnId, seq, type, data: JSON.stringify(data) })
+          .values({ turn_id: this.turnId, seq, type, data: storableJson(data) })
           .execute();
       let seq = ++this.#seq;
       try {

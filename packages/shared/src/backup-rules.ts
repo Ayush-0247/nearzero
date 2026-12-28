@@ -1160,6 +1160,15 @@ export const BACKUP_MESSAGES = {
   restoreNewOnlyDatabases: "Only a database's backup can be restored into a new one.",
   otherService: "This backup belongs to another service.",
   wrongFileKind: "That file isn't a backup of this kind. Pick one from the list.",
+  /** Start, Stop or a deploy while a run has the service to itself (spec 63.2). */
+  heldByRestore:
+    "A backup is being restored into this service. Wait until the restore ends, then try again.",
+  heldByBackup:
+    "A backup stopped this service while it copies the data. It starts again by itself when the backup ends.",
+  deployWaitsForRestore:
+    "Queued: a backup is being restored into this service. This deploy starts when the restore ends.",
+  deployWaitsForBackup:
+    "Queued: a backup stopped this service while it copies the data. This deploy starts when the backup ends.",
   restoreRunning: "A restore of this service is already running. Wait for it to finish.",
   noFiles: "No backups in this folder yet.",
   keepProblem: "Keep at least 1, or leave it blank to keep all.",

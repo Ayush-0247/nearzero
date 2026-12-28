@@ -86,7 +86,9 @@ export async function liveOf(
     ),
     unansweredOf(
       services.db,
-      running.filter((row) => row.kind === "application").map((row) => row.id),
+      running
+        .filter((row) => row.kind === "application" || row.kind === "compose")
+        .map((row) => row.id),
     ),
   ]);
   for (const row of running) {

@@ -139,19 +139,26 @@ const portWords = (ports: readonly number[]) =>
   `${ports.length === 1 ? "port" : "ports"} ${new Intl.ListFormat("en").format(ports.map(String))}`;
 
 /** Why an app that runs shows Bad Gateway, and what puts it right (spec 60.10). */
-export function notAnsweringText(unanswered: {
-  ports: readonly number[];
-  listening: readonly number[];
-  inside: readonly number[];
-}): string {
+export function notAnsweringText(
+  unanswered: {
+    ports: readonly number[];
+    listening: readonly number[];
+    inside: readonly number[];
+  },
+  kind = "application",
+): string {
   const { ports, listening, inside } = unanswered;
+  const what = kind === "compose" ? "This stack" : "This app";
+  if (listening.length > 0 && kind === "compose") {
+    return `This stack listens on ${portWords(listening)}, but its address sends visitors to ${portWords(ports)}, so they get Bad Gateway. Under Domains, change the address's port to the one that serves its pages.`;
+  }
   if (listening.length > 0) {
     return `This app listens on ${portWords(listening)}, but its address sends visitors to ${portWords(ports)}, so they get Bad Gateway. Set the service port in Settings to the one that serves its pages, then redeploy.`;
   }
   if (inside.length > 0) {
-    return `This app only accepts connections from inside its own container (127.0.0.1, ${portWords(inside)}), so visitors get Bad Gateway. Make it listen on 0.0.0.0, then redeploy.`;
+    return `${what} only accepts connections from inside its own container (127.0.0.1, ${portWords(inside)}), so visitors get Bad Gateway. Make it listen on 0.0.0.0, then redeploy.`;
   }
-  return `This app runs, but nothing in it accepts connections on ${portWords(ports)}, so visitors get Bad Gateway. It may be waiting for a database or a variable it needs: its logs say more.`;
+  return `${what} runs, but nothing in it accepts connections on ${portWords(ports)}, so visitors get Bad Gateway. It may be waiting for a database or a variable it needs: its logs say more.`;
 }
 
 export { isDatabaseKind };

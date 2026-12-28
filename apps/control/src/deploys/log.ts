@@ -1,4 +1,5 @@
 import type { Db } from "../db/database.ts";
+import { storable } from "../db/storable.ts";
 
 /**
  * A deployment's log (spec 6.5, 11.2, 23.1): pieces of text stored in order as they are written
@@ -185,7 +186,8 @@ export class DeployLog {
     return this.#tail;
   }
 
-  #append(text: string): void {
+  #append(given: string): void {
+    const text = storable(given);
     this.#pending += text;
     this.#tail = (this.#tail + text).slice(-16 * 1024);
     if (Buffer.byteLength(this.#pending) >= PIECE_BYTES) {

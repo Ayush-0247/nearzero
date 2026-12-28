@@ -15,6 +15,7 @@ import {
 import { sql } from "kysely";
 import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import type { Db } from "../db/database.ts";
+import { storableJson } from "../db/storable.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import type { ControlServices } from "../services.ts";
 import { decodeText, docxText, pdfPages } from "./extract.ts";
@@ -221,7 +222,7 @@ export async function uploadFile(
         size_bytes: size,
         bytes: input.bytes,
         text_content: text,
-        pages: pages ? JSON.stringify(pages) : null,
+        pages: pages ? storableJson(pages) : null,
       })
       .returning(FILE_COLUMNS)
       .executeTakeFirstOrThrow();

@@ -71,7 +71,7 @@ const app = (status: string, extra: Partial<Parameters<typeof headerActions>[0]>
 
 describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
   test("apps: Deploy first, then Redeploy; Reload and Stop while running; Start when stopped", () => {
-    const plain = { redeploy: false, busy: false, startWhenDown: false };
+    const plain = { redeploy: false, newest: false, busy: false, startWhenDown: false };
     expect(headerActions(app("idle"))).toEqual({
       primary: "deploy",
       runtime: [],
@@ -95,12 +95,37 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
     expect(headerActions(app("failed")).runtime).toEqual(["stop"]);
   });
 
+  test("an app from Git that ran: Deploy newest commit beside Redeploy (spec 63.4)", () => {
+    for (const type of ["git", "provider"]) {
+      const settings = { source: { type } };
+      expect(headerActions(app("running", { settings }))).toMatchObject({
+        primary: "redeploy",
+        newest: true,
+      });
+      expect(headerActions(app("stopped", { settings })).newest).toBe(true);
+      // The first deploy takes the newest commit anyway, and nothing starts beside a deploy.
+      expect(headerActions(app("idle", { settings }))).toMatchObject({
+        primary: "deploy",
+        newest: false,
+      });
+      expect(headerActions(app("deploying", { settings })).newest).toBe(false);
+      expect(headerActions(app("running", { settings, can: { deploy: false } })).newest).toBe(
+        false,
+      );
+    }
+    // An image or an uploaded archive has no commits.
+    for (const type of ["image", "upload"]) {
+      expect(headerActions(app("running", { settings: { source: { type } } })).newest).toBe(false);
+    }
+  });
+
   test("nothing but Cancel while deploying, and nothing without deploy rights", () => {
     expect(headerActions(app("deploying"))).toEqual({
       primary: null,
       runtime: [],
       terminal: false,
       redeploy: false,
+      newest: false,
       busy: false,
       startWhenDown: false,
     });
@@ -124,6 +149,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       runtime: [],
       terminal: false,
       redeploy: false,
+      newest: false,
       busy: false,
       startWhenDown: false,
     });
@@ -136,6 +162,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       runtime: ["start", "stop"],
       terminal: true,
       redeploy: false,
+      newest: false,
       busy: false,
       startWhenDown: true,
     });
@@ -166,6 +193,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       runtime: ["start", "stop"],
       terminal: true,
       redeploy: false,
+      newest: false,
       busy: false,
       startWhenDown: true,
     });
@@ -229,6 +257,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       runtime: ["start", "stop"],
       terminal: true,
       redeploy: true,
+      newest: false,
       busy: false,
       startWhenDown: true,
     });
@@ -240,6 +269,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       runtime: [],
       terminal: false,
       redeploy: true,
+      newest: false,
       busy: true,
       startWhenDown: false,
     });

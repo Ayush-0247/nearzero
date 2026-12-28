@@ -40,6 +40,8 @@ export interface GuidedState extends Record<string, unknown> {
   done: string[];
   /** A Connect button sent the person away: their return resumes the flow until then. */
   connectUntil: string | null;
+  /** The model started them, so it goes on once they are over (63.5). */
+  fromModel?: boolean;
 }
 
 export interface GuidedHost {
@@ -58,7 +60,8 @@ export type GuidedOutcome =
   | { kind: "none" }
   | { kind: "answered" }
   | { kind: "waiting"; form: FormRequest; waitLabel: string; context: GuidedState }
-  | { kind: "handover" }
+  /** `over`: the steps the model started are done, and there may be nothing left to say. */
+  | { kind: "handover"; over?: boolean }
   | { kind: "stopped" };
 
 /** The run a flow sees, with its words gathered for the model's history. */
@@ -156,7 +159,12 @@ async function settle(
     const next = state.queue.shift();
     if (next === undefined) {
       await flush();
-      return { kind: "answered" };
+      if (!state.fromModel || !host.hasModel) return { kind: "answered" };
+      await host.remember({
+        role: "note",
+        text: `Nearzero's guided steps are over: ${state.done.join(" ")} The person saw each step and its result, so don't repeat them. If they asked for anything else that isn't done yet, do it now. If nothing is left, end with one short sentence.`,
+      });
+      return { kind: "handover", over: true };
     }
     const intent = intentOf(next);
     if (!intent) return handRest(host, run, flush, state, [next, ...state.queue]);
@@ -197,7 +205,8 @@ function newState(queue: string[]): GuidedState {
 export async function startGuidedIntent(host: GuidedHost, intent: Intent): Promise<GuidedOutcome> {
   const { run, flush } = runFor(host);
   const result = await FLOWS[intent.flow].start(run, flowInput(intent));
-  return settle(host, run, flush, newState([]), intent.flow, host.message, result);
+  const state = { ...newState([]), fromModel: true };
+  return settle(host, run, flush, state, intent.flow, host.message, result);
 }
 
 /** A form of a guided flow was answered: the flow continues where it waited. */

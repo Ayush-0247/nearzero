@@ -6,11 +6,14 @@ import {
   composeRollbackFileLine,
   NEARZERO_LABELS,
   PRIVATE_NETWORK,
+  type RouteSpec,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import { stackAnswers } from "../deploys/answers.ts";
 import { fetchGitSource } from "../deploys/git-fetch.ts";
 import type { HostnameRoute } from "../deploys/hostnames.ts";
 import { deploymentImages, pruneServiceImages } from "../deploys/kept-versions.ts";
+import { notAnsweringLine } from "../deploys/listen-check.ts";
 import type { DeployLog } from "../deploys/log.ts";
 import {
   DeployFailure,
@@ -20,11 +23,12 @@ import {
 } from "../deploys/pipeline.ts";
 import { type DeployOutcome, markBuilding } from "../deploys/queue.ts";
 import { routeKey, routePrefix } from "../deploys/route-keys.ts";
+import { putRoutesBack, savedRoutes } from "../deploys/routes-back.ts";
 import { movedNotFinalized } from "../migration/moves.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
-import { Cancelled, ServerOps } from "../service-runtime/server-ops.ts";
+import { Cancelled, type ServerOps } from "../service-runtime/server-ops.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
@@ -234,8 +238,9 @@ async function recover(
   service: ServiceRow,
   recovery: Recovery,
 ): Promise<void> {
-  // A cancelled deploy's signal is spent; recovering runs on its own.
-  const ops = new ServerOps(ctx.services, ctx.ops.target, new AbortController().signal);
+  // A cancelled deploy's signal is spent; recovering runs on its own, and waits for a server that
+  // dropped off: the stack would stay half replaced (spec 63.1).
+  const ops = ctx.ops.uncancellable();
   const { log } = ctx;
   const previous = recovery.previous;
   if (previous) {
@@ -317,6 +322,7 @@ async function waitStable(
   stabilitySeconds: number,
   log: DeployLog,
 ): Promise<StableResult> {
+  const server = ops.patient();
   const started = Date.now();
   const since = new Map<string, { at: number; startedAt: string; restarts: number }>();
   let announced = false;
@@ -325,7 +331,7 @@ async function waitStable(
     ops.checkCancelled();
     /** A health check still in its start period: Docker itself says when it passes or fails. */
     let starting: string | null = null;
-    const containers = await deploymentContainers(ops, serviceId, deploymentId);
+    const containers = await deploymentContainers(server, serviceId, deploymentId);
     if (containers.length === 0) {
       return {
         ok: false,
@@ -335,7 +341,7 @@ async function waitStable(
     }
     let waiting = false;
     for (const container of containers) {
-      const info = await ops.inspect(container.id);
+      const info = await server.inspect(container.id);
       const service = container.labels["com.docker.compose.service"] ?? container.name;
       if (!info)
         return {
@@ -454,13 +460,23 @@ async function writeRoutes(
   }
   const stale = await services.db
     .selectFrom("router_route")
-    .select("key")
+    .select(["key", "spec"])
     .where("target", "=", ops.target)
     .where("key", "like", `${routePrefix(service.id)}%`)
     .execute();
   for (const row of stale) {
     // A failed provider's routes stay: they reach the stack's stable aliases (B1-11).
-    if (!keep.has(row.key) && !providerFailed) await removeRoute(services, ops.target, row.key);
+    if (keep.has(row.key) || providerFailed) continue;
+    // Every address it keeps has moved: one it no longer has is no reason to undo that.
+    await removeRoute(services, ops.target, row.key).catch((error: unknown) => {
+      ctx.log.line(
+        liveButLine(
+          `the address ${(row.spec as unknown as RouteSpec).hostnames.join(", ")}, which it no longer has, couldn't be removed`,
+          error,
+          "The next deploy tries again.",
+        ),
+      );
+    });
   }
   return urls;
 }
@@ -793,6 +809,7 @@ export async function deployCompose(
     throw new DeployFailure(stable.reason ?? "The stack didn't stay up.");
   }
   let urls: string[];
+  const routesBefore = await savedRoutes(db, ops.target, service.id);
   try {
     urls = await writeRoutes(
       ctx,
@@ -803,6 +820,9 @@ export async function deployCompose(
     );
   } catch (error) {
     await recover(ctx, service, recovery);
+    await putRoutesBack(services, ops.uncancellable(), service.id, routesBefore, null, log).catch(
+      () => {},
+    );
     if (error instanceof Cancelled) throw error;
     throw new DeployFailure(
       `Traffic couldn't be switched to the new version: ${(error as Error).message}`,
@@ -898,7 +918,13 @@ export async function deployCompose(
   }
   await pruneImages(ctx, service, built).catch(() => {});
 
-  if (urls.length > 0) {
+  // Whether anything answers at its addresses is looked at now, and soon again until it does
+  // (spec 63.3): a stack's app can take minutes to open its port, or listen on another one.
+  const silent =
+    urls.length > 0 ? await stackAnswers(services, ops, service.id, deployment.id) : null;
+  if (silent) {
+    log.line(notAnsweringLine(urls, silent.ports));
+  } else if (urls.length > 0) {
     log.line(`Deployment complete. It's live at: ${urls.join(", ")}`);
   } else {
     log.line(

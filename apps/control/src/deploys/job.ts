@@ -1,4 +1,5 @@
 import {
+  BACKUP_MESSAGES,
   deployLogFirstLine,
   deployWaitsForRunnerUpdate,
   SERVER_RESTART_TEXT,
@@ -78,13 +79,17 @@ export function runDeployJob(services: ControlServices) {
                     started.serverBusy.serverName,
                     started.serverBusy.runnerUpdate,
                   )
-                : started.serverBusy.restarting
-                  ? SERVER_RESTART_TEXT.deployWaits(started.serverBusy.serverName)
-                  : started.serverBusy.cleanup
-                    ? `Queued: a Docker cleanup is running on ${started.serverBusy.serverName}. This deploy starts when it ends, so the cleanup can't remove its image.`
-                    : services.buildsPerServer === 1
-                      ? `Queued: this deploy builds, and ${started.serverBusy.serverName} builds one app at a time. It starts when the build running there ends.`
-                      : `Queued: this deploy builds, and ${started.serverBusy.serverName} builds ${services.buildsPerServer} apps at a time. It starts when one of the builds running there ends.`,
+                : started.serverBusy.backup
+                  ? started.serverBusy.backup === "restore"
+                    ? BACKUP_MESSAGES.deployWaitsForRestore
+                    : BACKUP_MESSAGES.deployWaitsForBackup
+                  : started.serverBusy.restarting
+                    ? SERVER_RESTART_TEXT.deployWaits(started.serverBusy.serverName)
+                    : started.serverBusy.cleanup
+                      ? `Queued: a Docker cleanup is running on ${started.serverBusy.serverName}. This deploy starts when it ends, so the cleanup can't remove its image.`
+                      : services.buildsPerServer === 1
+                        ? `Queued: this deploy builds, and ${started.serverBusy.serverName} builds one app at a time. It starts when the build running there ends.`
+                        : `Queued: this deploy builds, and ${started.serverBusy.serverName} builds ${services.buildsPerServer} apps at a time. It starts when one of the builds running there ends.`,
             );
             await waitLog.flush();
           }

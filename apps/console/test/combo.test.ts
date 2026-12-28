@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { matching } from "../src/client/combo.ts";
+import { exactly, matching } from "../src/client/combo.ts";
 import { windowHref } from "../src/lib/agent/connect-window.ts";
 
 describe("spec 62.8: a field's own dropdown", () => {
@@ -14,6 +14,16 @@ describe("spec 62.8: a field's own dropdown", () => {
     expect(matching(branches, "MAIN")).toEqual(["main", "release/main", "domain-fix"]);
     expect(matching(branches, "dev")).toEqual(["develop"]);
     expect(matching(branches, "nothing-like-it")).toEqual([]);
+  });
+
+  test("Enter keeps what was typed unless it is one of the choices, in full (spec 63.7)", () => {
+    const domains = ["app.example.com", "Example.com"];
+    const shown = matching(domains, "example.com");
+    expect(shown).toEqual(["Example.com", "app.example.com"]);
+    expect(exactly(shown, "example.com")).toBe(0);
+    expect(exactly(matching(branches, "dev"), "dev")).toBe(-1);
+    // An emptied field picks nothing.
+    expect(exactly(matching(branches, ""), "")).toBe(-1);
   });
 
   test("a very long list is drawn in part: typing finds the rest", () => {

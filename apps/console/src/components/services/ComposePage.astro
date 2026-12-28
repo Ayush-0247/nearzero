@@ -31,6 +31,7 @@ import HostnameRows from "./HostnameRows.astro";
 import KeepVersionsField from "./KeepVersionsField.astro";
 import LiveAt from "./LiveAt.astro";
 import LogsPanel from "./LogsPanel.astro";
+import NotAnswering from "./NotAnswering.astro";
 import ProviderSourceTab from "./ProviderSourceTab.astro";
 import ServerFact from "./ServerFact.astro";
 import ServiceVariables from "./ServiceVariables.astro";
@@ -154,6 +155,7 @@ const innerServices = overview?.services ?? [];
       </span>
     </span>
   </header>
+  <NotAnswering service={service} />
 
   <div class="nz-cs-body nz-cs-actions">
     {

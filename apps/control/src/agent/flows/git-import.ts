@@ -126,6 +126,8 @@ export interface ImportState extends FlowState {
   branch: string | null;
   project: { id: string | null; name: string } | null;
   server: { id: string; name: string; onHost: boolean } | null;
+  /** A server was named that can't be used: the person picks one, also when there is only one (63.6). */
+  pickServer?: boolean;
   /** They were told no server is ready and asked to look again: only what is new is said (62.1). */
   lookedAgain?: boolean;
   how: RunOption | null;
@@ -188,30 +190,36 @@ function useAccount(state: ImportState, account: UsableProvider): void {
   state.want.connect = false;
 }
 
+/**
+ * The repository an account has by exactly this name, asked for directly: a list holds the newest
+ * 200 only (63.6). Null when it has none, or several by a short name.
+ */
+async function repositoryNamed(run: FlowRun, accountId: string, name: string) {
+  const { services, actor } = run.ctx;
+  try {
+    if (name.includes("/")) return await getRepository(services, actor, accountId, name);
+    const wanted = normalizeName(name);
+    const list = await listRepositories(services, actor, accountId, name);
+    const same = list.repositories.filter(
+      (repo) => normalizeName(shortName(repo.fullName)) === wanted,
+    );
+    return same.length === 1 ? (same[0] ?? null) : null;
+  } catch (error) {
+    if (!expected(error)) throw error;
+    return null;
+  }
+}
+
 /** Of several accounts, the only one that has the repository the person named. */
 async function accountWith(
   run: FlowRun,
   accounts: UsableProvider[],
   repository: string,
 ): Promise<UsableProvider | null> {
-  const { services, actor } = run.ctx;
-  const wanted = normalizeName(repository);
   const found = await Promise.all(
-    accounts.map(async (account): Promise<string | null> => {
-      try {
-        if (repository.includes("/")) {
-          return (await getRepository(services, actor, account.id, repository)).fullName;
-        }
-        const list = await listRepositories(services, actor, account.id, repository);
-        const same = list.repositories.filter(
-          (repo) => normalizeName(shortName(repo.fullName)) === wanted,
-        );
-        return same.length === 1 ? (same[0]?.fullName ?? null) : null;
-      } catch (error) {
-        if (!expected(error)) throw error;
-        return null;
-      }
-    }),
+    accounts.map(
+      async (account) => (await repositoryNamed(run, account.id, repository))?.fullName ?? null,
+    ),
   );
   const names = new Set(found.filter((name) => name !== null));
   return names.size === 1 ? (accounts[found.findIndex((name) => name !== null)] ?? null) : null;
@@ -299,7 +307,7 @@ async function connectStep(
 }
 
 /** Only the link of a public repository, for someone who wants no Git account (62.2). */
-async function linkStep(run: FlowRun, state: ImportState): Promise<FlowResult> {
+export async function linkStep(run: FlowRun, state: ImportState): Promise<FlowResult> {
   const { ctx } = run;
   const usable = (await usableProviders(ctx.services, ctx.actor)).some((item) => item.ready);
   const back = usable
@@ -359,6 +367,7 @@ async function repositoryStep(run: FlowRun, state: ImportState): Promise<FlowRes
     return { kind: "done", summary: "The Git account lists no repositories." };
   }
   const query = state.want.repository;
+  let several = false;
   if (query) {
     const items = list.repositories.map((repo) => ({
       id: repo.fullName,
@@ -376,11 +385,15 @@ async function repositoryStep(run: FlowRun, state: ImportState): Promise<FlowRes
         query,
       );
     }
-    if (match.kind === "one") {
-      state.repository = {
-        fullName: match.item.repo.fullName,
-        defaultBranch: match.item.repo.defaultBranch,
-      };
+    several = match.kind === "many" && match.items.length > 1;
+    // Exactly that one, also where the list doesn't reach, before one with a similar name.
+    const found =
+      match.kind === "one" && match.exact
+        ? match.item.repo
+        : ((await repositoryNamed(run, provider.id, query)) ??
+          (match.kind === "one" ? match.item.repo : null));
+    if (found) {
+      state.repository = { fullName: found.fullName, defaultBranch: found.defaultBranch };
       return null;
     }
   }
@@ -391,11 +404,13 @@ async function repositoryStep(run: FlowRun, state: ImportState): Promise<FlowRes
     "repository",
     picker(
       "repository",
-      state.fromDeployName
-        ? `No service or repository is called "${state.fromDeployName}". Choose the repository to deploy`
-        : query
-          ? `No repository is called "${query}". Choose the repository to ${verb}`
-          : `Choose the repository to ${verb}`,
+      several
+        ? `More than one repository is called "${query}". Which one should I ${verb}?`
+        : state.fromDeployName
+          ? `No service or repository is called "${state.fromDeployName}". Choose the repository to deploy`
+          : query
+            ? `No repository is called "${query}". Choose the repository to ${verb}`
+            : `Choose the repository to ${verb}`,
       ordered.map((repo) => ({
         value: repo.fullName,
         label: repo.fullName,
@@ -408,6 +423,22 @@ async function repositoryStep(run: FlowRun, state: ImportState): Promise<FlowRes
 }
 
 // ---- 3. Branch
+
+/** Whether the repository has a branch the list doesn't reach. */
+async function hasBranch(run: FlowRun, state: ImportState, ref: string): Promise<boolean> {
+  const repository = state.repository as NonNullable<ImportState["repository"]>;
+  const provider = state.provider as NonNullable<ImportState["provider"]>;
+  try {
+    await inspectRepository(run.ctx.services, run.ctx.actor, provider.id, {
+      repository: repository.fullName,
+      ref,
+    });
+    return true;
+  } catch (error) {
+    if (!expected(error)) throw error;
+    return false;
+  }
+}
 
 async function branchStep(run: FlowRun, state: ImportState): Promise<FlowResult | null> {
   const { ctx } = run;
@@ -424,6 +455,10 @@ async function branchStep(run: FlowRun, state: ImportState): Promise<FlowResult 
   const pick = chosenBranch(wanted, names);
   if (pick) {
     state.branch = pick;
+    return null;
+  }
+  if (wanted && listed.truncated && (await hasBranch(run, state, wanted))) {
+    state.branch = wanted;
     return null;
   }
   return ask(
@@ -445,12 +480,15 @@ async function branchStep(run: FlowRun, state: ImportState): Promise<FlowResult 
 async function projectStep(run: FlowRun, state: ImportState): Promise<FlowResult | null> {
   const repository = state.repository as NonNullable<ImportState["repository"]>;
   const projects = await visibleProjects(run.ctx);
+  // Only the project of exactly that name: a similar one is offered, never filled (63.5).
+  let similar: typeof projects = [];
   if (state.want.project) {
     const match = matchByName(projects, state.want.project);
-    if (match.kind === "one") {
+    if (match.kind === "one" && match.exact) {
       state.project = { id: match.item.id, name: match.item.name };
       return null;
     }
+    similar = match.kind === "one" ? [match.item] : match.kind === "many" ? match.items : [];
   }
   const repo = shortName(repository.fullName);
   // A name no project has yet: a new project by that name is the first choice.
@@ -475,7 +513,9 @@ async function projectStep(run: FlowRun, state: ImportState): Promise<FlowResult
         ...(named?.toLowerCase() === repo.toLowerCase()
           ? []
           : [{ value: "new", label: `New project "${repo}"` }]),
-        ...projects.map((project) => ({ value: project.id, label: project.name })),
+        ...[...similar, ...projects.filter((project) => !similar.includes(project))].map(
+          (project) => ({ value: project.id, label: project.name }),
+        ),
       ],
       {
         kind: "project_name",
@@ -547,17 +587,22 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
       // It takes nothing new (spec 58): the person picks one of their servers.
       run.say(HOST_NOT_A_DEPLOY_TARGET);
       state.want.server = null;
+      state.pickServer = true;
     } else {
       try {
         server = await resolveServer(ctx, state.want.server);
       } catch (error) {
         if (!expected(error)) throw error;
         run.say(`There's no server called "${state.want.server}" that you can use, so pick one.`);
+        state.want.server = null;
+        state.pickServer = true;
       }
     }
     if (server?.isHost && !hostOpen) {
       run.say(HOST_NOT_A_DEPLOY_TARGET);
       server = null;
+      state.want.server = null;
+      state.pickServer = true;
     }
     if (server) {
       // A named server that isn't set up takes nothing (31d G4-03).
@@ -580,7 +625,7 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
     run.say(state.lookedAgain ? "There's still no server that's ready." : told);
     return waitForServer(run, state, "No server is ready yet");
   }
-  if (ready.length === 1) {
+  if (ready.length === 1 && !state.pickServer) {
     const only = ready[0] as (typeof ready)[number];
     state.server = { id: only.id, name: only.name, onHost: only.id === HOST_TARGET };
     return null;
@@ -1138,6 +1183,11 @@ export async function resumeImport(
       case "provider":
       case "link":
         // A link is taken before it gets here (source.ts); anything else asks for one.
+        if (asking === "link") {
+          run.say(
+            "That isn't a repository's link. It looks like https://github.com/owner/repository.",
+          );
+        }
         return linkStep(run, state);
       case "repository": {
         const provider = state.provider as NonNullable<ImportState["provider"]>;
@@ -1179,8 +1229,17 @@ export async function resumeImport(
     }
     case "repository": {
       const provider = state.provider as NonNullable<ImportState["provider"]>;
-      const repo = await getRepository(run.ctx.services, run.ctx.actor, provider.id, value);
-      state.repository = { fullName: repo.fullName, defaultBranch: repo.defaultBranch };
+      try {
+        const repo = await getRepository(run.ctx.services, run.ctx.actor, provider.id, value);
+        state.repository = { fullName: repo.fullName, defaultBranch: repo.defaultBranch };
+      } catch (error) {
+        if (!expected(error)) throw error;
+        // The account or the repository went away while the list showed: what is left is asked.
+        run.say(`I couldn't open ${bold(value)}: ${reasonOf(error)}`);
+        state.want.repository = null;
+        const usable = await usableProviders(run.ctx.services, run.ctx.actor);
+        if (!usable.some((item) => item.id === provider.id && item.ready)) state.provider = null;
+      }
       break;
     }
     case "branch":

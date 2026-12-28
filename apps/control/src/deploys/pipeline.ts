@@ -91,6 +91,7 @@ import { type DeployOutcome, markBuilding } from "./queue.ts";
 import type { DeploymentRow } from "./records.ts";
 import { rollbackTargetOf } from "./rollback.ts";
 import { routeKey, routePrefix } from "./route-keys.ts";
+import { putRoutesBack, savedRoutes } from "./routes-back.ts";
 import { chooseServicePort, type ServicePortSource } from "./service-port.ts";
 
 /**
@@ -399,6 +400,8 @@ async function waitStable(
   log: DeployLog,
   options: { startSeconds: number; ready?: () => Promise<boolean> },
 ): Promise<WaitResult> {
+  // The old version may be stopped by now: a server that drops off for a moment is waited for.
+  const server = ops.patient();
   const begun = Date.now();
   let since: number | null = null;
   let startedAt = "";
@@ -407,7 +410,7 @@ async function waitStable(
   let announced = false;
   for (;;) {
     ops.checkCancelled();
-    const info = await ops.inspect(id);
+    const info = await server.inspect(id);
     if (!info) return { ok: false, reason: "The new container disappeared." };
     if (info.health === "unhealthy") {
       return { ok: false, reason: "The new version failed its health check." };
@@ -618,12 +621,32 @@ async function removeOldVersion(
   return left;
 }
 
+/** The volumes a service still has to delete, and those it mounts, as they are saved now. */
+async function savedVolumes(db: Db, service: FullService) {
+  const row = await db
+    .selectFrom("service")
+    .select("settings")
+    .where("id", "=", service.id)
+    .executeTakeFirst();
+  const settings = readAppSettings(row?.settings ?? null);
+  return {
+    toDelete: new Set(settings.pendingVolumeRemovals),
+    mounted: new Set(
+      settings.mounts.flatMap((mount) =>
+        mount.type === "volume" ? [mountVolume(service.app_name, mount)] : [],
+      ),
+    ),
+  };
+}
+
 /**
  * Deletes the data of volumes removed from the service with "delete its data", after traffic
  * moved, with operations a cancel doesn't stop (32.29a). Only data nothing uses any more is
  * deleted, and the log says what really happened (C1-10): a volume mounted again, or mounted by
- * another service on this server, is kept. Throws only when it can't finish (the volumes still to
- * delete stay listed for the next deploy).
+ * another service on this server, is kept. What is saved may have changed while the app was built:
+ * it is read again right before each volume goes, and a volume removed meanwhile waits for the
+ * next deploy, since the version now live still uses it. Throws only when it can't finish (the
+ * volumes still to delete stay listed for the next deploy).
  */
 async function removeVolumes(
   ctx: PipelineContext,
@@ -634,13 +657,6 @@ async function removeVolumes(
   if (settings.pendingVolumeRemovals.length === 0) return;
   const { services, log } = ctx;
   const db = services.db;
-  // Only data nothing uses any more is deleted, and the log says what really happened (C1-10):
-  // a volume mounted again, or mounted by another service on this server, is kept.
-  const mountedNow = new Set(
-    settings.mounts.flatMap((mount) =>
-      mount.type === "volume" ? [mountVolume(service.app_name, mount)] : [],
-    ),
-  );
   const { SHARED_REMOVED_VOLUME_KEPT, volumesUsedElsewhere } = await import(
     "../service-runtime/teardown.ts"
   );
@@ -649,7 +665,8 @@ async function removeVolumes(
     serverId: service.server_id,
   });
   for (const volume of settings.pendingVolumeRemovals) {
-    if (mountedNow.has(volume)) {
+    const saved = await savedVolumes(db, service);
+    if (saved.mounted.has(volume) || !saved.toDelete.has(volume)) {
       log.line(`The volume ${volume} is mounted again, so its data was kept.`);
       continue;
     }
@@ -674,10 +691,14 @@ async function removeVolumes(
       }
     }
   }
+  // Only what this deploy went through leaves the list.
+  const left = sql`coalesce(settings -> 'pendingVolumeRemovals', '[]'::jsonb) - ${sql.val(settings.pendingVolumeRemovals)}::text[]`;
   await db
     .updateTable("service")
     .set({
-      settings: sql`settings - 'pendingVolumeRemovals'`,
+      settings: sql`case when jsonb_array_length(${left}) = 0
+        then settings - 'pendingVolumeRemovals'
+        else jsonb_set(settings, '{pendingVolumeRemovals}', ${left}) end`,
       updated_at: new Date(),
     })
     .where("id", "=", service.id)
@@ -867,7 +888,17 @@ async function writeRoutes(
       });
       continue;
     }
-    await removeRoute(services, ops.target, row.key);
+    // Every address it keeps has moved: one it no longer has is no reason to undo that.
+    await removeRoute(services, ops.target, row.key).catch((error: unknown) => {
+      const { hostnames } = row.spec as unknown as RouteSpec;
+      ctx.log.line(
+        liveButLine(
+          `the address ${hostnames.join(", ")}, which it no longer has, couldn't be removed`,
+          error,
+          "The next deploy tries again.",
+        ),
+      );
+    });
   }
   return urls;
 }
@@ -1399,6 +1430,7 @@ async function deployApplication(
   const checkedAt = Date.now();
   let finalPort = servicePort;
   let portSource: ServicePortSource = chosen.source;
+  const routesBefore = await savedRoutes(db, ops.target, service.id);
   try {
     // Traffic moves only to a version that accepts connections where it is sent (32.27b). No
     // hostname changes until it does (32.28b): the check looks at the planned routes.
@@ -1464,6 +1496,10 @@ async function deployApplication(
       await putBack.stopAndRemove(containerId, 5).catch(() => {});
     } finally {
       await restoreOld();
+      const previous = [...routesBefore.values()][0]?.upstream ?? null;
+      await putRoutesBack(services, putBack, service.id, routesBefore, previous, log).catch(
+        () => {},
+      );
     }
     if (error instanceof Cancelled) throw error;
     throw new DeployFailure(

@@ -11,7 +11,7 @@ What each action does, who may use it and what it asks first are unchanged; this
 - **An application's or database's page** shows **Visit** (it opens the first hostname) or **Create URL** (an app or Compose service with no hostname, when one can be generated), and a **⋯** icon button with no box. The same on every width: there are no more buttons that hide on phones.
 - **⋯ holds every other action, each with its icon,** in groups split by a line:
   1. Cancel deployment (close, red), while a deploy runs and the person may deploy.
-  2. Deploy or Redeploy (rocket), and Compose's Reload (redeploy) (refresh).
+  2. Deploy newest commit (commit) for an app from Git that has run ([63](63-half-done-and-half-said.md) 63.4), Deploy or Redeploy (rocket), and Compose's Reload (redeploy) (refresh).
   3. Start (play), Reload (refresh) and Stop (square, red).
   4. Terminal (a database's "Open Terminal").
   Each still asks "Confirm action" first (client/deploys.ts), with the same words as before.

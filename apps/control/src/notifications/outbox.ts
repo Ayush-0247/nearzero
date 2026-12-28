@@ -1,6 +1,7 @@
 import type { NotificationEvent } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
+import { storableJson } from "../db/storable.ts";
 import type { Logger } from "../log.ts";
 
 /**
@@ -34,7 +35,7 @@ export async function recordEvent(
         workspace_id: event.workspaceId,
         event: event.event,
         dedupe_key: event.dedupeKey,
-        payload: JSON.stringify(event.payload),
+        payload: storableJson(event.payload),
       })
       .onConflict((conflict) => conflict.column("dedupe_key").doNothing())
       .returning("id")
@@ -75,7 +76,7 @@ export async function recordEventFor(
           workspace_id: event.workspaceId,
           event: event.event,
           dedupe_key: event.dedupeKey,
-          payload: JSON.stringify(event.payload),
+          payload: storableJson(event.payload),
           delivered_at: sql<Date>`now()`,
         })
         .onConflict((conflict) => conflict.column("dedupe_key").doNothing())

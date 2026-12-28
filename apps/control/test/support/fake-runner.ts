@@ -5,6 +5,7 @@ import {
   NEARZERO_LABELS,
   parseControlMessage,
   type RouterState,
+  type RouteSpec,
   RUNNER_PROTOCOL_MIN_SUPPORTED,
   RUNNER_PROTOCOL_VERSION,
   type RunnerMessage,
@@ -84,7 +85,8 @@ export class FakeRunner {
   /**
    * What `container.listening` answers (spec 32.27b). Unset, a running container listens on
    * 0.0.0.0 at the PORT it was given (else 3000), as the apps in these tests do, beside Docker's
-   * own DNS server on 127.0.0.11, as on any user-defined network; a function
+   * own DNS server on 127.0.0.11, as on any user-defined network (and a stack's service on the
+   * ports its addresses go to); a function
    * answers for each container, and may throw an error with a runner `code` ("unsupported").
    */
   listeningAnswer: ((container: FakeContainer) => unknown) | null = null;
@@ -225,7 +227,10 @@ export class FakeRunner {
         state: container.state,
         status:
           container.statusText ?? (container.state === "running" ? "Up 1 hour" : "Exited (0)"),
-        labels: container.labels,
+        // As the runner does: a report carries Nearzero's own labels only.
+        labels: Object.fromEntries(
+          Object.entries(container.labels).filter(([key]) => key.startsWith("dev.nearzero.")),
+        ),
         createdAt: container.createdAt,
       })),
       router: {
@@ -404,6 +409,27 @@ export class FakeRunner {
   ): Promise<unknown> {
     const extra = this.extraHandlers.get(kind);
     if (extra) return extra(params, write);
+    return this.#carryOut(kind, params, write, cancel, isCancelled);
+  }
+
+  /** What this runner does by itself for a command, for a test's own handler that adds to it. */
+  answer(kind: string, params: Record<string, unknown>): Promise<unknown> {
+    return this.#carryOut(
+      kind,
+      params,
+      () => {},
+      new Promise(() => {}),
+      () => false,
+    );
+  }
+
+  async #carryOut(
+    kind: string,
+    params: Record<string, unknown>,
+    write: (text: string) => void,
+    cancel: Promise<void>,
+    isCancelled: () => boolean,
+  ): Promise<unknown> {
     switch (kind) {
       case "router.sync":
       case "router.ensure":
@@ -684,12 +710,18 @@ export class FakeRunner {
         if (container.state !== "running") {
           return { readable: false, reason: "The container isn't running." };
         }
+        // A stack's service listens where its addresses send visitors.
+        const inner = container.labels["com.docker.compose.service"];
+        const routed = ([...this.routes.values()] as RouteSpec[])
+          .filter((route) => inner && route.upstream.host.endsWith(`-${inner}`))
+          .map((route) => ({ port: route.upstream.port, address: "0.0.0.0" }));
         return {
           readable: true,
           via: "namespace",
           sockets: [
             { port: 38409, address: "127.0.0.11" },
             { port: Number(container.env.PORT) || 3000, address: "0.0.0.0" },
+            ...routed,
           ],
         };
       }

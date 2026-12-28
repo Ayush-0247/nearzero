@@ -357,6 +357,9 @@ describe("the Agent chat", () => {
     const again = page.locator(".nz-turn").last();
     await again.locator(".nz-action-row").first().waitFor();
     expect(await again.locator(".nz-action-row").allTextContents()).toEqual(rows);
+    // The open session's name is the page's one main heading (63.7).
+    expect(await page.locator("h1").count()).toBe(1);
+    expect((await page.locator("h1").textContent())?.trim()).toBeTruthy();
     expect(
       await again.locator('.nz-status[data-state="done"] .nz-status-label').textContent(),
     ).toBe(footer);

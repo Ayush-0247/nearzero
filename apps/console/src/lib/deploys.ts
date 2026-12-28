@@ -67,7 +67,7 @@ export const RUNTIME_ACTION_DONE: Record<RuntimeAction, string> = {
   reload: "Reloaded",
 };
 
-export type HeaderAction = "deploy" | "redeploy" | RuntimeAction | "cancel";
+export type HeaderAction = "deploy" | "deploy-newest" | "redeploy" | RuntimeAction | "cancel";
 
 /** "Confirm action" wording for every header action (spec 6.2). */
 export function confirmText(
@@ -76,6 +76,8 @@ export function confirmText(
   environment: string,
 ): string {
   switch (action) {
+    case "deploy-newest":
+      return `Deploy the newest commit of ${service.name} in ${environment}?`;
     case "redeploy":
       if (service.kind === "application") return "Rebuild application";
       if (service.kind === "compose") return `Redeploy ${service.name} in ${environment}?`;
@@ -104,6 +106,11 @@ export interface HeaderActions {
   terminal: boolean;
   /** Compose: "Reload (redeploy)" beside Deploy once the stack was deployed (spec 7.2). */
   redeploy: boolean;
+  /**
+   * An app from a Git repository that ran: Deploy, which takes the branch's newest commit, beside
+   * Redeploy, which builds the running one again (spec 63.4).
+   */
+  newest: boolean;
   /** Compose: Deploy and Reload stay shown but disabled while a deploy runs (spec 7.2). */
   busy: boolean;
   /**
@@ -140,6 +147,7 @@ export function headerActions(service: {
   deploy?: { inProgress: unknown | null } | undefined;
   /** A Compose service's format; Stacks have no Start (spec 7.2). */
   format?: "compose" | "stack";
+  settings?: Record<string, unknown> | null | undefined;
   pendingChanges?: { groups: readonly string[] } | null | undefined;
 }): HeaderActions {
   const none: HeaderActions = {
@@ -147,6 +155,7 @@ export function headerActions(service: {
     runtime: [],
     terminal: false,
     redeploy: false,
+    newest: false,
     busy: false,
     startWhenDown: false,
   };
@@ -168,6 +177,7 @@ export function headerActions(service: {
       runtime,
       terminal: !deploying && running,
       redeploy: deployed,
+      newest: false,
       busy: deploying,
       startWhenDown,
     };
@@ -188,7 +198,10 @@ export function headerActions(service: {
   }
   if (!deploying && service.status === "stopped") runtime.push("start");
   if (!deploying && (running || service.status === "failed")) runtime.push("stop");
-  return { ...none, primary, runtime, terminal: !deploying && running, startWhenDown };
+  const source = service.settings?.source as { type?: unknown } | null | undefined;
+  const newest =
+    primary === "redeploy" && !database && ["git", "provider"].includes(String(source?.type));
+  return { ...none, primary, newest, runtime, terminal: !deploying && running, startWhenDown };
 }
 
 /** Durations as the Deployments page shows them ("1m 12s", "4s so far"). */

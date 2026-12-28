@@ -125,7 +125,8 @@ export const deployRepositoryCapability = defineCapability({
     const details = {
       name: input.name ?? null,
       builder: input.builder ?? null,
-      folder: input.folder?.replace(/^\.?\/+|\/+$/g, "") || null,
+      // "." and "/" are the repository's root, which is where it looks anyway.
+      folder: input.folder?.replace(/^(?:\.?\/+)+|\/+$/g, "").replace(/^\.$/, "") || null,
     };
     const place = {
       project: input.project || null,

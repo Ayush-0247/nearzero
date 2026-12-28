@@ -9,15 +9,23 @@ import {
 } from "@nearzero/shared";
 import { Hono } from "hono";
 import { recordAudit } from "../audit/audit.ts";
+import {
+  type ComposeSource,
+  composeSourceOf,
+  describeComposeSource,
+} from "../compose-runtime/source.ts";
+import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { check, readBody } from "../http/validate.ts";
 import { afterPreviewDeploy } from "../previews/lifecycle.ts";
 import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
+import { type AppSource, readAppSettings } from "../service-runtime/app-settings.ts";
 import { hostDeployPrecheck } from "../service-runtime/host-mounts.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
 import type { ControlServices } from "../services.ts";
 import { deployBus, readLogPieces, readLogText } from "./log.ts";
+import { describeSource } from "./pipeline.ts";
 import { cancelDeployment, PREVIEW_DEPLOYS_ONLY, requestDeploy } from "./queue.ts";
 import {
   canSeeDeployment,
@@ -45,7 +53,13 @@ export async function startServiceDeploy(
   services: ControlServices,
   actor: WorkspaceActor,
   serviceId: string,
-  options: { cleanCache: boolean; trigger?: "manual" | "agent" | "redeploy"; title?: string },
+  options: {
+    cleanCache: boolean;
+    trigger?: "manual" | "agent" | "redeploy";
+    title?: string;
+    /** Build this commit, not the branch's newest or the running one. */
+    commit?: string | null;
+  },
 ) {
   const row = await serviceForAction(services, actor, serviceId, "service.deploy");
   // The Nearzero host: the workspace must still be allowed there, and an app's bind mounts must
@@ -63,6 +77,7 @@ export async function startServiceDeploy(
     trigger: options.trigger ?? "manual",
     requestedBy: actor.personId,
     ...(options.title ? { title: options.title } : {}),
+    ...(options.commit ? { commit: options.commit } : {}),
     cleanCache: options.cleanCache,
   });
   await recordAudit(services.db, services.log, auditActor(actor), {
@@ -83,6 +98,24 @@ export async function startServiceDeploy(
           ? "Deployment queued. It starts when the running one ends."
           : "Deployment started",
   };
+}
+
+/** Whether a service still takes its code from where this deployment did. */
+async function sameSource(db: Db, deployment: DeploymentRow): Promise<boolean> {
+  const row = await db
+    .selectFrom("service")
+    .select("settings")
+    .where("id", "=", deployment.service_id)
+    .executeTakeFirst();
+  const app = deployment.service_kind === "application";
+  const settings = row?.settings ?? null;
+  const source = app ? readAppSettings(settings).source : composeSourceOf(settings);
+  if (!source) return false;
+  const now = app
+    ? describeSource(source as AppSource)
+    : describeComposeSource(source as ComposeSource);
+  const then = deployment.source ?? {};
+  return ["type", "provider", "repository", "branch"].every((key) => now[key] === then[key]);
 }
 
 const NOT_A_SERVICE_ID = "That isn't a service's id. Choose the service from the list.";
@@ -413,9 +446,15 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     if (row.preview_of) throw new AppError("conflict", PREVIEW_DEPLOYS_ONLY);
     if (row.status === "building")
       throw new AppError("conflict", "This deployment is still building.");
+    // One that didn't go live is tried again with its own commit (spec 63.4): the running
+    // version's would leave out what this deployment was for.
+    const again = row.status === "failed" || row.status === "cancelled";
     const started = await startServiceDeploy(services, actor, row.service_id, {
       cleanCache: false,
       trigger: "redeploy",
+      ...(again && (await sameSource(db, row))
+        ? { commit: row.commit_hash ?? row.requested_commit }
+        : {}),
     });
     return c.json({ ...started, message: "Redeployment queued" }, 202);
   });

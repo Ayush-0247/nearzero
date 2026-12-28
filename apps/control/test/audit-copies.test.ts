@@ -999,13 +999,10 @@ describe("copies of the audit log", () => {
     // Nothing a database can't keep: these are refusals, not errors.
     expect(
       await refused({ kind: "webhook", name: "a\u0000b", url: "https://a.example.com/" }),
-    ).toEqual([400, { name: "Use letters, numbers and punctuation in the name." }]);
+    ).toEqual([400, { name: expect.stringContaining("hidden character") }]);
     expect(
       await refused({ kind: "webhook", name: "x", url: "https://a.example.com/in\u0000" }),
-    ).toEqual([
-      400,
-      { url: "Enter the address as a full URL, like https://logs.example.com/nearzero." },
-    ]);
+    ).toEqual([400, { url: expect.stringContaining("hidden character") }]);
     expect(await refused({ kind: "storage", name: "x", destinationId, folder: "../etc" })).toEqual([
       400,
       { folder: "Use letters, numbers, dots, dashes and underscores, with / between folders." },

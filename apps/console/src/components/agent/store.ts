@@ -648,6 +648,8 @@ export class AgentStore {
       greeting: greetingFor(home, hour, variant),
       chat: { id: null, session: null, turns: [], more: false, loadingMore: false, loading: false },
       sheetOpen: false,
+      // The list shows the person's own chats again, where the new one will be.
+      side: "mine",
     });
     this.#setComposer({ focus: this.state.composer.focus + 1 });
     this.#setAddress(null);

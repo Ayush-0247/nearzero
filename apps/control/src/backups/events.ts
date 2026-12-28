@@ -2,6 +2,7 @@ import { isDatabaseKind, SERVICE_KIND_LABELS, zonedTimeText } from "@nearzero/sh
 import type { Transaction } from "kysely";
 import type { Db } from "../db/database.ts";
 import type { Database } from "../db/schema.ts";
+import { storableJson } from "../db/storable.ts";
 import type { Logger } from "../log.ts";
 import type { RunRow } from "./runs.ts";
 import { ownDatabase, type ScheduleRow, type ServiceContext } from "./schedules.ts";
@@ -81,7 +82,7 @@ export async function emitBackupEvent(db: Db, log: Logger, run: RunRow): Promise
         workspace_id: run.workspace_id,
         event: BACKUP_EVENTS[run.kind],
         dedupe_key: `backup-run:${run.id}`,
-        payload: JSON.stringify(payload),
+        payload: storableJson(payload),
       })
       .onConflict((conflict) => conflict.column("dedupe_key").doNothing())
       .execute();
@@ -137,7 +138,7 @@ export async function emitLateBackup(
       workspace_id: schedule.workspace_id,
       event: BACKUP_EVENTS[schedule.kind],
       dedupe_key: `backup-late:${schedule.id}:${dueAt.toISOString()}`,
-      payload: JSON.stringify(payload),
+      payload: storableJson(payload),
     })
     .onConflict((conflict) => conflict.column("dedupe_key").doNothing())
     .execute();

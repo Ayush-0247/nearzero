@@ -236,12 +236,13 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
       setError(errorWords(failure));
       return;
     }
-    // Saved: the page forgets the values; the chat learns the names only.
+    // Saved: the chat learns the names only, then the page forgets the values. Not before: when the
+    // chat can't be told, the same button tells it again.
     const names = toSave.map((row) => row.name);
-    setRows((current) => current.map((row) => ({ ...row, value: "" })));
     const problem = await answer({ outcome: "saved", names });
     setBusy(null);
     if (problem) setError(problem);
+    else setRows((current) => current.map((row) => ({ ...row, value: "" })));
   };
 
   const skip = async () => {

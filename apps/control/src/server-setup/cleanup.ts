@@ -21,6 +21,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
+import { storableJson } from "../db/storable.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
@@ -371,7 +372,7 @@ export async function runCleanup(
           workspace_id: workspace.id,
           event: DOCKER_CLEANUP_EVENT,
           dedupe_key: `docker-cleanup:${target}:${localDate}`,
-          payload: JSON.stringify({
+          payload: storableJson({
             server: { id: target, name: workspace.name },
             freedBytes,
             freedText: formatBytes(freedBytes),

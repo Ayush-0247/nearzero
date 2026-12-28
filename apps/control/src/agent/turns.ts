@@ -16,6 +16,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { Redactor } from "../access/redact.ts";
+import { storable, storableJson } from "../db/storable.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import type { ControlServices } from "../services.ts";
 import { agentPoliciesFor } from "../settings/agent-policies.ts";
@@ -29,6 +30,8 @@ import {
   type CallBook,
   modelResultText,
   newStepId,
+  refusedResult,
+  refusedRow,
   runCall,
   runWithChoice,
   safeTarget,
@@ -334,7 +337,7 @@ async function runLoop(
         failed_steps: state.failedSteps,
         answer_text: redactServers(state.answer),
         deploys: JSON.stringify(state.book.deploys),
-        failures: JSON.stringify(state.book.failures),
+        failures: storableJson(state.book.failures),
       })
       .where("id", "=", turnId)
       .execute();
@@ -538,6 +541,8 @@ async function runLoop(
     saveQuestion,
     remember,
   };
+  /** The guided steps the model started are done: an empty reply after them says nothing is left. */
+  let guidedOver = false;
   /** Ends or parks the turn after guided steps; false when the model goes on in it. */
   const settleGuided = async (outcome: GuidedOutcome): Promise<boolean> => {
     if (outcome.kind === "stopped" || signal.aborted) {
@@ -549,7 +554,10 @@ async function runLoop(
       return true;
     }
     // "none": no flow took it; "handover": the model goes on in this turn with the flow's note.
-    if (outcome.kind !== "waiting") return false;
+    if (outcome.kind !== "waiting") {
+      guidedOver = outcome.kind === "handover" && outcome.over === true;
+      return false;
+    }
     await enterWait(
       services,
       turnId,
@@ -579,6 +587,9 @@ async function runLoop(
   }
   if (routed.status !== "ok") return withoutModel(routed);
 
+  let note: string | null = null;
+  let toolsOff = false;
+  let permissionStop = false;
   if (start.kind === "fresh") {
     await saveQuestion();
   } else if (start.wait.capability !== GUIDED_CAPABILITY) {
@@ -586,6 +597,8 @@ async function runLoop(
     const capability = catalog.get(start.wait.capability);
     const choice = pendingChoice(start.wait.context);
     let outcome: CapabilityOutcome;
+    /** A policy that is off, met only now: asked for like any other time (63.5). */
+    let refused: PolicyRefusal | null = null;
     if (capability && choice) {
       // What the person picked for an action that couldn't go on without it (30d R4-08, 62.1).
       try {
@@ -594,6 +607,7 @@ async function runLoop(
         }
         outcome = await runWithChoice(ctx, capability, choice, start.answer);
       } catch (error) {
+        if (error instanceof PolicyRefusal) refused = error;
         outcome = thrownOutcome(ctx, capability.name, error);
       }
     } else if (!capability?.answer) {
@@ -606,20 +620,34 @@ async function runLoop(
         }
         outcome = await capability.answer(ctx, start.wait.context, start.answer);
       } catch (error) {
+        if (error instanceof PolicyRefusal) refused = error;
         outcome = thrownOutcome(ctx, capability.name, error);
       }
     }
     // What was picked for an action, the access card's Check again, or a confirmed command run
     // the action itself now: it gets its own row (C1-17, 34.4). Other answers make their own
     // rows, or none.
-    if (capability && (capability.rowForAnswer || choice || "gitAccess" in start.wait.context)) {
+    if (capability && refused) {
+      const stepId = await refusedRow(ctx, capability, refused, outcome.target);
+      state.steps++;
+      await permissionCard(ctx, stepId, refused.policy);
+      permissionStop = true;
+      toolsOff = true;
+      note = PERMISSION_NOTE;
+    } else if (
+      capability &&
+      (capability.rowForAnswer || choice || "gitAccess" in start.wait.context)
+    ) {
       await answeredRow(ctx, capability, outcome);
     }
+    // A deploy after a choice counts like one the model started itself.
+    const deployed = outcome.deployedServiceId;
+    if (deployed) state.book.deploys[deployed] = (state.book.deploys[deployed] ?? 0) + 1;
     await remember({
       role: "tool",
       toolCallId: start.wait.toolCallId,
       name: start.wait.capability,
-      content: modelResultText(outcome.result),
+      content: capability && refused ? refusedResult(refused) : modelResultText(outcome.result),
     });
     if (
       capability?.changes &&
@@ -661,9 +689,6 @@ async function runLoop(
   }
 
   const limit = turn.deep_research ? AGENT_LIMITS.deepResearchStepLimit : AGENT_LIMITS.stepLimit;
-  let note: string | null = null;
-  let toolsOff = false;
-  let permissionStop = false;
   let nudged = false;
 
   for (;;) {
@@ -733,6 +758,7 @@ async function runLoop(
     }
     if (calls.length === 0) {
       if (reply.text.trim() !== "") return end("finished", !permissionStop);
+      if (guidedOver) return end("finished", true);
       if (!nudged) {
         nudged = true;
         note = EMPTY_REPLY_NOTE;
@@ -936,8 +962,9 @@ async function askModel(
         { signal: ctx.signal, silenceMs: settings.providerSilenceMs },
       )) {
         if (chunk.type === "text") {
-          raw += chunk.delta;
-          show(text.push(chunk.delta));
+          const said = storable(chunk.delta);
+          raw += said;
+          show(text.push(said));
         } else if (chunk.type === "tool_call") {
           const entry = calls.get(chunk.index) ?? { id: "", name: "", arguments: "" };
           if (chunk.id) entry.id = chunk.id;
@@ -1076,7 +1103,7 @@ async function enterWait(
     .updateTable("agent_turn")
     .set({
       state: "waiting",
-      wait: JSON.stringify(wait),
+      wait: storableJson(wait),
       worked_ms: sql<number>`worked_ms + greatest(0, (extract(epoch from (now() - coalesce(work_started_at, now()))) * 1000)::bigint)`,
       work_started_at: null,
     })

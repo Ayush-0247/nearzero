@@ -178,9 +178,10 @@ export function checkRestoreKey(row: Pick<ServiceRow, "kind" | "app_name">, key:
 }
 
 /**
- * The database a backup file was dumped from (R3-45): the run that wrote it says; a file no run
- * of 1.0 wrote (0.1.x's, or one whose run record is gone) belongs to the schedule writing to its
- * folder; otherwise the service's own database. Null for MongoDB means every database.
+ * The database a backup file was dumped from (R3-45): the run that wrote it says, or once that
+ * run's record is gone what was noted of the file (63.2); a file no run of 1.0 wrote (0.1.x's)
+ * belongs to the schedule writing to its folder; otherwise the service's own database. Null for
+ * MongoDB means every database.
  */
 export async function sourceDatabases(
   db: Db,
@@ -191,20 +192,29 @@ export async function sourceDatabases(
   const out = new Map<string, string | null>();
   if (keys.length === 0 || row.kind === "libsql") return out;
   const fallback = ownDatabase(row);
+  // An older run of a database other than MongoDB left the name out: it dumped the default.
+  const named = (name: string | null) => name || (row.kind === "mongodb" ? null : fallback);
+  const noted = await db
+    .selectFrom("backup_file as f")
+    .innerJoin("backup_schedule as s", "s.id", "f.schedule_id")
+    .select(["f.key", "f.database_name"])
+    .where("s.service_id", "=", row.id)
+    .where("f.key", "in", [...keys])
+    .where("f.database_name", "is not", null)
+    .orderBy("f.created_at")
+    .execute();
+  for (const file of noted) out.set(file.key, named(file.database_name));
+  // A run that failed after its upload (older files couldn't be deleted) names its file as well.
   const written = await db
     .selectFrom("backup_run")
     .select(["file_key", "database_name"])
     .where("service_id", "=", row.id)
     .where("operation", "=", "backup")
-    .where("status", "=", "succeeded")
+    .where("status", "in", ["succeeded", "failed"])
     .where("file_key", "in", [...keys])
     .orderBy("created_at")
     .execute();
-  for (const run of written) {
-    // An older run of a database other than MongoDB left the name out: it dumped the default.
-    const name = run.database_name ?? (row.kind === "mongodb" ? null : fallback);
-    out.set(run.file_key as string, name);
-  }
+  for (const run of written) out.set(run.file_key as string, named(run.database_name));
   const schedules = await db
     .selectFrom("backup_schedule")
     .select(["folder", "database_name"])
