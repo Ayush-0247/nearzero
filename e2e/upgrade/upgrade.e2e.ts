@@ -153,9 +153,13 @@ async function create(name: string, body: Record<string, unknown>): Promise<void
   ids[name] = made.service.id;
 }
 
-/** The app through the server's router, at its own domain. */
+/**
+ * What a visitor's browser asks for: the shop's own address, followed to HTTPS once its DNS
+ * points here. example.com gets no real certificate, so nobody checks it (-k).
+ */
+const VISIT = `-sSkL -m 10 --resolve ${SHOP}:80:127.0.0.1 --resolve ${SHOP}:443:127.0.0.1`;
 const shop = (flags = "") =>
-  onServer(`curl -sS -m 10 ${flags} -H 'Host: ${SHOP}' http://127.0.0.1/`).then(({ out }) => out);
+  onServer(`curl ${VISIT} ${flags} http://${SHOP}/`).then(({ out }) => out);
 
 async function shopServes(text: string, flags = ""): Promise<void> {
   await eventually(
@@ -524,7 +528,7 @@ describe("upgrading it to this source", () => {
 
       const app = await askAlways(
         "app",
-        `curl -sS -o /dev/null -m 10 -w '%{http_code}\\n' -H 'Host: ${SHOP}' http://127.0.0.1/`,
+        `curl ${VISIT} -o /dev/null -w '%{http_code}\\n' http://${SHOP}/`,
         0.1,
       );
       const database = await askAlways(
