@@ -159,6 +159,14 @@ async function actorOf(email: string): Promise<WorkspaceActor> {
   };
 }
 
+/**
+ * Making a task books the scheduler's next tick. A test that spans the start of a minute would run
+ * it, and the task's own scheduled run with it: these tests start the due runs themselves.
+ */
+async function dropTicks(): Promise<void> {
+  await h.test.db.deleteFrom("job").where("kind", "=", "tasks.tick").execute();
+}
+
 async function runJobs(): Promise<number> {
   let ran = 0;
   while (await worker.runOnce()) ran++;
@@ -396,14 +404,14 @@ describe("running (spec 12.3)", () => {
       script: "echo tick",
     });
     const id = created.body.task.id;
+    const now = new Date();
     await h.test.db
       .updateTable("task")
-      .set({ next_run_at: new Date(Date.now() - 1000) })
+      .set({ next_run_at: new Date(now.getTime() - 1000) })
       .execute();
-    expect(await startDueTasks(h.test.db)).toEqual({ started: 1, skipped: 0 });
-    expect(await startDueTasks(h.test.db)).toEqual({ started: 0, skipped: 0 });
-    // Only the run itself; the scheduler's own ticks aren't part of this test.
-    await h.test.db.deleteFrom("job").where("kind", "=", "tasks.tick").execute();
+    expect(await startDueTasks(h.test.db, now)).toEqual({ started: 1, skipped: 0 });
+    expect(await startDueTasks(h.test.db, now)).toEqual({ started: 0, skipped: 0 });
+    await dropTicks();
     await runJobs();
     const runs = (await owner.get(`/tasks/${id}/runs`)).body.runs;
     expect(runs).toHaveLength(1);
@@ -417,7 +425,7 @@ describe("running (spec 12.3)", () => {
     expect(one.log).toContain(`in container c-${web.id}`);
     expect(one.log).toContain("line two");
     const task = (await owner.get(`/tasks/${id}`)).body.task;
-    expect(new Date(task.nextRunAt).getTime()).toBeGreaterThan(Date.now());
+    expect(new Date(task.nextRunAt).getTime()).toBeGreaterThan(now.getTime());
     expect(task.lastRun.statusLabel).toBe("Succeeded");
   });
 
@@ -435,6 +443,7 @@ describe("running (spec 12.3)", () => {
     const started = await owner.post(`/tasks/${id}/run`, {});
     expect(started.status).toBe(202);
     expect(started.body.message).toBe("Task started");
+    await dropTicks();
     const jobs = runJobs();
     await Bun.sleep(300);
     await h.test.db
@@ -516,7 +525,7 @@ describe("running (spec 12.3)", () => {
       .set({ started_at: new Date(Date.now() - 10 * 60_000) })
       .where("id", "=", queued.id)
       .execute();
-    await h.test.db.deleteFrom("job").where("kind", "=", "tasks.tick").execute();
+    await dropTicks();
     const jobs = runJobs();
     let running: { status: string; startedAt: string; durationMs: number } | null = null;
     for (let i = 0; i < 300 && running?.status !== "running"; i++) {
@@ -577,7 +586,6 @@ describe("running (spec 12.3)", () => {
       serviceId: web.id,
       script: "echo hi",
     });
-    const before = runner.commandsOf("task.run").length;
     const started = await owner.post(`/tasks/${created.body.task.id}/run`, {});
     expect(started.status).toBe(202);
     expect(started.body.run.status).toBe("queued");
@@ -585,7 +593,10 @@ describe("running (spec 12.3)", () => {
     expect(stopped.status).toBe(200);
     expect(stopped.body.run.status).toBe("stopped");
     await runJobs();
-    expect(runner.commandsOf("task.run")).toHaveLength(before);
+    const carriedOut = runner.commandsOf("task.run").map((command) => command.params.runId);
+    expect(carriedOut).not.toContain(started.body.run.id);
+    const after = (await owner.get(`/task-runs/${started.body.run.id}`)).body.run;
+    expect(after.status).toBe("stopped");
   });
 
   test("a due time that passed while the control plane was stopped is skipped, not run at start (R3-30)", async () => {
@@ -635,7 +646,7 @@ describe("running (spec 12.3)", () => {
     } finally {
       forgetSchedulesStarted(h.test.db);
     }
-    await h.test.db.deleteFrom("job").where("kind", "=", "tasks.tick").execute();
+    await dropTicks();
     await runJobs();
     const runs = (await owner.get(`/tasks/${id}/runs`)).body.runs;
     expect(runs.map((item: { status: string }) => item.status)).toEqual(["succeeded"]);
