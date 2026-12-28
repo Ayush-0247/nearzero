@@ -321,13 +321,15 @@ const refreshedText = page
         <div class="nz-analytics-head">
           <div class="nz-analytics-title">
             <h1 class="nz-title">Analytics</h1>
-            <InfoTip text={ANALYTICS_MESSAGES.ipBlocked} class="nz-analytics-state-tip">
+            <InfoTip text={`${page.recording.enabled && page.recording.runnerOnline ? `${ANALYTICS_MESSAGES.recording}. ` : ""}${ANALYTICS_MESSAGES.ipBlocked}`} class="nz-analytics-state-tip">
               <span slot="trigger" class="nz-analytics-state" data-on={page.recording.enabled && page.recording.runnerOnline ? "true" : "false"}>
-                {!page.recording.enabled
-                  ? ANALYTICS_MESSAGES.off
-                  : page.recording.runnerOnline
-                    ? ANALYTICS_MESSAGES.recording
-                    : "Can't read the request log"}
+                {!page.recording.enabled ? (
+                  ANALYTICS_MESSAGES.off
+                ) : page.recording.runnerOnline ? (
+                  <span class="nz-visually-hidden">{ANALYTICS_MESSAGES.recording}</span>
+                ) : (
+                  "Can't read the request log"
+                )}
               </span>
             </InfoTip>
           </div>
@@ -364,16 +366,8 @@ const refreshedText = page
           )}
           </div>
         </div>
-        <LinkTabs
-          label="Analytics view"
-          class="nz-segmented nz-analytics-views"
-          items={[
-            { label: "Overview", href: href({ view: null }), current: view === "overview" },
-            { label: "Requests", href: href({ view: "requests" }), current: view === "requests", count: page.stats.requests.toLocaleString("en-US") },
-          ]}
-        />
-        {/* The toolbar (spec 35.3): one line under the title. The host or path search takes the
-            room left; the time button and the Filters button open their panels (they stay in the
+        {/* The toolbar (spec 35.3, 66.15): one line under the title. The host or path search takes
+            the room left, then the small Overview | Requests switch; the time button and the Filters button open their panels (they stay in the
             form, so the address is built as before); Clear filters shows while anything filters.
             client/analytics.ts applies each change at once. */}
         <form class="nz-an-toolbar" method="get" action={base} data-analytics-filters>
@@ -382,6 +376,14 @@ const refreshedText = page
             <span class="nz-visually-hidden">Filter by host or path</span>
             <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
           </label>
+          <LinkTabs
+            label="Analytics view"
+            class="nz-segmented nz-segmented--small nz-analytics-views"
+            items={[
+              { label: "Overview", href: href({ view: null }), current: view === "overview" },
+              { label: "Requests", href: href({ view: "requests" }), current: view === "requests" },
+            ]}
+          />
           <Button
             variant="outline"
             iconEnd="chevron-down"
@@ -522,30 +524,36 @@ const refreshedText = page
         <>
         <div class="nz-an-cards">
           <section class="nz-card nz-an-card nz-analytics-chart" aria-labelledby="nz-an-requests">
-            <p class="nz-stat-label" id="nz-an-requests">Requests</p>
+            <div class="nz-an-label-row">
+              <p class="nz-stat-label" id="nz-an-requests">Requests</p>
+              <InfoTip label="About the busiest time">
+                {busiest ? (
+                  <span data-busiest={busiest.start} data-bucket-ms={page.chart.bucketMs} data-span-ms={span}>{busiestText(busiest.start, page.chart.bucketMs, span)}</span>
+                ) : (
+                  ANALYTICS_MESSAGES.noRequests
+                )}
+              </InfoTip>
+            </div>
             <p class="nz-stat-value nz-an-value">{stats?.requests.toLocaleString("en-US")}</p>
-            <p class="nz-stat-note">
-              {busiest ? (
-                <span data-busiest={busiest.start} data-bucket-ms={page.chart.bucketMs} data-span-ms={span}>{busiestText(busiest.start, page.chart.bucketMs, span)}</span>
-              ) : (
-                ANALYTICS_MESSAGES.noRequests
-              )}
-            </p>
             <Fragment set:html={requestsChart} />
           </section>
           <section class="nz-card nz-an-card nz-an-errors" aria-labelledby="nz-an-errors">
-            <p class="nz-stat-label" id="nz-an-errors">Server errors</p>
+            <div class="nz-an-label-row">
+              <p class="nz-stat-label" id="nz-an-errors">Server errors</p>
+              <InfoTip
+                label="About server errors"
+                text={`${(stats?.serverErrors ?? 0).toLocaleString("en-US")} answered 5xx, and ${(stats?.clientErrors ?? 0).toLocaleString("en-US")} answered 4xx.`}
+              />
+            </div>
             <p class="nz-stat-value nz-an-value">{percentText(stats?.serverErrors ?? 0, stats?.requests ?? 0)}</p>
-            <p class="nz-stat-note">{(stats?.serverErrors ?? 0).toLocaleString("en-US")} answered 5xx · {(stats?.clientErrors ?? 0).toLocaleString("en-US")} answered 4xx</p>
             <Fragment set:html={errorsChart} />
           </section>
           <section class="nz-card nz-an-card nz-an-latency" aria-labelledby="nz-an-p95">
             <div class="nz-an-label-row">
               <p class="nz-stat-label" id="nz-an-p95">95th percentile</p>
-              <InfoTip label="About response times" text="Response times are for the whole range; there is no chart of them per hour yet." />
+              <InfoTip label="About response times" text={`95 of 100 requests were answered at least this fast, over the whole range. The median is ${durationText(stats?.medianMs ?? null)}.`} />
             </div>
             <p class="nz-stat-value nz-an-value">{durationText(stats?.p95Ms ?? null)}</p>
-            <p class="nz-stat-note">Median {durationText(stats?.medianMs ?? null)}</p>
           </section>
         </div>
 

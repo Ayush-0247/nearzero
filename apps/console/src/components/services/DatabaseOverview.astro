@@ -13,7 +13,7 @@ import ServerFact from "./ServerFact.astro";
 
 /**
  * A database's Overview (spec 08 8.2, 21.10): the summary card (Status, Type as a small grey
- * pill, External port, then Container and Server, spec 62.8), the build log while deploying, the
+ * pill and Server, spec 66.15; the port and the container's name are under Settings), the build log while deploying, the
  * Connection card, and the Deployments fold (closed) with its log dialog.
  */
 interface Props {
@@ -42,17 +42,6 @@ const status = serviceStatus(service);
         <span class="nz-eyebrow">Type</span>
         <span class="nz-type-tag">{service.kindLabel}</span>
       </div>
-      <div class="nz-fact">
-        <span class="nz-eyebrow">External port</span>
-        <span>{service.publicPort ?? "Private"}</span>
-      </div>
-    </div>
-    {service.publicPortNote && <p class="nz-inline-note mt-3">{service.publicPortNote}</p>}
-    <div class="nz-summary-row nz-summary-row--below">
-      <div class="nz-fact">
-        <span class="nz-eyebrow">Container</span>
-        {service.status === "idle" ? <span class="nz-dim">Not deployed</span> : <span class="nz-code" title={service.appName}>{service.appName}</span>}
-      </div>
       {server && (
         <div class="nz-fact">
           <span class="nz-eyebrow">Server</span>
@@ -60,6 +49,7 @@ const status = serviceStatus(service);
         </div>
       )}
     </div>
+    {service.publicPortNote && <p class="nz-inline-note mt-3">{service.publicPortNote}</p>}
   </section>
   <ConnectionCard service={service} connection={connection} />
   <div class="nz-folds">

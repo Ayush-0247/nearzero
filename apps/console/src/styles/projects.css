@@ -846,10 +846,6 @@
 
   /* ---------- A service's summary card (spec 21.10) ---------- */
   /* One row of facts (an app's Domain is wider), a hairline, then Container. */
-  .nz-summary {
-    padding: 16px 20px 18px;
-  }
-
   .nz-summary-row {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -949,33 +945,7 @@
   }
 
   /* ---------- A service's backups (spec 21.10) ---------- */
-  /* A card like the other tabs' (spec 50.8): the head, then each part on its own hairline. */
-  .nz-backups-panel {
-    overflow: hidden;
-  }
-
-  .nz-backups-part {
-    padding: 14px 16px;
-  }
-
-  .nz-backups-note {
-    padding: 0 16px 14px;
-  }
-
-  .nz-backups-error {
-    margin: 0 16px 14px;
-  }
-
-  .nz-backups-panel > .nz-table-wrap {
-    border-width: 1px 0 0;
-    border-radius: 0;
-  }
-
   /* ---------- A database's Connection card (spec 21.10) ---------- */
-  .nz-conn {
-    padding: 16px 20px 19px;
-  }
-
   .nz-conn-rows {
     display: flex;
     flex-direction: column;
@@ -986,7 +956,7 @@
   .nz-conn-row {
     display: grid;
     grid-template-columns: 176px minmax(0, 1fr);
-    align-items: start;
+    align-items: baseline;
   }
 
   .nz-conn-label {
@@ -1037,11 +1007,10 @@
     height: 12px;
   }
 
-  .nz-conn-hint {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+  /* Make private or Make public: beside what it changes (spec 66.13). */
+  .nz-conn-visibility {
+    flex: none;
+    margin-left: 8px;
   }
 
   .nz-conn-name {
@@ -1085,10 +1054,6 @@
   }
 
   @media (max-width: 639.98px) {
-    .nz-conn {
-      padding: 14px 14px 16px;
-    }
-
     .nz-conn-row {
       grid-template-columns: minmax(0, 1fr);
       gap: 6px;
@@ -1100,9 +1065,9 @@
       gap: 0 8px;
     }
 
-    .nz-conn-hint {
-      flex-direction: column;
-      align-items: flex-start;
+    /* The address takes the line; its buttons go under it. */
+    .nz-conn-url:has(> .nz-conn-visibility) {
+      flex-wrap: wrap;
     }
 
     .nz-conn-creds {
@@ -1110,11 +1075,9 @@
     }
   }
 
-  /* ---------- Folds: a service page's collapsible rows in one box (spec 21.10) ---------- */
-  .nz-folds {
-    border: 1px solid var(--nz-card-line);
-    border-radius: 6px;
-    background: var(--nz-card);
+  /* ---------- Folds: a service page's collapsible rows (spec 21.10), parted by hairlines ---------- */
+  :where(.nz-card, .nz-stack > *) + .nz-folds {
+    border-top: 1px solid var(--nz-line);
   }
 
   .nz-folds > .nz-fold + .nz-fold,
@@ -1129,7 +1092,9 @@
     align-items: center;
     gap: 6px;
     min-height: 40px;
-    padding: 0 12px 0 12px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-radius: 6px;
     cursor: pointer;
     list-style: none;
     user-select: none;
@@ -1138,19 +1103,6 @@
 
   .nz-fold-head:hover {
     background: var(--nz-hover);
-  }
-
-  /* The fill keeps the box's rounded corners at its top and, while closed, its bottom. */
-  .nz-folds > .nz-fold:first-child > .nz-fold-head {
-    border-radius: 5px 5px 0 0;
-  }
-
-  .nz-folds > .nz-fold:last-child:not([open]) > .nz-fold-head {
-    border-radius: 0 0 5px 5px;
-  }
-
-  .nz-folds > .nz-fold:only-child:not([open]) > .nz-fold-head {
-    border-radius: 5px;
   }
 
   .nz-fold-head::-webkit-details-marker {
@@ -1205,7 +1157,7 @@
 
   /* No line between an open fold's header and what it holds (spec 51.5). */
   .nz-fold-body {
-    padding: 4px 12px 12px;
+    padding: 4px 0 16px;
   }
 
   .nz-fold--rows > .nz-fold-body {
@@ -1230,7 +1182,7 @@
     column-gap: 16px;
     row-gap: 3px;
     min-height: 56px;
-    padding: 10px 16px 10px 20px;
+    padding: 10px 8px;
     border: 0;
     border-radius: 0;
     font-size: 12px;
@@ -1344,10 +1296,6 @@
 
   /* Phones: one fact per row; a deployment's pill sits beside its time, under its title. */
   @media (max-width: 639.98px) {
-    .nz-summary {
-      padding: 16px 20px;
-    }
-
     .nz-summary-row,
     .nz-summary-row--app,
     .nz-summary-row--below.nz-summary-row--app {
@@ -1381,7 +1329,7 @@
         "desc desc"
         "sub pill";
       row-gap: 6px;
-      padding: 12px 16px 12px 20px;
+      padding: 12px 8px;
     }
   }
 

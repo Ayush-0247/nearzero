@@ -37,13 +37,17 @@ export interface DatabaseTarget {
 }
 
 /** What a restore's file turned out to hold, from its first bytes. */
-export type BackupFormat = "sql" | "pgdump" | "tar" | "mongodb";
+export type BackupFormat = "sql" | "pgdump" | "tar" | "mongodb" | "rdb";
+/** The ones a database's own client loads into it; the others go into its data volume. */
+export type LoadedFormat = Exclude<BackupFormat, "tar" | "rdb">;
 
 /** rclone and the certificate list, copied into the scratch volume for a database image. */
 export const RCLONE_IN_SCRATCH = `${SCRATCH_PATH}/rclone`;
 export const CERTIFICATES_IN_SCRATCH = `${SCRATCH_PATH}/ca-certificates.crt`;
 const CONFIG = `${HELPER_FILES_DIR}/rclone.conf`;
-const SCRIPT = "steps.sh";
+/** The name of a helper's own script among its files. */
+export const HELPER_SCRIPT = "steps.sh";
+const SCRIPT = HELPER_SCRIPT;
 
 /** A shell word: the text between single quotes, with any single quote spelled '\''. */
 export function shellWord(value: string): string {
@@ -83,7 +87,7 @@ function libsqlAuth(target: DatabaseTarget): string {
  * it, and `code <name>` reads an exit status a pipeline stage wrote down (a stage that never ran
  * counts as failed).
  */
-function preamble(): string[] {
+export function preamble(): string[] {
   return [
     "exec </dev/null",
     `RC="\${NZ_RCLONE:-${RCLONE_IN_SCRATCH}}"`,
@@ -97,12 +101,12 @@ function preamble(): string[] {
 }
 
 /** `<stage>; echo $? > status`, as one stage of a pipeline. */
-function stage(text: string, status: string): string {
+export function stage(text: string, status: string): string {
   return `{ ${text}; echo $? > "$S/${status}"; }`;
 }
 
 /** Stops the script with a message unless the stage's status is 0. */
-function needs(status: string, message: string, exitCode: number): string {
+export function needs(status: string, message: string, exitCode: number): string {
   return `[ "$(code ${status})" = 0 ] || { echo "${message} (exit code $(code ${status}))." >&2; exit ${exitCode}; }`;
 }
 
@@ -126,7 +130,11 @@ function rcat(destination: RunnerDestination, key: string): string {
   ]);
 }
 
-function rcloneCat(destination: RunnerDestination, key: string, extra: string[] = []): string {
+export function rcloneCat(
+  destination: RunnerDestination,
+  key: string,
+  extra: string[] = [],
+): string {
   return rclone(["cat", remote(destination, key), "--config", CONFIG, ...TRANSFER, ...extra]);
 }
 
@@ -197,6 +205,12 @@ export function dumpProgram(target: DatabaseTarget): { argv: string[]; compresse
         ],
         compressed: true,
       };
+    case "redis":
+      // A snapshot of every database in it, taken while it runs, as a replica would ask for one.
+      return {
+        argv: ["redis-cli", "-h", target.host, "-p", String(target.port), "--rdb", "-"],
+        compressed: false,
+      };
     case "libsql":
       throw new Error("libSQL is dumped over its HTTP interface (libsqlDumpStep).");
   }
@@ -211,6 +225,8 @@ function credentialFiles(target: DatabaseTarget): { name: string; content: strin
       return [{ name: "my.cnf", content: myCnf("root", target.rootPassword ?? target.password) }];
     case "mongodb":
       return [{ name: "mongo.yaml", content: mongoConfig(target.password) }];
+    case "redis":
+      return [{ name: "redis-password", content: target.password }];
     case "libsql":
       return [];
   }
@@ -223,6 +239,29 @@ function credentialEnv(target: DatabaseTarget): Record<string, string> {
   };
 }
 
+/** redis-cli takes its password from the environment: the script reads it out of its file. */
+function credentialLines(target: DatabaseTarget): string[] {
+  if (target.kind !== "redis") return [];
+  return [`REDISCLI_AUTH=$(cat ${HELPER_FILES_DIR}/redis-password)`, "export REDISCLI_AUTH"];
+}
+
+/**
+ * A snapshot sent by a running Redis usually ends with 40 characters that mark the end of the
+ * transfer, and Redis 8 doesn't load a file that still has them. They come after the snapshot's own
+ * end, a 0xff byte and its checksum, so 40 hexadecimal characters there are never data. The last
+ * bytes are kept back on the way past, and passed on only when they aren't that mark.
+ */
+const WITHOUT_MARK = [
+  "without_mark() {",
+  '  mkfifo "$S/copy" || return 1',
+  '  tail -c 40 < "$S/copy" > "$S/tail" &',
+  "  last=$!",
+  '  tee "$S/copy" | head -c -40',
+  '  wait "$last" || return 1',
+  '  [ "$(tr -d -c 0-9a-f < "$S/tail" | wc -c)" -eq 40 ] || cat "$S/tail"',
+  "}",
+];
+
 /** The script that dumps, compresses and uploads in one pipe. */
 export function dumpScript(
   target: DatabaseTarget,
@@ -230,17 +269,24 @@ export function dumpScript(
   key: string,
 ): string {
   const program = dumpProgram(target);
+  // redis-cli reports each step it takes: that is only worth reading when it fails.
+  const redis = target.kind === "redis";
   const pipeline = [
-    stage(command(program.argv), "dump"),
+    stage(`${command(program.argv)}${redis ? ' 2>"$S/said"' : ""}`, "dump"),
+    ...(redis ? [stage("without_mark", "snapshot")] : []),
     ...(program.compressed ? [] : [stage("gzip -n -6", "gzip")]),
     stage(`${rcat(destination, key)} >/dev/null`, "upload"),
   ].join(" | ");
   return [
     ...preamble(),
+    ...credentialLines(target),
+    ...(redis ? WITHOUT_MARK : []),
     pipeline,
+    ...(redis ? ['[ "$(code dump)" = 0 ] || cat "$S/said" >&2'] : []),
     // The upload's failure is named first: a dump cut off by a failed upload fails too.
     needs("upload", "Uploading the dump failed", 12),
     needs("dump", "The dump stopped before it finished", 10),
+    ...(redis ? [needs("snapshot", "Writing the snapshot failed", 10)] : []),
     ...(program.compressed ? [] : [needs("gzip", "Compressing the dump failed", 11)]),
     "",
   ].join("\n");
@@ -411,6 +457,9 @@ export function libsqlDumpStep(
 
 // ---- Restores
 
+/** The volume archives 0.1.x wrote aren't compressed; every other backup is. */
+export const isPlainKey = (key: string): boolean => key.endsWith(".tar");
+
 /** What else a check finds out while it reads the file. */
 export interface CheckOptions {
   /** The unpacked size, and how many files an archive has (`measured`). */
@@ -421,8 +470,8 @@ export interface CheckOptions {
 
 /**
  * The script that reads the whole file once (it must arrive whole and decompress) and prints its
- * format: a Postgres archive starts with PGDMP, a tar archive has "ustar" at byte 257, anything
- * else is SQL. MongoDB's archives are only checked.
+ * format: a Postgres archive starts with PGDMP, a Redis snapshot with REDIS (VALKEY from Valkey 9), a
+ * tar archive has "ustar" at byte 257, anything else is SQL. MongoDB's archives are only checked.
  */
 export function checkScript(
   kind: DatabaseBackupKind,
@@ -430,17 +479,20 @@ export function checkScript(
   key: string,
   { measure = false, roles = false }: CheckOptions = {},
 ): string {
+  const plain = isPlainKey(key);
   const classify =
     kind === "mongodb"
       ? ["format=mongodb"]
       : [
-          `${rcloneCat(destination, key, ["--count", "65536"])} 2>/dev/null | gzip -dc 2>/dev/null | head -c 512 > "$S/peek"`,
+          `${rcloneCat(destination, key, ["--count", "65536"])} 2>/dev/null |${plain ? "" : " gzip -dc 2>/dev/null |"} head -c 512 > "$S/peek"`,
           "format=sql",
           'if [ "$(head -c 5 "$S/peek")" = PGDMP ]; then format=pgdump',
+          'elif [ "$(head -c 5 "$S/peek")" = REDIS ] || [ "$(head -c 6 "$S/peek")" = VALKEY ]; then format=rdb',
           'elif [ "$(dd if="$S/peek" bs=1 skip=257 count=5 2>/dev/null)" = ustar ]; then format=tar',
           "fi",
         ];
-  const unpack = `${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc", "gzip")}`;
+  const unpack = `${stage(rcloneCat(destination, key), "download")}${plain ? "" : ` | ${stage("gzip -dc", "gzip")}`}`;
+  const list = measure ? LIST_AND_MEASURE : stage("tar -t -f - >/dev/null", "archive");
   return [
     ...preamble(),
     ...classify,
@@ -452,7 +504,8 @@ export function checkScript(
         ]
       : []),
     'if [ "$format" = tar ]; then',
-    `  ${unpack} | ${measure ? LIST_AND_MEASURE : stage("tar -t -f - >/dev/null", "archive")}`,
+    // An archive of another volume must never take the place of Redis's data (spec 66.8).
+    `  ${unpack} | ${kind === "redis" ? LIST_REDIS : list}`,
     "else",
     ...(roles ? ['  named < "$S/copy" > "$S/names" &'] : []),
     `  ${unpack}${roles ? ' | tee "$S/copy"' : ""} | wc -c > "$S/measured"`,
@@ -460,8 +513,13 @@ export function checkScript(
     '  echo 0 > "$S/archive"',
     "fi",
     needs("download", "Reading the backup from its destination failed", 12),
-    needs("gzip", "The backup file is damaged: it doesn't decompress", 11),
+    ...(plain ? [] : [needs("gzip", "The backup file is damaged: it doesn't decompress", 11)]),
     needs("archive", "The backup file is damaged: its archive can't be read", 11),
+    ...(kind === "redis"
+      ? [
+          `if [ "$format" = tar ] && [ ! -s "$S/redis" ]; then echo "This archive doesn't hold Redis data, so it can't be restored here." >&2; exit 16; fi`,
+        ]
+      : []),
     ...(roles ? ['cat "$S/names" 2>/dev/null'] : []),
     ...(measure ? [SAY_MEASURED] : []),
     'echo "$format"',
@@ -471,6 +529,8 @@ export function checkScript(
 
 /** Lists an archive to its end, keeping only its files' total size and how many they are. */
 const LIST_AND_MEASURE = `${stage("tar -t -v -f -", "archive")} | awk '{ if (substr($1, 1, 1) == "-") { files++; bytes += $3 } } END { printf "%.0f %.0f\\n", bytes, files }' > "$S/measured"`;
+/** The same for an archive of Redis's data folder, noting whether Redis's own files are in it. */
+const LIST_REDIS = `${stage("tar -t -v -f -", "archive")} | awk -v found="$S/redis" '{ if (substr($1, 1, 1) == "-") { files++; bytes += $3 } } /(^| |\\/)(dump\\.rdb|appendonly\\.aof|appendonlydir\\/.*)$/ { print > found } END { printf "%.0f %.0f\\n", bytes, files }' > "$S/measured"`;
 const SAY_MEASURED = 'echo "unpacked $(cat "$S/measured")"';
 
 /**
@@ -528,10 +588,12 @@ export function checkStep(
   };
 }
 
+const FORMATS: readonly BackupFormat[] = ["sql", "pgdump", "tar", "mongodb", "rdb"];
+
 /** The format a check printed, or null. */
 export function checkedFormat(stdout: string): BackupFormat | null {
   const word = stdout.trim().split("\n").at(-1)?.trim();
-  return word === "sql" || word === "pgdump" || word === "tar" || word === "mongodb" ? word : null;
+  return FORMATS.find((format) => format === word) ?? null;
 }
 
 /** MongoDB's namespace options: the source database renamed into the target, or one database. */
@@ -633,7 +695,7 @@ export function loadScript(
   target: DatabaseTarget,
   destination: RunnerDestination,
   key: string,
-  format: Exclude<BackupFormat, "tar">,
+  format: LoadedFormat,
   source: string | null,
   options: LoadOptions = {},
 ): string {
@@ -710,6 +772,8 @@ export function loadScript(
         `${download} | ${stage(command(["mongorestore", `--host=${target.host}`, `--port=${target.port}`, `--username=${target.user ?? "mongo"}`, "--authenticationDatabase=admin", `--config=${HELPER_FILES_DIR}/mongo.yaml`, "--drop", "--archive", "--gzip", ...mongoNamespaces(source, target.database), ...(options.fresh ? ["--nsExclude=admin.*"] : [])]), "load")}`,
       );
       break;
+    case "redis":
+      throw new Error("Redis reads a snapshot when it starts (redis.ts).");
     case "libsql":
       throw new Error("libSQL dumps are loaded over its HTTP interface (libsql.ts).");
   }
@@ -734,7 +798,7 @@ export function loadStep(
   target: DatabaseTarget,
   destination: RunnerDestination,
   key: string,
-  format: Exclude<BackupFormat, "tar">,
+  format: LoadedFormat,
   source: string | null,
   options: LoadOptions = {},
 ): HelperStep {
@@ -872,10 +936,18 @@ print(count);
 `;
 }
 
-/** Counts the tables (MongoDB: collections) a load made. libSQL is asked over HTTP (libsql.ts). */
+/** Adds up the keys of every numbered database in Redis's `INFO keyspace`. */
+export const COUNT_KEYS = `awk -F'[=,]' '/^db[0-9]+:/ { keys += $2 } END { printf "%.0f\\n", keys }'`;
+
+const COUNTED: Partial<Record<DatabaseBackupKind, string>> = {
+  mongodb: "Counting the collections",
+  redis: "Counting the keys",
+};
+
+/** Counts the tables (MongoDB: collections, Redis: keys) a load made. libSQL is asked over HTTP (libsql.ts). */
 export function countStep(target: DatabaseTarget): HelperStep {
   const step = {
-    title: target.kind === "mongodb" ? "Counting the collections" : "Counting the tables",
+    title: COUNTED[target.kind] ?? "Counting the tables",
     image: target.image,
     network: target.network,
     env: credentialEnv(target),
@@ -908,6 +980,22 @@ export function countStep(target: DatabaseTarget): HelperStep {
         argv: ["mongosh", "--nodb", "--quiet", `${HELPER_FILES_DIR}/count.js`],
         files: [{ name: "count.js", content: mongoCountScript(target) }],
       };
+    case "redis":
+      return {
+        ...step,
+        argv: ["sh", `${HELPER_FILES_DIR}/${SCRIPT}`],
+        files: [
+          ...credentialFiles(target),
+          {
+            name: SCRIPT,
+            content: [
+              ...credentialLines(target),
+              `redis-cli -h ${shellWord(target.host)} -p ${target.port} info keyspace | ${COUNT_KEYS}`,
+              "",
+            ].join("\n"),
+          },
+        ],
+      };
     case "libsql":
       throw new Error("libSQL's tables are listed over its HTTP interface (libsql.ts).");
   }
@@ -929,11 +1017,12 @@ export function unpackFromBucketStep(
   destination: RunnerDestination,
   key: string,
 ): HelperStep {
+  const plain = isPlainKey(key);
   const script = [
     ...preamble(),
-    `${stage(rcloneCat(destination, key), "download")} | ${stage("gzip -dc", "gzip")} | ${stage("tar -x -p --numeric-owner -f - -C /target", "archive")}`,
+    `${stage(rcloneCat(destination, key), "download")} | ${plain ? "" : `${stage("gzip -dc", "gzip")} | `}${stage("tar -x -p --numeric-owner -f - -C /target", "archive")}`,
     needs("download", "Reading the backup from its destination failed", 12),
-    needs("gzip", "The backup file doesn't decompress", 11),
+    ...(plain ? [] : [needs("gzip", "The backup file doesn't decompress", 11)]),
     needs("archive", "Unpacking the archive failed", 14),
     "",
   ].join("\n");

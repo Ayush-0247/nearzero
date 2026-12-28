@@ -98,6 +98,7 @@ describe("a server's status, in one set of words (spec 32.1)", () => {
   test("a server that needs setup opens on Setup; any other on Overview", () => {
     expect(SERVER_DIALOG_TABS.map((tab) => tab.label)).toEqual([
       "Overview",
+      "Services",
       "Monitoring",
       "Checks",
       "Security",

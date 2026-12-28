@@ -270,6 +270,9 @@ export async function runCall(
           : null,
       result: shown.text,
       resultTruncated: shown.truncated,
+      ...(outcome?.records && state === "succeeded" && !stopped
+        ? { records: outcome.records }
+        : {}),
       durationMs: Date.now() - started,
       refs,
     });

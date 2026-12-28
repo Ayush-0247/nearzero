@@ -10,7 +10,7 @@ import {
   capabilitySummary,
   fromLabel,
   gitScopeSummary,
-  holdersSummary,
+  holderNames,
   invitationSent,
   invitationStatus,
   joinNames,
@@ -138,10 +138,10 @@ describe("policy cards and access notes (spec 04 4.7)", () => {
 
   test("holders and From marks name up to three, then count", () => {
     const people = ["Ana", "Ben", "Cy", "Dee", "Eli"].map((name) => ({ name }));
-    expect(holdersSummary([])).toBe("Not given to anyone yet.");
-    expect(holdersSummary(people.slice(0, 1))).toBe("Given to Ana");
-    expect(holdersSummary(people.slice(0, 3))).toBe("Given to Ana, Ben and Cy");
-    expect(holdersSummary(people)).toBe("Given to Ana, Ben, Cy and 2 more");
+    expect(holderNames([])).toBe("Nobody yet");
+    expect(holderNames(people.slice(0, 1))).toBe("Ana");
+    expect(holderNames(people.slice(0, 3))).toBe("Ana, Ben and 1 more");
+    expect(holderNames(people)).toBe("Ana, Ben and 3 more");
     expect(fromLabel([])).toBe("");
     expect(fromLabel(["Developers"])).toBe("From Developers");
     expect(fromLabel(["A", "B"])).toBe("From A and B");

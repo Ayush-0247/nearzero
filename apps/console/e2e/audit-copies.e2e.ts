@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright";
+import { rowAction } from "../test-support/menus.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -243,10 +244,10 @@ describe("copies of the audit log through the console", () => {
     expect(await page.locator("#nz-audit-copy-secret").isVisible()).toBe(false);
     expect(await words(row("Security archive"))).toContain("Offsite backups, in audit-log");
 
-    const sendTest = row("Security archive").getByRole("button", { name: "Send a test" });
+    const dots = row("Security archive").getByRole("button", { name: /^Actions for/ });
     // So the button of the page that loads again is told from this one.
-    await sendTest.evaluate((button) => button.setAttribute("data-before", ""));
-    await sendTest.click();
+    await dots.evaluate((button) => button.setAttribute("data-before", ""));
+    await rowAction(row("Security archive"), "Send a test");
     expect(await toast(/^Sent\./)).toBe(
       "Sent. Look for audit-log/nearzero-test.jsonl.gz in the bucket.",
     );
@@ -256,10 +257,10 @@ describe("copies of the audit log through the console", () => {
       action: "audit-copy.tested",
       actor: { name: "Maya Lopez", email: OWNER.email },
     });
-    // The page loads again after a test, and the keyboard is still on the button that was used.
+    // The page loads again after a test, and the keyboard is still on the row that was used.
     await page.waitForFunction(
       () =>
-        document.activeElement?.id.startsWith("nz-audit-copy-test-") === true &&
+        document.activeElement?.id.startsWith("nz-audit-copy-menu-") === true &&
         !document.activeElement.hasAttribute("data-before"),
       null,
       { timeout: 20_000 },
@@ -342,7 +343,7 @@ describe("copies of the audit log through the console", () => {
     expect(await section().evaluate((fold) => (fold as HTMLDetailsElement).open)).toBe(true);
     await section().scrollIntoViewIfNeeded();
     await page.screenshot({ path: resolve(SHOTS, "e2e-failing.png") });
-    await row("SIEM").getByRole("button", { name: "Send a test" }).click();
+    await rowAction(row("SIEM"), "Send a test");
     expect(await toast("Couldn't connect")).toBe("Couldn't connect to 127.0.0.1.");
     // The log has the failure once, by Nearzero itself, and the test that didn't arrive.
     await page.goto(`${stack.consoleUrl}${auditPath}?area=security`);
@@ -356,7 +357,7 @@ describe("copies of the audit log through the console", () => {
 
   test("Edit keeps the kind, the secret and the header, and New secret shows a new one once", async () => {
     await openCopies();
-    await row("SIEM").getByRole("button", { name: "Edit", exact: true }).click();
+    await rowAction(row("SIEM"), "Edit");
     const dialog = page.locator("#nz-audit-copy");
     await dialog.waitFor({ state: "visible" });
     expect(await dialog.locator(".nz-dialog-title").textContent()).toBe("Edit copy");
@@ -379,7 +380,7 @@ describe("copies of the audit log through the console", () => {
     );
     expect(saved.copies.find((copy) => copy.name === "Collector")?.hasHeader).toBe(true);
 
-    await row("Collector").getByRole("button", { name: "Edit", exact: true }).click();
+    await rowAction(row("Collector"), "Edit");
     await dialog.waitFor({ state: "visible" });
     await dialog.getByRole("button", { name: "New secret", exact: true }).click();
     const confirm = page.locator("#nz-audit-copy-new-secret");
@@ -398,7 +399,7 @@ describe("copies of the audit log through the console", () => {
     expect(await page.content()).not.toContain(next);
 
     // A storage copy's Edit has its own fields and no New secret.
-    await row("Security archive").getByRole("button", { name: "Edit", exact: true }).click();
+    await rowAction(row("Security archive"), "Edit");
     await dialog.waitFor({ state: "visible" });
     expect(await dialog.getByRole("button", { name: "New secret" }).isVisible()).toBe(false);
     expect(await dialog.locator("#nz-audit-copy-url").isVisible()).toBe(false);
@@ -412,7 +413,7 @@ describe("copies of the audit log through the console", () => {
     await row("Security archive").locator("text=Offsite backups, in security/audit").waitFor();
 
     // A saved header can be taken away: the tick turns the field off, and the header is gone.
-    await row("Collector").getByRole("button", { name: "Edit", exact: true }).click();
+    await rowAction(row("Collector"), "Edit");
     await dialog.waitFor({ state: "visible" });
     await tick.check();
     expect(await header.isDisabled()).toBe(true);
@@ -428,7 +429,7 @@ describe("copies of the audit log through the console", () => {
     );
     expect(without.copies.find((copy) => copy.name === "Collector")?.hasHeader).toBe(false);
     // With none saved the tick isn't offered, and the field is open again.
-    await row("Collector").getByRole("button", { name: "Edit", exact: true }).click();
+    await rowAction(row("Collector"), "Edit");
     await dialog.waitFor({ state: "visible" });
     expect(await tick.isVisible()).toBe(false);
     expect(await header.isDisabled()).toBe(false);
@@ -487,7 +488,7 @@ describe("copies of the audit log through the console", () => {
       // A dialog opens without what the last try said. One copy goes away behind the page's back,
       // so removing it here fails; the next Remove dialog must not show that failure again.
       await openCopies();
-      await row("Third").getByRole("button", { name: "Remove", exact: true }).click();
+      await rowAction(row("Third"), "Remove");
       const remove = page.locator("#nz-audit-copy-remove");
       await remove.waitFor({ state: "visible" });
       await api.call("DELETE", `/audit-copies/${made[0]}`);
@@ -497,7 +498,7 @@ describe("copies of the audit log through the console", () => {
       expect(await words(failure)).toContain("That copy doesn't exist any more.");
       await remove.getByRole("button", { name: "Cancel", exact: true }).click();
       await remove.waitFor({ state: "hidden" });
-      await row("Fourth").getByRole("button", { name: "Remove", exact: true }).click();
+      await rowAction(row("Fourth"), "Remove");
       await remove.waitFor({ state: "visible" });
       expect(await failure.isVisible()).toBe(false);
       expect(await words(remove)).toContain("Remove Fourth?");
@@ -519,7 +520,7 @@ describe("copies of the audit log through the console", () => {
       await row("Collector").waitFor();
       await section().scrollIntoViewIfNeeded();
       await page.screenshot({ path: resolve(SHOTS, `e2e-${theme}.png`) });
-      await row("Collector").getByRole("button", { name: "Edit", exact: true }).click();
+      await rowAction(row("Collector"), "Edit");
       await page.locator("#nz-audit-copy").waitFor({ state: "visible" });
       // The dialog fades in: the picture is taken once it has.
       await page.waitForTimeout(400);
@@ -529,13 +530,15 @@ describe("copies of the audit log through the console", () => {
       await openCopies();
       await row("Collector").waitFor();
       await noSidewaysScroll();
-      // On a phone a copy's buttons sit under its words, inside the page.
-      const [text, actions] = await Promise.all([
+      // On a phone a copy's three dots sit beside its words, inside the page (66.10).
+      const [text, dots] = await Promise.all([
         row("Collector").locator(".nz-fold-row-text").boundingBox(),
-        row("Collector").locator(".nz-audit-copy-actions").boundingBox(),
+        row("Collector")
+          .getByRole("button", { name: /^Actions for/ })
+          .boundingBox(),
       ]);
-      expect(actions?.y).toBeGreaterThanOrEqual((text?.y ?? 0) + (text?.height ?? 0));
-      expect((actions?.x ?? 0) + (actions?.width ?? 0)).toBeLessThanOrEqual(390);
+      expect(dots?.x).toBeGreaterThanOrEqual((text?.x ?? 0) + (text?.width ?? 0));
+      expect((dots?.x ?? 0) + (dots?.width ?? 0)).toBeLessThanOrEqual(390);
       await section().scrollIntoViewIfNeeded();
       await page.screenshot({ path: resolve(SHOTS, `e2e-${theme}-phone.png`) });
       await section().getByRole("button", { name: "Add a copy", exact: true }).click();
@@ -553,7 +556,7 @@ describe("copies of the audit log through the console", () => {
     await openCopies();
     const stored = objects.size;
     expect(stored).toBeGreaterThan(1);
-    await row("Security archive").getByRole("button", { name: "Remove", exact: true }).click();
+    await rowAction(row("Security archive"), "Remove");
     const dialog = page.locator("#nz-audit-copy-remove");
     await dialog.waitFor({ state: "visible" });
     expect(await words(dialog)).toContain("Remove Security archive?");
@@ -564,7 +567,7 @@ describe("copies of the audit log through the console", () => {
     expect(await toast("Copy removed")).toContain("Copy removed");
     await row("Security archive").waitFor({ state: "detached" });
     expect(objects.size).toBeGreaterThanOrEqual(stored);
-    await row("Collector").getByRole("button", { name: "Remove", exact: true }).click();
+    await rowAction(row("Collector"), "Remove");
     await dialog.waitFor({ state: "visible" });
     await dialog.getByRole("button", { name: "Remove copy", exact: true }).click();
     await section().locator("text=No copies yet.").waitFor();

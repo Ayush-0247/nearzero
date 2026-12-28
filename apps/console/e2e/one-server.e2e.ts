@@ -247,15 +247,15 @@ describe("one server for everything (spec 58)", () => {
       await target.locator("#nz-about-host").scrollIntoViewIfNeeded();
     });
     await open(page, "/acme/dashboard/settings");
-    const here = page.getByRole("radio", { name: "Apps can run here" });
-    const alone = page.getByRole("radio", { name: "Only Nearzero runs here" });
-    expect(await here.isChecked()).toBe(true);
+    const choice = page.getByRole("combobox", { name: "Apps on this server" });
+    const chosen = () => choice.locator("option:checked").textContent();
+    expect((await chosen())?.trim()).toBe("Apps can run here");
     // One workspace: nothing to choose between.
     expect(await page.locator("[data-host-allow]").count()).toBe(0);
-    await alone.check();
+    await choice.selectOption({ label: "Only Nearzero runs here" });
     await toast("New apps no longer go on this server");
     await page.reload();
-    expect([await here.isChecked(), await alone.isChecked()]).toEqual([false, true]);
+    expect((await chosen())?.trim()).toBe("Only Nearzero runs here");
     // Turned on from a workspace, that workspace may use the server: its own switch follows.
     const { workspace } = await api.call<{ workspace: { id: string } }>("POST", "/workspaces", {
       name: "Studio",
@@ -269,10 +269,10 @@ describe("one server for everything (spec 58)", () => {
     await open(page, "/studio/dashboard/settings");
     const allowed = page.locator(`#nz-host-allow-${workspace.id}`);
     expect(await allowed.count()).toBe(0);
-    await here.check();
+    await choice.selectOption({ label: "Apps can run here" });
     await toast("Apps can run on this server now");
     expect(await allowed.isChecked()).toBe(true);
-    await alone.check();
+    await choice.selectOption({ label: "Only Nearzero runs here" });
     await toast("New apps no longer go on this server");
     await allowed.waitFor({ state: "detached" });
     await api.call("POST", `/workspaces/${acme}/switch`);

@@ -179,9 +179,10 @@ function ask(
 function linkInput(alone: boolean): PickerInput {
   return {
     kind: "repository_link",
-    label: alone ? "The repository's link" : "Or paste the link of a public repository",
+    label: "The repository's link",
     placeholder: "https://github.com/owner/repository",
     button: "Use this link",
+    ...(alone ? {} : { open: "Paste a link" }),
   };
 }
 
@@ -499,7 +500,7 @@ async function projectStep(run: FlowRun, state: ImportState): Promise<FlowResult
     state.project = { id: null, name: named ?? repo };
     return null;
   }
-  // Never the only existing project silently: "New project" is always offered first.
+  // Never the only existing project silently: a new one is always offered beside them.
   return ask(
     state,
     "project",
@@ -508,20 +509,17 @@ async function projectStep(run: FlowRun, state: ImportState): Promise<FlowResult
       named
         ? `There's no project called "${named}" yet. Which project should ${repo} go in?`
         : `Which project should ${repo} go in?`,
-      [
-        ...(named ? [{ value: "new:named", label: `New project "${named}"` }] : []),
-        ...(named?.toLowerCase() === repo.toLowerCase()
-          ? []
-          : [{ value: "new", label: `New project "${repo}"` }]),
-        ...[...similar, ...projects.filter((project) => !similar.includes(project))].map(
-          (project) => ({ value: project.id, label: project.name }),
-        ),
-      ],
+      [...similar, ...projects.filter((project) => !similar.includes(project))].map((project) => ({
+        value: project.id,
+        label: project.name,
+      })),
       {
         kind: "project_name",
-        label: "Or a new project with a name of your own",
+        label: "Name of the new project",
         placeholder: "Project name",
         button: "Create project",
+        open: "New project",
+        suggestion: named ?? repo,
       },
     ),
     "Waiting for a project",
@@ -536,7 +534,9 @@ async function typedProject(run: FlowRun, state: ImportState, text: string): Pro
     state.project = { id: existing.item.id, name: existing.item.name };
     return true;
   }
-  if (isGenericProjectName(name)) {
+  // The repository's own name is what the field starts with, so it is good enough as it is.
+  const own = name === shortName(state.repository?.fullName ?? "");
+  if (isGenericProjectName(name) && !own) {
     run.say(`${bold(name)} doesn't say what the project is for. Give it a name of its own.`);
     return false;
   }
@@ -1246,6 +1246,7 @@ export async function resumeImport(
       state.branch = value;
       break;
     case "project":
+      // "new" and "new:named" were options up to 1.4.14; a chat can still wait on them.
       state.project =
         value === "new"
           ? { id: null, name: shortName(state.repository?.fullName ?? "app") }

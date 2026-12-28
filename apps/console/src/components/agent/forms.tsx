@@ -4,6 +4,8 @@ import {
   MODEL_PROVIDERS,
   type ModelProviderId,
   modelProvider,
+  type PickerInput,
+  type PickerPurpose,
 } from "@nearzero/shared/browser";
 import {
   type ClipboardEvent,
@@ -47,7 +49,7 @@ import { ApiError } from "../../lib/api-error.ts";
 import { browserCopyEnvironment, copyText } from "../../lib/copy-text.ts";
 import { shellTokens } from "../../lib/shell-tokens.ts";
 import { Icon, Tip, useAgent, useStore, workspacePath } from "./context.tsx";
-import { usePresence } from "./motion.tsx";
+import { Expand, usePresence } from "./motion.tsx";
 
 /** A key field with the eye that shows what was typed; client/secret-fields.ts works the eye. */
 function SecretInput(props: Omit<ComponentProps<"input">, "type" | "className">) {
@@ -114,28 +116,6 @@ function errorWords(error: unknown, field?: string): string {
 
 // ---- Variables
 
-/** How many empty names the note lists before "and 3 more". */
-const EMPTY_LISTED = 6;
-
-/** The names still without a value (62.4): each goes to its box; none of them blocks anything. */
-function StillEmpty({ rows, onPick }: { rows: VariableRow[]; onPick: (key: string) => void }) {
-  if (rows.length === 0) return null;
-  const more = rows.length - EMPTY_LISTED;
-  return (
-    <p className="nz-chatvar-empty" role="status">
-      <span>
-        {rows.length === 1 ? "1 value is still empty:" : `${rows.length} values are still empty:`}
-      </span>
-      {rows.slice(0, EMPTY_LISTED).map((row) => (
-        <button key={row.key} type="button" onClick={() => onPick(row.key)}>
-          {row.name.trim()}
-        </button>
-      ))}
-      {more > 0 && <span>and {more} more</span>}
-    </p>
-  );
-}
-
 /** From how many characters a name gets a line of its own. */
 const LONG_NAME = 22;
 
@@ -144,9 +124,11 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
   const card = useRef<HTMLElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
   const [rows, setRows] = useState<VariableRow[]>(() => initialRows(form.names));
   const [show, setShow] = useState(false);
   const [report, setReport] = useState<string | null>(null);
+  const [leftOut, setLeftOut] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "skip" | null>(null);
@@ -154,9 +136,10 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
   const empty = emptyRows(rows);
   // Forms asked by 1.4.13 and older say it in their button's words only.
   const buttons = formButtons(rows, form.deploys ?? /deploy\s*$/i.test(form.deployLabel));
-  const reason = form.reason.includes("the Agent never sees them")
-    ? form.reason
-    : `${form.reason} Values go straight to Nearzero; the Agent never sees them.`;
+  // Up to 1.4.14 the reason said that too; it is behind the ⓘ now.
+  const reason = form.reason.replace(/\s*Values go straight to Nearzero;[^.]*\.$/, "");
+  // Once something is filled in, the boxes still without a value stand out and are one click away.
+  const missing = toSave.length > 0 ? empty : [];
 
   const update = (key: string, change: Partial<VariableRow>) => {
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...change } : row)));
@@ -171,6 +154,7 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
   const take = (outcome: PasteOutcome) => {
     setRows(outcome.rows);
     setReport(outcome.report);
+    setLeftOut(outcome.leftOut);
     setRowErrors({});
     setError(null);
   };
@@ -186,10 +170,26 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
     else setError(`${file.name} has no variables. Each line should be NAME=value.`);
   };
 
-  const goTo = (key: string) => {
-    const row = card.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
-    row?.querySelector<HTMLInputElement>(".nz-chatvar-value")?.focus();
+  /** The next box without a value, after the one that has focus. */
+  const goToEmpty = () => {
+    const boxes = Array.from(
+      card.current?.querySelectorAll<HTMLInputElement>(".nz-chatvar-value[data-empty]") ?? [],
+    );
+    const at = boxes.indexOf(document.activeElement as HTMLInputElement);
+    boxes[(at + 1) % boxes.length]?.focus();
   };
+
+  const add = () => {
+    const row = newRow();
+    setRows((current) => [...current, row]);
+    setAdded(row.key);
+  };
+  // A new row is there to be typed in.
+  useEffect(() => {
+    if (!added) return;
+    const row = card.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(added)}"]`);
+    row?.querySelector<HTMLInputElement>(".nz-chatvar-name-input")?.focus();
+  }, [added]);
 
   const onPaste = (
     event: ClipboardEvent<HTMLInputElement>,
@@ -273,9 +273,10 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
         void readFile(event.dataTransfer.files[0]);
       }}
     >
-      <header className="nz-chatform-head">
+      <header className="nz-chatform-head nz-chatvar-head">
         <Icon name="key" />
         <span className="nz-chatform-title">Variables for {form.service.name}</span>
+        <Tip label="Where the values go" text={form.hint} />
         <button
           type="button"
           className="nz-btn nz-btn--outline nz-chatvar-import"
@@ -299,7 +300,7 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
           }}
         />
       </header>
-      <p className="nz-chatform-text">{reason}</p>
+      {reason && <p className="nz-chatform-text">{reason}</p>}
       <div className="nz-chatvar-rows">
         {rows.map((row) => (
           <div
@@ -330,6 +331,7 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
               type={show ? "text" : "password"}
               placeholder="value"
               value={row.value}
+              data-empty={missing.includes(row) ? "" : undefined}
               spellCheck={false}
               autoComplete="off"
               data-1p-ignore=""
@@ -357,11 +359,8 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
         ))}
       </div>
       <div className="nz-chatvar-tools">
-        <button
-          type="button"
-          className="nz-btn nz-btn--ghost"
-          onClick={() => setRows((current) => [...current, newRow()])}
-        >
+        <button type="button" className="nz-btn nz-btn--primary" onClick={add}>
+          <Icon name="plus" />
           Add a variable
         </button>
         {rows.some((row) => row.value !== "") && (
@@ -374,16 +373,30 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
             {show ? "Hide values" : "Show values"}
           </button>
         )}
-        <span className="nz-chatvar-counter" aria-live="polite">
-          {counterText(rows)}
+        <span className="nz-chatvar-counter">
+          {missing.length > 0 && (
+            <button
+              type="button"
+              className="nz-chatvar-missing"
+              title={missing.map((row) => row.name.trim()).join("\n")}
+              onClick={goToEmpty}
+            >
+              {missing.length} still empty
+            </button>
+          )}
+          <span aria-live="polite">{counterText(rows)}</span>
         </span>
       </div>
       {report && (
-        <p className="nz-inline-note" role="status">
+        <p className="nz-chatform-hint" role="status">
           {report}
         </p>
       )}
-      {toSave.length > 0 && <StillEmpty rows={empty} onPick={goTo} />}
+      {leftOut && (
+        <p className="nz-inline-note" role="status">
+          {leftOut}
+        </p>
+      )}
       <FormError message={error} />
       <div className="nz-chatform-actions">
         {buttons.save && (
@@ -396,9 +409,6 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
             {busy === "save" ? "Saving…" : buttons.save.label}
           </button>
         )}
-        {buttons.save?.tip && (
-          <Tip label={`What ${buttons.save.label} does`} text={buttons.save.tip} />
-        )}
         {(buttons.skip || busy === "skip") && (
           <button
             type="button"
@@ -409,8 +419,10 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
             {form.skipLabel}
           </button>
         )}
+        {buttons.save?.tip && (
+          <Tip label={`What ${buttons.save.label} does`} text={buttons.save.tip} />
+        )}
       </div>
-      <p className="nz-chatform-hint">{form.hint}</p>
     </section>
   );
 }
@@ -1101,49 +1113,64 @@ function useConnectWatch(turnId: string, on: boolean) {
   }, [store, turnId, on]);
 }
 
-/** The field under a picker's options (62.2, 62.3): a repository's link, a new project's name. */
+/** A picker's own field (62.2, 62.3): a repository's link, a new project's name. */
 function PickerField({
   input,
   busy,
-  alone,
   onUse,
+  onClose,
 }: {
-  input: NonNullable<Of<"picker">["input"]>;
+  input: PickerInput;
   busy: boolean;
-  alone: boolean;
   onUse: (text: string) => void;
+  /** Where a button brought it in: Escape puts it away, and it has focus from the start. */
+  onClose?: () => void;
 }) {
-  const [text, setText] = useState("");
-  const id = useId();
+  const [text, setText] = useState(input.suggestion ?? "");
+  const box = useRef<HTMLInputElement>(null);
+  const opened = onClose !== undefined;
+  useEffect(() => {
+    if (!opened) return;
+    box.current?.focus({ preventScroll: true });
+    box.current?.select();
+  }, [opened]);
   const clean = text.replace(/\s+/g, " ").trim();
   return (
     <form
       className="nz-picker-field"
-      data-alone={alone ? "true" : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         if (clean) onUse(clean);
       }}
     >
-      <label htmlFor={id}>{input.label}</label>
-      <div className="nz-picker-field-row">
-        <input
-          id={id}
-          className="nz-input"
-          value={text}
-          placeholder={input.placeholder}
-          maxLength={input.kind === "project_name" ? 100 : 500}
-          inputMode={input.kind === "repository_link" ? "url" : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <button type="submit" className="nz-btn nz-btn--primary" disabled={busy || clean === ""}>
-          {input.button}
-        </button>
-      </div>
+      <input
+        ref={box}
+        className="nz-input"
+        aria-label={input.label}
+        value={text}
+        placeholder={input.placeholder}
+        maxLength={input.kind === "project_name" ? 100 : 500}
+        inputMode={input.kind === "repository_link" ? "url" : undefined}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !onClose) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
+      />
+      <button type="submit" className="nz-btn nz-btn--primary" disabled={busy || clean === ""}>
+        {input.button}
+      </button>
     </form>
   );
+}
+
+/** The button that brings the field in, for a form an older version asked too. */
+function openLabel(input: PickerInput): string {
+  return input.open ?? (input.kind === "project_name" ? "New project" : "Paste a link");
 }
 
 function PickerForm({ turn, part, form }: FormProps<"picker">) {
@@ -1153,7 +1180,27 @@ function PickerForm({ turn, part, form }: FormProps<"picker">) {
   const [connecting, setConnecting] = useState(false);
   const connects = form.purpose === "provider" && form.options.some((option) => optionHref(option));
   useConnectWatch(turn.id, connects);
-  const style = pickerStyle(form.options);
+  const style = pickerStyle(form.options, form.purpose);
+  const { input } = form;
+  const alone = form.options.length === 0;
+  const [typing, setTyping] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const field = useId();
+  // In the same row as the options (66.4): the field slides in under them on click.
+  const open = input && !alone && (
+    <button
+      ref={opener}
+      type="button"
+      className="nz-btn nz-btn--outline nz-picker-option nz-picker-open"
+      aria-expanded={typing}
+      aria-controls={field}
+      disabled={busy}
+      onClick={() => setTyping((value) => !value)}
+    >
+      <Icon name={input.kind === "project_name" ? "plus" : "link"} />
+      <span className="nz-picker-label">{openLabel(input)}</span>
+    </button>
+  );
   const use = async (text: string) => {
     setBusy(true);
     setError(null);
@@ -1176,7 +1223,7 @@ function PickerForm({ turn, part, form }: FormProps<"picker">) {
   return (
     <section className="nz-chatform-card nz-picker" aria-label={form.title}>
       <p className="nz-chatform-title">{form.title}</p>
-      {form.options.length === 0 ? null : style === "buttons" ? (
+      {alone ? null : style === "buttons" ? (
         <div className="nz-picker-buttons">
           {form.options.map((option) => {
             const href = optionHref(option);
@@ -1215,29 +1262,63 @@ function PickerForm({ turn, part, form }: FormProps<"picker">) {
               </button>
             );
           })}
+          {open}
         </div>
       ) : (
-        <Dropdown options={form.options} disabled={busy} onChoose={choose} />
+        <div className="nz-picker-buttons">
+          <Dropdown
+            options={form.options}
+            label={DROPDOWN_LABELS[form.purpose] ?? "Choose"}
+            disabled={busy}
+            onChoose={choose}
+          />
+          {open}
+        </div>
       )}
       {connecting && (
         <p className="nz-inline-note" role="status">
           Finish connecting in the window that opened. The Agent goes on here by itself.
         </p>
       )}
-      {form.input && (
-        <PickerField input={form.input} busy={busy} alone={form.options.length === 0} onUse={use} />
+      {input && alone && <PickerField input={input} busy={busy} onUse={use} />}
+      {input && !alone && (
+        <div id={field} className="nz-picker-more">
+          <Expand open={typing}>
+            <PickerField
+              input={input}
+              busy={busy}
+              onUse={use}
+              onClose={() => {
+                setTyping(false);
+                opener.current?.focus();
+              }}
+            />
+          </Expand>
+        </div>
       )}
       <FormError message={error} />
     </section>
   );
 }
 
+/** What the closed dropdown says, by what it asks for. */
+const DROPDOWN_LABELS: Partial<Record<PickerPurpose, string>> = {
+  provider: "Choose a Git account",
+  repository: "Choose a repository",
+  branch: "Choose a branch",
+  project: "Choose a project",
+  server: "Choose a server",
+  service: "Choose a service",
+};
+
 function Dropdown({
   options,
+  label,
   disabled,
   onChoose,
 }: {
   options: PickerOption[];
+  label: string;
   disabled: boolean;
   onChoose: (option: PickerOption) => void;
 }) {
@@ -1297,7 +1378,8 @@ function Dropdown({
           }
         }}
       >
-        <span>Choose… ({options.length})</span>
+        <span className="nz-picker-label">{label}</span>
+        <span className="nz-dropdown-count">{options.length}</span>
         <Icon name="chevron-down" />
       </button>
       {presence.mounted && (

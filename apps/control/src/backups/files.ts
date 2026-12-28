@@ -23,7 +23,13 @@ import { requireNewDatabaseRights, restoreIntoNew, type StartedRestore } from ".
 import { runnerTooOld } from "./places.ts";
 import { RunReaders } from "./readers.ts";
 import { type NewRun, requestRestoreRun } from "./runs.ts";
-import { backupKindOf, checkDatabaseChoice, ownDatabase, serviceFor } from "./schedules.ts";
+import {
+  backupKindOf,
+  checkDatabaseChoice,
+  namesDatabases,
+  ownDatabase,
+  serviceFor,
+} from "./schedules.ts";
 import {
   checkSharerRights,
   checkVolume,
@@ -46,7 +52,7 @@ export interface BackupFileView {
   name: string;
   sizeBytes: number;
   modifiedAt: string;
-  /** Database backups: the database it was dumped from (null: every database, or libSQL). */
+  /** Database backups: the database it was dumped from (null: all of it, as for libSQL and Redis). */
   database: string | null;
 }
 
@@ -146,7 +152,7 @@ export async function listServiceFiles(
       database: null as string | null,
     }))
     .sort((a, b) => newestFirst(a.name, b.name));
-  if (backupKindOf(row.kind) === "database" && row.kind !== "libsql") {
+  if (namesDatabases(row.kind)) {
     // What each file restores into by default (R3-45), so the confirm step can name it.
     const sources = await sourceDatabases(
       services.db,
@@ -190,7 +196,7 @@ export async function sourceDatabases(
   destinationId: string,
 ): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>();
-  if (keys.length === 0 || row.kind === "libsql") return out;
+  if (keys.length === 0 || !namesDatabases(row.kind)) return out;
   const fallback = ownDatabase(row);
   // An older run of a database other than MongoDB left the name out: it dumped the default.
   const named = (name: string | null) => name || (row.kind === "mongodb" ? null : fallback);
@@ -321,7 +327,7 @@ export async function startRestore(
     // Shared with other apps: the person must be able to restore every one of them (32.15).
     checkSharerRights(actor.access, check.sharers, "service.restore");
     volume = input.volume;
-  } else if (row.kind !== "libsql") {
+  } else if (namesDatabases(row.kind)) {
     source = await sourceDatabaseOf(services.db, row, input.key, destination.id);
     database = input.database ? input.database : source;
     checkDatabaseChoice(row, database);

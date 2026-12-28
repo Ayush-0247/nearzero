@@ -13,12 +13,8 @@
     padding-bottom: 6px;
   }
 
-  .nz-settings-table .nz-backup-actions .nz-btn {
-    color: var(--nz-text-dim);
-  }
-
   /* A channel's name and events keep to one line each (spec 61.7) and share the width the other
-     cells leave, so Edit and Delete stay in view; a delivery problem under the name wraps. */
+     cells leave, so the row's menu stays in view; a delivery problem under the name wraps. */
   .nz-channel-name-cell {
     width: 34%;
   }
@@ -84,13 +80,13 @@
       min-width: 0;
     }
 
-    .nz-channels-table .nz-cell-actions .nz-backup-actions {
-      margin: -4px -8px -4px 0;
+    .nz-channels-table .nz-cell-actions .nz-row-menu {
+      margin: -4px -6px -4px 0;
     }
   }
 
   /* A channel or schedule whose person left (spec 32.28f): what it says, and Take over beside
-     it rather than among the row's actions, so Edit and Delete stay in view on a phone. */
+     it rather than in the row's menu. */
   .nz-person-left {
     display: flex;
     flex-wrap: wrap;
@@ -118,8 +114,8 @@
     }
   }
 
-  /* A table with buttons at the end of its rows: where it doesn't fit, each row is a card with
-     its name and pill first, then its facts by name, then the buttons (spec 50.22). */
+  /* A table with a menu at the end of its rows: where it doesn't fit, each row has its name, pill
+     and menu on its first line, then its facts by name (spec 50.22, 66.10). */
   .nz-cards-table {
     container: nz-cards / inline-size;
   }
@@ -142,20 +138,11 @@
 
     .nz-cards-table .nz-table tbody tr {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: start;
-      gap: 8px 12px;
-      padding: 12px;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 6px 12px;
+      padding: 12px 0;
       border-bottom: 1px solid var(--nz-line);
-    }
-
-    /* In a service's Backups card the text lines up with the parts above it. */
-    .nz-backups-panel .nz-cards-table .nz-table tbody tr {
-      padding-inline: 16px;
-    }
-
-    .nz-cards-table .nz-table tbody tr:last-child {
-      border-bottom: 0;
     }
 
     .nz-cards-table .nz-table tbody tr td {
@@ -203,21 +190,86 @@
       white-space: normal;
     }
 
-    .nz-cards-table .nz-backup-actions {
-      flex-wrap: wrap;
-      justify-content: flex-start;
-      margin-top: 4px;
+    .nz-cards-table .nz-table tbody tr td:is(.nz-cell-actions, .nz-col-actions):has(.nz-row-menu) {
+      grid-row: 1;
+      grid-column: 3;
+      align-self: start;
+      margin: -4px -6px -4px 0;
     }
 
-    /* A button without an edge starts where the text above it does. */
-    .nz-cards-table .nz-cell-actions .nz-btn--ghost:first-child,
-    .nz-cards-table .nz-col-actions .nz-btn--ghost:first-child {
-      margin-left: -8px;
+    /* What can't sit beside the name goes under it, across the row. */
+    .nz-cards-table .nz-table tbody tr td.nz-cards-title:has(.nz-backup-error:not([hidden])) {
+      align-self: start;
     }
 
     .nz-cards-table .nz-backup-test {
       text-align: left;
     }
+  }
+
+  /* A row's three dots (spec 66.10): quiet until the row is pointed at or its menu is open. */
+  .nz-row-menu {
+    display: inline-flex;
+    flex: none;
+    vertical-align: middle;
+  }
+
+  .nz-row-menu > .nz-btn--icon {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-row-menu > .nz-btn--icon:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: var(--nz-hover);
+    color: var(--nz-text);
+  }
+
+  /* The Backups tab (spec 66.9): the backups first, then what makes them. */
+  .nz-backups-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-backups-panel > .nz-panel-head {
+    padding: 0;
+  }
+
+  .nz-backups-head,
+  .nz-backups-volumes {
+    margin-top: 20px;
+  }
+
+  .nz-backups-older {
+    margin: 0 0 0 -8px;
+  }
+
+  .nz-backup-made {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  /* The backup being restored, named once at the top of the dialog. */
+  .nz-restore-chosen {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .nz-restore-chosen > div {
+    min-width: 0;
+  }
+
+  .nz-restore-chosen .nz-code {
+    overflow-wrap: anywhere;
+  }
+
+  .nz-restore-chosen > .nz-btn {
+    flex: none;
+    margin: -4px -8px 0 0;
   }
 
   .nz-backup-actions {

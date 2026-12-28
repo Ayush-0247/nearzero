@@ -2,6 +2,8 @@
 import type { UploadedCertificate } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
 import TableWrap from "../ui/TableWrap.astro";
 
 /**
@@ -29,7 +31,7 @@ const { certificates, canManage } = Astro.props;
           <th scope="col" role="columnheader">Covers</th>
           <th scope="col" role="columnheader">Server</th>
           <th scope="col" role="columnheader">Expires</th>
-          <th scope="col" role="columnheader" class="nz-col-actions">Actions</th>
+          <th scope="col" role="columnheader" class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody role="rowgroup">
@@ -43,22 +45,23 @@ const { certificates, canManage } = Astro.props;
             </td>
             <td role="cell" class="nz-col-actions">
               {canManage && (
-                <span class="nz-backup-actions">
-                  <Button
-                    variant="ghost"
+                <RowMenu id={`nz-certificate-menu-${certificate.id}`} label={`Actions for ${certificate.name}`}>
+                  <MenuItem
+                    icon="edit"
                     data-dialog-open="nz-certificate-edit"
                     data-dialog-fill={JSON.stringify({ certificateId: certificate.id, name: certificate.name })}
                   >
                     Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
+                  </MenuItem>
+                  <MenuItem
+                    icon="trash"
+                    danger
                     data-dialog-open="nz-certificate-delete"
                     data-dialog-fill={JSON.stringify({ certificateId: certificate.id, name: certificate.name })}
                   >
                     Delete
-                  </Button>
-                </span>
+                  </MenuItem>
+                </RowMenu>
               )}
             </td>
           </tr>

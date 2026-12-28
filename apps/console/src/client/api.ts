@@ -95,6 +95,14 @@ interface TypedFields {
   focus: { id: string; start: number | null; end: number | null } | null;
 }
 
+/** The page change on its way that someone asked for: a link, a filter, the environment menu. */
+let leaving: AbortSignal | null = null;
+
+/** Notes a page change that isn't a refresh, or (null) that it ended or was given up. */
+export function setLeaving(signal: AbortSignal | null): void {
+  leaving = signal;
+}
+
 /** Whether the navigation starting now only redraws this page with what is typed on it kept. */
 export function keepsTyping(to: URL): boolean {
   return keepingTyped !== null && keepingTyped === to.pathname;
@@ -195,9 +203,11 @@ function restoreTyped(kept: TypedFields): void {
  * which folds are open (C3-04: Create URL kept Deployment settings open on the new URL).
  * `keepTyped` also keeps what was typed in the page's fields and not saved, the cursor and a menu
  * opened in the meantime: for a refresh the person didn't ask for, or one that saved something
- * else on the page.
+ * else on the page. Someone on the way to another page is left alone: only one navigation goes
+ * on at a time, so a refresh would call them back.
  */
 export async function refreshPage(options: { keepTyped?: boolean } = {}): Promise<void> {
+  if (leaving && !leaving.aborted) return;
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
   if (!routed) {
     location.reload();
@@ -425,6 +435,7 @@ export function initApiForms(): void {
   // Put back at once, so the next key typed lands in the same field. The folds first: nothing
   // inside a closed one takes the focus, and set before the page is drawn they don't slide open.
   document.addEventListener("astro:after-swap", () => {
+    setLeaving(null);
     if (keptFolds) restoreFolds(document, keptFolds);
     keptFolds = null;
     if (keptTyped) restoreTyped(keptTyped);

@@ -1,0 +1,73 @@
+---
+import { backupTitle, pillOfRun, restoreFill, sizeText } from "../../lib/backups.ts";
+import type { BackupRunView } from "../../lib/data/index.ts";
+import { calendarTime, fullDate } from "../../lib/time.ts";
+import Button from "../ui/Button.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
+import StatusPill from "../ui/StatusPill.astro";
+
+/**
+ * One backup on the Backups tab (spec 66.9): when it was made, how big it is, where it is, and
+ * Restore. Without a run it is the empty row client/backups.ts fills when a backup starts.
+ */
+interface Props {
+  run: BackupRunView | null;
+  /** The column for what was backed up: a volume, or a database; none for Redis and libSQL. */
+  source: "volume" | "database" | null;
+  now: Date;
+  timeZone: string;
+  mayRestore: boolean;
+}
+
+const { run, source, now, timeZone, mayRestore } = Astro.props;
+const at = run ? new Date(run.startedAt ?? run.createdAt) : null;
+const title = run ? backupTitle(run, now, timeZone) : "";
+---
+
+<tr role="row" data-backup-row={run?.id ?? ""}>
+  <td role="cell" class="nz-cards-title">
+    <span class="nz-backup-made">
+      <span class="nz-nowrap" data-backup-when title={at ? fullDate(at) : undefined}>
+        {at ? calendarTime(at, now, timeZone) : ""}
+      </span>
+      <span data-backup-state hidden={run?.status === "succeeded"}>
+        <StatusPill status={pillOfRun(run)} label={run?.statusLabel ?? ""} />
+      </span>
+    </span>
+    <p class="nz-small nz-inline-error nz-backup-error" data-backup-failure hidden={!(run?.status === "failed" && run.error)}>
+      {run?.status === "failed" ? run.error : ""}
+    </p>
+  </td>
+  <td role="cell" data-label="Size" class="nz-nowrap nz-dim"><span data-backup-size>{sizeText(run?.file?.sizeBytes) || "—"}</span></td>
+  {
+    source && (
+      <td role="cell" data-label={source === "volume" ? "Volume" : "Database"} class="nz-dim">
+        <span data-backup-source={source}>{(source === "volume" ? run?.volume : run?.database) ?? ""}</span>
+      </td>
+    )
+  }
+  <td role="cell" data-label="Destination" class="nz-dim"><span data-backup-destination>{run?.destination.name ?? ""}</span></td>
+  <td role="cell" class="nz-cell-actions">
+    <div class="nz-backup-actions">
+      {
+        mayRestore && (
+          <Button
+            variant="outline"
+            data-restore-open
+            data-restore-fill={run ? JSON.stringify(restoreFill(run, title)) : ""}
+            aria-label={title ? `Restore the backup of ${title}` : undefined}
+            hidden={run?.status !== "succeeded"}
+          >
+            Restore
+          </Button>
+        )
+      }
+      <RowMenu id={`nz-backup-menu-${run?.id ?? "new"}`} label={title ? `Actions for the backup of ${title}` : "Actions for this backup"}>
+        <MenuItem icon="terminal" data-run-log={run?.id ?? ""} data-run-log-title={title}>
+          Show log
+        </MenuItem>
+      </RowMenu>
+    </div>
+  </td>
+</tr>

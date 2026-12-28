@@ -4,6 +4,8 @@ import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
@@ -94,7 +96,7 @@ const savedOn = (iso: string) =>
                 <th scope="col" role="columnheader">Storage</th>
                 <th scope="col" role="columnheader">Bucket or folder</th>
                 <th scope="col" role="columnheader">Address</th>
-                <th scope="col" role="columnheader" class="nz-col-actions">Actions</th>
+                <th scope="col" role="columnheader" class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
               </tr>
             </thead>
             <tbody role="rowgroup">
@@ -126,26 +128,27 @@ const savedOn = (iso: string) =>
                     )}
                   </td>
                   <td role="cell" class="nz-cell-actions">
-                    <div class="nz-backup-actions">
-                      <Button variant="ghost" data-destination-test={destination.id} data-destination-name={destination.name}>
+                    <RowMenu id={`nz-destination-menu-${destination.id}`} label={`Actions for ${destination.name}`}>
+                      <MenuItem icon="check" data-destination-test={destination.id} data-destination-name={destination.name}>
                         Test
-                      </Button>
+                      </MenuItem>
                       {can.manage && (
                         <>
-                          <Button variant="ghost" data-destination-open="edit" data-dialog-fill={fillFor(destination)}>
+                          <MenuItem icon="edit" data-destination-open="edit" data-dialog-fill={fillFor(destination)}>
                             Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
+                          </MenuItem>
+                          <MenuItem
+                            icon="trash"
+                            danger
                             data-dialog-open="nz-destination-delete"
                             data-destination-delete={destination.schedules}
                             data-dialog-fill={JSON.stringify({ id: destination.id, name: destination.name })}
                           >
                             Delete
-                          </Button>
+                          </MenuItem>
                         </>
                       )}
-                    </div>
+                    </RowMenu>
                     <p class="nz-small nz-backup-test" data-destination-result={destination.id} aria-live="polite" hidden></p>
                   </td>
                 </tr>

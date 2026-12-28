@@ -677,7 +677,11 @@ describe("import from Git (spec 19.7)", () => {
     const sent = await send(browser, "just import my docs repo");
     const project = await nextForm(sent.turn.id);
     expect(project.form.purpose).toBe("project");
-    expect(project.form.options[0]).toEqual({ value: "new", label: 'New project "docs"' });
+    // A new one is a button beside them, with the repository's name to start from (66.4).
+    expect(project.form).toMatchObject({
+      options: [{ label: "shop" }],
+      input: { kind: "project_name", open: "New project", suggestion: "docs" },
+    });
     const shop = project.form.options.find((option: { label: string }) => option.label === "shop");
     await answer(browser, sent.turn.id, project.formId, {
       outcome: "chosen",

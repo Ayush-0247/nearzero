@@ -30,12 +30,16 @@ const [home, list, detail, projectList, targets] = await Promise.all([
   data.targets().catch(() => []),
 ]);
 
+// Opened on somebody else's chat, the list is that person's (spec 61.1).
+const theirs =
+  detail && !detail.session.mine ? await data.agentSessionsOf(detail.session.author.id) : null;
+
 const initial: Initial = {
   workspace: workspace.slug,
   viewerId: viewer.id,
   viewerName: viewer.name,
   home,
-  list,
+  list: { ...list, ...theirs },
   detail,
   detailError: sessionId && !detail ? "This session doesn't exist, or you can't open it." : null,
   hour: hourIn(timeZone),

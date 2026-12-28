@@ -323,10 +323,14 @@ async function saveMounts(form: HTMLFormElement): Promise<void> {
   const answer = (await sendWith(form, "PUT", "mounts", {
     mounts: checked.mounts,
     ...(deleteVolumeData.length > 0 ? { deleteVolumeData } : {}),
-  })) as { notes?: string[] } | null;
+  })) as { notes?: string[]; needsApproval?: boolean } | null;
   if (answer) {
     form.removeAttribute("data-changed");
-    offerSavedDeploy(form, answer.notes ?? []);
+    // A folder of the server that an owner or administrator has to deploy first (spec 65.3): no
+    // Deploy button that would only be refused.
+    if (answer.needsApproval) {
+      showToast((answer.notes ?? []).join(" "), { tone: "info", persist: true });
+    } else offerSavedDeploy(form, answer.notes ?? []);
     await refreshPage();
   }
 }

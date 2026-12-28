@@ -130,11 +130,11 @@ export function thingsScopeSummary(scope: AccessScope): string {
 }
 
 /** "Given to A, B, C and N more" or "Not given to anyone yet." */
-export function holdersSummary(holders: readonly { name: string }[]): string {
+export function holderNames(holders: readonly { name: string }[]): string {
   const names = holders.map((holder) => holder.name);
-  if (names.length === 0) return "Not given to anyone yet.";
-  if (names.length <= 3) return `Given to ${joinNames(names)}`;
-  return `Given to ${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+  if (names.length === 0) return "Nobody yet";
+  if (names.length <= 2) return joinNames(names);
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 }
 
 /** Where a grant comes from: "From A", "From A and B", "From A, B and N more". */

@@ -2,6 +2,7 @@ import {
   type ComposeContainerRow,
   type ComposePreview,
   containerPill,
+  refusalNextStep,
 } from "../lib/compose-rules.ts";
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
 import { asApiError, callApi } from "./api.ts";
@@ -188,7 +189,9 @@ function renderPreview(dialog: HTMLElement, preview: ComposePreview): void {
   (dialog as HTMLElement & { composePreview?: ComposePreview }).composePreview = preview;
   status.textContent = preview.available ? preview.source : (preview.message ?? "");
   alerts.replaceChildren();
-  if (preview.refused && preview.refusal) alerts.append(note(preview.refusal, "fail"));
+  // The box below names the options, so it only adds what to do about them.
+  const named = preview.refused && preview.warnings.some((warning) => warning.refused);
+  if (preview.refused && preview.refusal && !named) alerts.append(note(preview.refusal, "fail"));
   for (const problem of preview.problems) alerts.append(note(problem, "fail"));
   if (preview.warnings.length > 0) {
     const box = element("div", "nz-compose-warnings");
@@ -197,7 +200,7 @@ function renderPreview(dialog: HTMLElement, preview: ComposePreview): void {
         "p",
         "font-medium",
         preview.refused
-          ? "Options refused on the Nearzero host"
+          ? "Options an administrator has to approve"
           : "Privileged options: they reach past this stack into the server",
       ),
     );
@@ -208,10 +211,13 @@ function renderPreview(dialog: HTMLElement, preview: ComposePreview): void {
         element("span", "nz-pill", warning.label),
         element("span", undefined, ` ${warning.message}`),
       );
-      (item.firstElementChild as HTMLElement).dataset.status = preview.refused ? "fail" : "warn";
+      (item.firstElementChild as HTMLElement).dataset.status = warning.refused ? "fail" : "warn";
       list.append(item);
     }
     box.append(list);
+    if (named && preview.refusal) {
+      box.append(element("p", "nz-compose-warning-next", refusalNextStep(preview.refusal)));
+    }
     alerts.append(box);
   }
   files.hidden = preview.files.length === 0;

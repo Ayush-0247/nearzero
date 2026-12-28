@@ -876,6 +876,7 @@ describe("the custom webhook body a 0.1.x receiver reads (R3-37, R4-14, spec 15.
       workspace_id: "",
       schedule_id: null,
       service_id: null,
+      file_deleted_at: null,
       operation: "backup",
       kind: "database",
       service_kind: "postgres",

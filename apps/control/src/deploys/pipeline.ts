@@ -54,9 +54,8 @@ import {
 } from "../service-runtime/databases.ts";
 import {
   type AppDefinition,
-  appMountWarnings,
   HOST_WITHDRAWN,
-  hostMountDecision,
+  mountDecision,
   recordMountApproval,
   workspaceMayUseHost,
 } from "../service-runtime/host-mounts.ts";
@@ -66,6 +65,7 @@ import {
   reasonOf,
   type ServerOps,
 } from "../service-runtime/server-ops.ts";
+import { auditApproval } from "../service-runtime/server-options.ts";
 import { allocateLocalPort } from "../services/placement.ts";
 import { copiesOf, loadService, secretsContext } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
@@ -1055,8 +1055,8 @@ async function deployApplication(
       );
     }
   }
-  // On the host, bind mounts need an approval of exactly what this deploy runs (C1-04).
-  await hostMountChecks(ctx, service, {
+  // Bind mounts need an approval of what this deploy runs (C1-04, spec 65.3).
+  await mountChecks(ctx, service, {
     settings: { ...settings, source },
     files: secrets?.files ?? {},
     runtime,
@@ -1863,20 +1863,11 @@ async function rebuildRunningCommit(ctx: PipelineContext, service: FullService):
 /**
  * The Nearzero host (spec 24 G3, 22.2): every deploy there, whoever or whatever started it, needs
  * the workspace to still be allowed on the host (B1-07). An application's bind mounts are checked
- * once its variables are resolved (hostMountChecks). Elsewhere bind mounts are allowed and the
- * log warns about them.
+ * once its variables are resolved, on every server (mountChecks).
  */
 async function hostChecks(ctx: PipelineContext, service: FullService): Promise<void> {
-  const { deployment, log } = ctx;
-  const onHost = ctx.ops.target === HOST_TARGET;
-  if (!onHost) {
-    if (service.kind === "application") {
-      for (const message of appMountWarnings(readAppSettings(service.settings))) {
-        log.line(`Warning: ${message}`);
-      }
-    }
-    return;
-  }
+  const { deployment } = ctx;
+  if (ctx.ops.target !== HOST_TARGET) return;
   const admin = deployment.requested_by
     ? await isInstanceAdmin(db(ctx), deployment.requested_by)
     : false;
@@ -1889,9 +1880,10 @@ async function hostChecks(ctx: PipelineContext, service: FullService): Promise<v
  * An application's bind mounts on the host need an instance administrator's approval of exactly
  * the definition this deploy runs (30b R2-07; spec 31's decision on host approvals, C1-04): its
  * source, builder, commands, mounts, resolved variables, published ports and service port, taken
- * from what the deploy itself read. An administrator's deploy approves them.
+ * from what the deploy itself read. An administrator's deploy approves them. On other servers an
+ * owner's or administrator's does (spec 65.3).
  */
-async function hostMountChecks(
+async function mountChecks(
   ctx: PipelineContext,
   service: FullService,
   read: {
@@ -1903,36 +1895,46 @@ async function hostMountChecks(
   },
 ): Promise<void> {
   const { deployment, log } = ctx;
-  if (ctx.ops.target !== HOST_TARGET) return;
   if (!read.settings.mounts.some((mount) => mount.type === "bind")) return;
+  const onHost = ctx.ops.target === HOST_TARGET;
   const definition: AppDefinition = {
     settings: read.settings,
     files: read.files,
     runtime: { ok: true, values: read.runtime },
     build: { ok: true, values: read.build ?? (await resolveVariables(ctx, service.id, "build")) },
   };
-  const admin = deployment.requested_by
-    ? await isInstanceAdmin(db(ctx), deployment.requested_by)
-    : false;
-  const decision = await hostMountDecision(db(ctx), {
+  const decision = await mountDecision(db(ctx), {
     serviceId: service.id,
+    workspaceId: service.workspace_id,
+    onHost,
     definition,
     personId: deployment.requested_by,
-    isAdmin: admin,
   });
   if (!decision.allowed) {
     for (const finding of decision.unapproved) {
-      log.line(`Refused on the Nearzero host: ${finding.message}`);
+      log.line(`Refused on ${onHost ? "the Nearzero host" : "this server"}: ${finding.message}`);
     }
     throw new DeployFailure(decision.message);
   }
   for (const finding of decision.findings) {
     log.line(
-      `Allowed on the Nearzero host${decision.approve ? " for a Nearzero administrator" : " (approved by a Nearzero administrator before)"}: ${finding.message}`,
+      onHost
+        ? `Allowed on the Nearzero host${decision.approve ? " for a Nearzero administrator" : " (approved by a Nearzero administrator before)"}: ${finding.message}`
+        : `Allowed ${decision.approve ? "for an owner or administrator" : "(approved by an owner or administrator before)"}: ${finding.message}`,
     );
   }
-  if (decision.approve) {
-    await recordMountApproval(db(ctx), service.id, decision.findings, deployment.requested_by);
+  if (
+    decision.approve &&
+    (await recordMountApproval(db(ctx), service.id, decision.findings, deployment.requested_by))
+  ) {
+    await auditApproval(ctx.services, {
+      workspaceId: service.workspace_id,
+      serviceId: service.id,
+      personId: deployment.requested_by,
+      options: decision.findings.map((finding) =>
+        finding.kind === "docker-socket" ? "Docker socket" : "Server folders",
+      ),
+    });
   }
 }
 

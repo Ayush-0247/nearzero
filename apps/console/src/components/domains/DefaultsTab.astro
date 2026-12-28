@@ -1,7 +1,8 @@
 ---
 import type { EnvironmentDefaults } from "../../lib/data/index.ts";
-import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
 import TableWrap from "../ui/TableWrap.astro";
 
 /**
@@ -27,7 +28,7 @@ const { defaults, canManage } = Astro.props;
           <th scope="col" role="columnheader">Environment</th>
           <th scope="col" role="columnheader">App hostnames from</th>
           <th scope="col" role="columnheader">Name prefix</th>
-          <th scope="col" role="columnheader" class="nz-col-actions">Actions</th>
+          <th scope="col" role="columnheader" class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody role="rowgroup">
@@ -39,18 +40,23 @@ const { defaults, canManage } = Astro.props;
             <td role="cell" data-label="Prefix">{row.prefix ? <span class="nz-code">{row.prefix}</span> : <span class="nz-dim">—</span>}</td>
             <td role="cell" class="nz-col-actions">
               {canManage && (
-                <Button
-                  variant="ghost"
-                  data-dialog-open="nz-default-change"
-                  data-dialog-fill={JSON.stringify({
-                    environmentId: row.environmentId,
-                    source: row.source,
-                    prefix: row.prefix,
-                    label: `${row.projectName} / ${row.environmentName}`,
-                  })}
+                <RowMenu
+                  id={`nz-default-menu-${row.environmentId}`}
+                  label={`Actions for ${row.projectName} / ${row.environmentName}`}
                 >
-                  Change
-                </Button>
+                  <MenuItem
+                    icon="edit"
+                    data-dialog-open="nz-default-change"
+                    data-dialog-fill={JSON.stringify({
+                      environmentId: row.environmentId,
+                      source: row.source,
+                      prefix: row.prefix,
+                      label: `${row.projectName} / ${row.environmentName}`,
+                    })}
+                  >
+                    Change
+                  </MenuItem>
+                </RowMenu>
               )}
             </td>
           </tr>

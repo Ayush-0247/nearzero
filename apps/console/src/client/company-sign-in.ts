@@ -78,7 +78,9 @@ async function makeToken(button: HTMLElement): Promise<void> {
 }
 
 const picked = (form: HTMLFormElement, name: string): string =>
-  form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? "";
+  form.querySelector<HTMLInputElement | HTMLSelectElement>(
+    `select[name="${name}"], input[name="${name}"]:checked`,
+  )?.value ?? "";
 
 /** Shows the parts of the form the chosen provider and protocol need. */
 function arrange(form: HTMLFormElement): void {

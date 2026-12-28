@@ -21,6 +21,8 @@ export interface AgentSessionTable {
   shared: ColumnType<boolean, boolean | undefined, boolean>;
   position: ColumnType<number, number | undefined, number>;
   last_message_at: Date | null;
+  /** The last answer or question its author has seen: `news` in sessions.ts (spec 62.6). */
+  read_news: string | null;
   created_at: DbTime;
   updated_at: DbTime;
 }

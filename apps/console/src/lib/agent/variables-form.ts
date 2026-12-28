@@ -1,4 +1,10 @@
-import { checkRows, type EnvProblem, looksLikeEnvFile, mergePaste } from "@nearzero/shared/browser";
+import {
+  checkRows,
+  type EnvProblem,
+  looksLikeEnvFile,
+  mergePaste,
+  parseEnv,
+} from "@nearzero/shared/browser";
 
 /**
  * The Agent's variables form (spec 19.8): one fixed row per name the Agent asked for, more rows
@@ -113,14 +119,46 @@ export interface PasteOutcome {
   /** Fixed or existing rows whose value came from the paste. */
   filled: number;
   added: number;
-  /** 1-based lines of the paste that were skipped (only their numbers are shown). */
-  skippedLines: number[];
+  /** "Filled 11 values and added 1 variable from the paste." */
   report: string;
+  /** What couldn't be read and has to be put in by hand, or null. Names and lines, no values. */
+  leftOut: string | null;
 }
 
-function listLines(lines: readonly number[]): string {
-  if (lines.length === 1) return `line ${lines[0]}`;
-  return `lines ${lines.slice(0, -1).join(", ")} and ${lines.at(-1)}`;
+function listed(items: readonly string[]): string {
+  return items.length === 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/** What of the text isn't a variable the form can hold: by name when it has one, else by line. */
+function leftOutOf(text: string): string | null {
+  const document = parseEnv(text);
+  const problems = new Map(document.errors.map((error) => [error.line, error]));
+  const long: string[] = [];
+  const lines: string[] = [];
+  for (const line of document.lines) {
+    if (line.kind !== "invalid") continue;
+    const problem = problems.get(line.line);
+    if (problem?.name && /several lines/.test(problem.message)) long.push(problem.name);
+    else lines.push(String(line.line));
+  }
+  const parts: string[] = [];
+  if (long.length > 0) {
+    parts.push(
+      long.length === 1
+        ? `${listed(long)} was left out: its value goes over several lines. Put it on one line with \\n.`
+        : `${listed(long)} were left out: their values go over several lines. Put each on one line with \\n.`,
+    );
+  }
+  if (lines.length > 0) {
+    parts.push(
+      lines.length === 1
+        ? `Line ${listed(lines)} was left out: it isn't NAME=value.`
+        : `Lines ${listed(lines)} were left out: they aren't NAME=value.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" ") : null;
 }
 
 /**
@@ -160,22 +198,21 @@ function readEnv(
   const filled = rows.filter(
     (row, index) => merged.rows[index]?.value !== "" && merged.rows[index]?.value !== row.value,
   ).length;
-  const parts: string[] = [];
-  parts.push(
-    `Filled ${filled} ${filled === 1 ? "value" : "values"} and added ${merged.added} ${
-      merged.added === 1 ? "variable" : "variables"
-    } from ${from}.`,
-  );
-  const skipped = [...merged.leftOutLines];
-  if (skipped.length > 0) parts.push(`Skipped ${listLines(skipped)}: not one-line NAME=value.`);
-  if (merged.commentsLeftOut) parts.push("Comments were skipped.");
+  const done = [
+    ...(filled > 0 ? [`filled ${filled} ${filled === 1 ? "value" : "values"}`] : []),
+    ...(merged.added > 0
+      ? [`added ${merged.added} ${merged.added === 1 ? "variable" : "variables"}`]
+      : []),
+  ].join(" and ");
   return {
     rows: next,
     filled,
     added: merged.added,
     named: merged.updated,
-    skippedLines: skipped,
-    report: parts.join(" "),
+    report: done
+      ? `${done.charAt(0).toUpperCase()}${done.slice(1)} from ${from}.`
+      : `No new values in ${from}.`,
+    leftOut: leftOutOf(text),
   };
 }
 

@@ -12,6 +12,8 @@ import type { DataContext } from "./types.ts";
 export interface AgentData {
   agentHome(): Promise<HomeView>;
   agentSessionList(): Promise<SessionList>;
+  /** Somebody else's chats the viewer may read, newest first (spec 61.1). */
+  agentSessionsOf(personId: string): Promise<Pick<SessionList, "shared" | "moreShared">>;
   /** null: gone, or not visible to this person (they look the same). */
   agentSession(sessionId: string): Promise<SessionDetail | null>;
 }
@@ -23,6 +25,12 @@ export function agentData(ctx: DataContext): AgentData {
   return {
     agentHome: () => api.get<HomeView>("/agent"),
     agentSessionList: () => api.get<SessionList>("/agent/sessions"),
+    async agentSessionsOf(personId) {
+      const { shared, more } = await api.get<{ shared: SessionList["shared"]; more: boolean }>(
+        `/agent/sessions/others?person=${encodeURIComponent(personId)}`,
+      );
+      return { shared, moreShared: more };
+    },
     async agentSession(sessionId) {
       if (!ID.test(sessionId)) return null;
       try {

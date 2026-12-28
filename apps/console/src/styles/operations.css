@@ -1602,16 +1602,7 @@
     justify-content: space-between;
     gap: 8px 12px;
     min-height: 44px;
-    padding: 8px 12px;
-    border: 1px dashed var(--nz-line-strong);
-    border-radius: 6px;
     color: var(--nz-text-dim);
-  }
-
-  .nz-hostnames-empty {
-    border: 1px dashed var(--nz-line);
-    border-radius: 6px;
-    background: var(--nz-card);
   }
 
   .nz-hostnames-empty .nz-empty {
@@ -1625,19 +1616,14 @@
   }
 
   /* "5 services have no domain": a closed fold with the service pages' chevron. */
-  .nz-without-domain {
-    border: 1px solid var(--nz-card-line);
-    border-radius: 6px;
-    background: var(--nz-card);
-  }
-
   .nz-without-domain > summary {
     display: flex;
     align-items: center;
     gap: 6px;
     min-height: 40px;
-    padding: 0 12px;
-    border-radius: 5px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-radius: 6px;
     list-style: none;
     font-weight: 500;
     cursor: pointer;
@@ -1646,10 +1632,6 @@
 
   .nz-without-domain > summary:hover {
     background: var(--nz-hover);
-  }
-
-  .nz-without-domain[open] > summary {
-    border-radius: 5px 5px 0 0;
   }
 
   .nz-without-domain > summary::-webkit-details-marker {
@@ -1848,14 +1830,6 @@
     gap: 8px 12px;
   }
 
-  .nz-about-card {
-    padding: 20px;
-  }
-
-  .nz-about-card + .nz-about-card {
-    margin-top: 16px;
-  }
-
   .nz-about-card .nz-section-head {
     align-items: flex-start;
     margin-bottom: 12px;
@@ -1879,8 +1853,16 @@
     margin-bottom: 12px;
   }
 
-  .nz-about-card .nz-choice-list {
-    max-width: 28rem;
+  /* The setting itself, at the right end of its heading's line. */
+  .nz-about-setting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-about-setting .nz-select {
+    width: auto;
   }
 
   .nz-about-workspaces {
@@ -2402,6 +2384,21 @@
     height: 48px;
     padding-top: 0;
     padding-bottom: 0;
+  }
+
+  /* On a phone the name and what it is for get the room; the date and the menu only theirs. */
+  @media (max-width: 639px) {
+    .nz-ssh-keys-table .nz-table th:nth-child(1) {
+      width: 30%;
+    }
+
+    .nz-ssh-keys-table .nz-table th:nth-child(3) {
+      width: 96px;
+    }
+
+    .nz-ssh-keys-table .nz-table th.nz-col-actions {
+      width: 48px;
+    }
   }
 
   .nz-key-blocked {

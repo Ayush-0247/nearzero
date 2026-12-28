@@ -88,9 +88,6 @@ export const AGENT_MESSAGES = {
   shared: "Shared with workspace",
   unshared: "Only you can see this session now",
   unsharedOwners: "Only you and this workspace's owners can see this session now",
-  /** Behind the heading of an owner's list of other people's chats (60.7). */
-  everyChatHint:
-    "Owners can read every chat in this workspace. Only the person who started one can write in it.",
   busy: "The Agent is still working on the last message in this chat. Wait for it to finish, then send this again.",
   disabled: "Nearzero Agent is disabled.",
   secretInput: "Secret input cannot be submitted through Agent chat.",
@@ -231,6 +228,28 @@ export interface PickerInput {
   label: string;
   placeholder: string;
   button: string;
+  /** The button beside the options that brings the field in; without options it is just there. */
+  open?: string;
+  /** What the field starts with. */
+  suggestion?: string;
+}
+
+/** A Git repository in the list the Agent looked up. */
+export interface RepositoryRecord {
+  name: string;
+  /** The Git account it was read with. */
+  account: string;
+  private: boolean;
+  /** When it last changed; ISO time. */
+  updatedAt: string | null;
+}
+
+/** What a step found, for the chat to show as a table instead of the Agent writing it out. */
+export interface StepRecords {
+  kind: "repositories";
+  rows: RepositoryRecord[];
+  /** The provider had more than the list holds. */
+  more: boolean;
 }
 
 export type FormRequest =
@@ -350,6 +369,7 @@ export interface AgentEventMap {
     reason: string | null;
     result: string | null;
     resultTruncated: boolean;
+    records?: StepRecords;
     durationMs: number;
   };
   "permission.needed": {

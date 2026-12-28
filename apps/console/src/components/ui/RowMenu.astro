@@ -1,0 +1,31 @@
+---
+import Button from "./Button.astro";
+import Menu from "./Menu.astro";
+
+/**
+ * What can be done with one row of a list: three dots that open a menu (spec 66.10). Every list
+ * uses it in place of buttons on the row, so rows stay one line and look the same everywhere.
+ * `label` names the row for a screen reader: "Actions for Nearzero Alerts".
+ */
+interface Props {
+  id: string;
+  label: string;
+  class?: string;
+}
+
+const { id, label, class: className } = Astro.props;
+---
+
+<span class:list={["nz-row-menu", className]}>
+  {/* The id keeps the keyboard on this row when the page is drawn again (client/api.ts). */}
+  <Button
+    id={`${id}-open`}
+    variant="icon"
+    icon="more"
+    label={label}
+    popovertarget={id}
+    aria-haspopup="menu"
+    aria-expanded="false"
+  />
+  <Menu id={id} label={label} placement="bottom-end"><slot /></Menu>
+</span>

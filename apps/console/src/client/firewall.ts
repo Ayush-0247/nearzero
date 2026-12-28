@@ -879,7 +879,8 @@ function onClick(event: MouseEvent): void {
   if (block && !block.disabled) {
     const blocked = block.dataset.blocked !== "true";
     block.dataset.blocked = blocked ? "true" : "false";
-    block.textContent = blocked ? "Unblock" : "Block";
+    const label = block.querySelector<HTMLElement>(".nz-truncate") ?? block;
+    label.textContent = blocked ? "Unblock" : "Block";
     const cell = block.closest("tr")?.querySelector<HTMLElement>("[data-fw-stopped-by]");
     if (cell) cell.textContent = blocked ? "Blocked address" : (cell.dataset.was ?? "");
   }
@@ -958,16 +959,7 @@ function onChange(event: Event): void {
   if (target.matches("[data-fw-source]")) {
     const form = target.closest("form");
     const proxy = form?.querySelector<HTMLElement>("[data-fw-proxy]");
-    if (proxy) proxy.hidden = (target as HTMLInputElement).value === "connection";
-    return;
-  }
-  if (target.matches("[data-fw-proxy-kind]")) {
-    const value = (target as HTMLSelectElement).value;
-    for (const part of target
-      .closest("form")
-      ?.querySelectorAll<HTMLElement>("[data-fw-proxy-for]") ?? []) {
-      part.hidden = part.dataset.fwProxyFor !== value;
-    }
+    if (proxy) proxy.hidden = (target as HTMLSelectElement).value !== "proxy";
   }
 }
 
@@ -1068,9 +1060,7 @@ function readSettings(
     const number = Number(value(name));
     return Number.isInteger(number) && number >= 1 && number <= max ? number : null;
   };
-  const checked = form.querySelector<HTMLInputElement>("[data-fw-source]:checked")?.value;
-  const kind: FirewallConfig["source"]["kind"] =
-    checked === "connection" ? "connection" : value("proxy") === "proxy" ? "proxy" : "cloudflare";
+  const kind = value("source") as FirewallConfig["source"]["kind"];
   const ranges =
     kind === "proxy"
       ? value("ranges")

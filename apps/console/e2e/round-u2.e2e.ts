@@ -5,6 +5,7 @@ import { CAPABILITIES, CAPABILITY_KEYS } from "@nearzero/shared";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
+import { rowAction } from "../test-support/menus.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -623,7 +624,7 @@ describe("Resend in API keys (spec 32.7)", () => {
       "Sent from Acme <team@acme.test> with your Resend key re_…abcd.",
     );
     // Changed there (a new sender, the key kept), it shows on the card.
-    await strip.getByRole("button", { name: "Change" }).click();
+    await rowAction(strip, "Change");
     const dialog = page.locator("#nz-email-dialog");
     await dialog.locator("#nz-email-from").fill("Acme Team <hello@acme.test>");
     await dialog.getByRole("button", { name: "Save and send a test" }).click();
@@ -638,8 +639,8 @@ describe("Resend in API keys (spec 32.7)", () => {
     expect(await card.textContent()).toContain("From Acme Team <hello@acme.test>");
 
     // Remove, with the same second click as the other keys.
-    await card.getByRole("button", { name: "Remove" }).click();
-    await card.getByRole("button", { name: "Confirm remove" }).click();
+    await rowAction(card, "Remove");
+    await page.getByRole("menuitem", { name: "Confirm remove" }).click();
     await toast(page, "Key removed");
     await card.getByText("Not added", { exact: true }).waitFor();
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/members`, {
@@ -742,7 +743,7 @@ describe("Settings → Domain and About Nearzero (spec 32.5)", () => {
     await shot(page, "domain-desktop-light");
 
     // Remove asks first, then forgets the hostname and keeps the certificate email (spec 45.4).
-    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await rowAction(page.locator("main"), "Remove");
     const remove = page.locator("#nz-console-domain-remove");
     await remove.waitFor();
     expect(await remove.locator("p").first().textContent()).toContain(
@@ -755,7 +756,7 @@ describe("Settings → Domain and About Nearzero (spec 32.5)", () => {
     await page.locator('[data-console-domain-state="needs_setup"]').waitFor();
     expect(await page.locator("#nz-public-host").inputValue()).toBe("");
     expect(await page.locator("#nz-public-email").inputValue()).toBe("ops@acme.test");
-    expect(await page.getByRole("button", { name: "Remove", exact: true }).count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Actions for this address" }).count()).toBe(0);
 
     // The setup's address step, for an owner who got that far (it doesn't open once the setup has
     // ended, spec 49.9): a mistyped hostname is corrected where it was typed.

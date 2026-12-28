@@ -5,6 +5,7 @@ import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { handoffFolder } from "../test-support/fake-runner-link.ts";
 import { M10Runner } from "../test-support/m10-runner.ts";
+import { rowAction } from "../test-support/menus.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -251,11 +252,10 @@ describe("M10 through the console", () => {
     expect(await toast("Task created")).toContain("Task created");
     const row = page.locator("[data-task-row]", { hasText: "Clear cache" });
     await row.waitFor();
-    // The Cron column shows the cron, with the schedule in words on hover (spec 21.10).
-    expect(await row.textContent()).toContain("* * * * *");
-    expect(await row.locator('[title^="Every minute"]').count()).toBe(1);
-    expect(await row.textContent()).toContain("Asia/Kolkata");
-    await row.getByRole("button", { name: "Run" }).click();
+    // The Cron column shows the cron; the row's ⓘ has the schedule in words (spec 66.15).
+    expect(await row.locator(".nz-code").textContent()).toBe("* * * * *");
+    expect(await row.textContent()).toContain("Every minute, Asia/Kolkata time");
+    await rowAction(row, "Run now");
     expect(await toast("Task started")).toContain("Task started");
     const panel = page.locator("#nz-task-history");
     await panel.waitFor({ state: "visible" });
@@ -358,7 +358,7 @@ describe("M10 through the console", () => {
     const openEdit = async () => {
       await page.goto(channels);
       await settle();
-      await row().getByRole("button", { name: "Edit" }).click();
+      await rowAction(row(), "Edit");
       await dialog.waitFor({ state: "visible" });
     };
     const closeDialog = async () => {
@@ -589,14 +589,13 @@ describe("M10 through the console", () => {
     await card.screenshot({ path: resolve(SHOTS, "e2e-host-cleanup-done.png") });
 
     // Every day, or only when asked (spec 60.8): the choice is saved as it's made.
-    const daily = page.getByRole("radio", { name: "Every day" });
-    const asked = page.getByRole("radio", { name: "Only when I press Clean up now" });
-    const was = await daily.isChecked();
-    await (was ? asked : daily).check();
+    const choice = page.locator('select[data-docker-cleanup="host"]');
+    const was = (await choice.inputValue()) === "on";
+    await choice.selectOption(was ? "off" : "on");
     await toast(was ? "Daily Docker cleanup is off" : "Docker is cleaned up every day");
     await page.reload();
-    expect([await daily.isChecked(), await asked.isChecked()]).toEqual([!was, was]);
-    await (was ? daily : asked).check();
+    expect(await choice.inputValue()).toBe(was ? "off" : "on");
+    await choice.selectOption(was ? "on" : "off");
     await toast(was ? "Docker is cleaned up every day" : "Daily Docker cleanup is off");
   }, 120_000);
 

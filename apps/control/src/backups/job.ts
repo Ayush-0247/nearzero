@@ -14,6 +14,7 @@ import {
   VERSION,
   type VolumeUserContainer,
 } from "@nearzero/shared";
+import { sql } from "kysely";
 import { z } from "zod";
 import { requestDeploy } from "../deploys/queue.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
@@ -33,6 +34,7 @@ import {
   destinationOf,
   openDatabaseSecrets,
   RunFailure,
+  restoreContainer,
   rolesSource,
   runningContainer,
   serviceWithSecrets,
@@ -101,9 +103,11 @@ async function prune(
   services: ControlServices,
   ops: ServerOps,
   destination: LoadedDestination,
-  schedule: { id: string; legacy_files: boolean; kind: string; volume_name: string | null },
+  schedule: { id: string; legacy_files: boolean },
   prefix: string,
   kind: ReturnType<typeof fileKindOf>,
+  /** A volume's own schedule: only 0.1.x's archives of that volume are its files. */
+  volume: string | null,
   keep: number,
   log: RunLog,
 ): Promise<void> {
@@ -127,9 +131,7 @@ async function prune(
     .filter((name) => !name.includes("/") && isBackupFileName(name, kind))
     .filter(
       (name) =>
-        written.has(`${prefix}${name}`) ||
-        (schedule.legacy_files &&
-          isLegacyFileOf(name, schedule.kind === "volume" ? schedule.volume_name : null)),
+        written.has(`${prefix}${name}`) || (schedule.legacy_files && isLegacyFileOf(name, volume)),
     )
     .sort(newestFirst);
   const cutOff = leftovers(listing.files, prefix);
@@ -157,6 +159,14 @@ async function prune(
     .deleteFrom("backup_file")
     .where("schedule_id", "=", schedule.id)
     .where("key", "in", keys)
+    .execute();
+  // They leave the Backups tab's list, which offers to restore each one it shows (66.9).
+  await services.db
+    .updateTable("backup_run")
+    .set({ file_deleted_at: sql<Date>`now()` })
+    .where("schedule_id", "=", schedule.id)
+    .where("operation", "=", "backup")
+    .where("file_key", "in", keys)
     .execute();
   log.line(
     `Keeping the last ${keep}: deleted ${doomed.length} older ${doomed.length === 1 ? "backup" : "backups"} (${doomed.join(", ")}).`,
@@ -198,7 +208,8 @@ async function planOf(services: ControlServices, run: RunRow): Promise<BackupPla
     folder: schedule.folder,
     innerService: schedule.inner_service,
     database: schedule.database_name,
-    volume: schedule.volume_name,
+    // A copy of a Redis's volume asked for just before an upgrade, whose schedule has none now.
+    volume: schedule.volume_name ?? run.volume_name,
     stopService: schedule.stop_service,
   };
 }
@@ -214,7 +225,7 @@ async function backup(
   const destination = await destinationOf(services, run);
   log.hide(destinationSecrets(destination.runner));
   const prefix = backupPrefix(row.app_name, plan.folder, plan.innerService);
-  const kind = fileKindOf(row);
+  const kind = run.kind === "volume" ? "volume" : fileKindOf(row);
   const archive = run.kind === "database" && archivesDataFolder(row);
   const key = `${prefix}${backupFileName(
     new Date(run.started_at ?? Date.now()),
@@ -297,7 +308,8 @@ async function backup(
     .execute();
   if (schedule.keep !== null) {
     try {
-      await prune(services, ops, destination, schedule, prefix, kind, schedule.keep, log);
+      const volume = run.kind === "volume" ? plan.volume : null;
+      await prune(services, ops, destination, schedule, prefix, kind, volume, schedule.keep, log);
     } catch (error) {
       if (error instanceof Cancelled) throw error;
       return {
@@ -426,7 +438,7 @@ async function restore(
   log.hide(destinationSecrets(destination.runner));
   let result: { bytes: number };
   if (run.kind === "database") {
-    const container = await runningContainer(ops, row.id);
+    const container = await restoreContainer(ops, row);
     const params = databaseParams(row, openDatabaseSecrets(services, row), run.database_name, true);
     log.hide([params.password, params.rootPassword]);
     log.line(

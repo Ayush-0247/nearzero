@@ -5,7 +5,10 @@ import TaskDialogs from "../../../../components/tasks/TaskDialogs.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import Time from "../../../../components/ui/Time.astro";
@@ -91,8 +94,7 @@ const sorted = params.has("sort");
 const arrow = (key: string) =>
   sorted && query.sort === key ? (query.order === "asc" ? "arrow-up" : "arrow-down") : null;
 const sortColumns = [
-  { key: "schedule", label: "Cron" },
-  { key: "timezone", label: "Timezone" },
+  { key: "schedule", label: "Schedule" },
   { key: "status", label: "Status" },
 ];
 const canCreate = list?.can.create ?? false;
@@ -152,26 +154,31 @@ const canCreate = list?.can.create ?? false;
         </div>
       ) : (
         <>
-          <TableWrap label="Tasks" class="nz-tasks-table nz-table-wrap--flush">
+          <TableWrap label="Tasks" class="nz-tasks-table">
             <thead>
               <tr>
                 <th scope="col" aria-sort={sortState("name")}><a class="nz-sort-link" href={sortHref("name")}>Name{arrow("name") && <Icon name={arrow("name") ?? "sort"} />}</a></th>
-                <th scope="col" class="nz-col-optional">Description</th>
                 <th scope="col" class="nz-col-optional">Runs on</th>
                 {sortColumns.map((column) => <th scope="col" class="nz-col-optional" aria-sort={sortState(column.key)}><a class="nz-sort-link" href={sortHref(column.key)}>{column.label}{arrow(column.key) && <Icon name={arrow(column.key) ?? "sort"} />}</a></th>)}
                 <th scope="col" class="nz-col-optional">Last run</th>
-                <th scope="col" class="nz-col-optional" aria-sort={sortState("created")}><a class="nz-sort-link" href={sortHref("created")}>Created{arrow("created") && <Icon name={arrow("created") ?? "sort"} />}</a></th>
-                <th scope="col" class="nz-tasks-actions-head">Actions</th>
+                <th scope="col" class="nz-tasks-actions-head"><span class="nz-visually-hidden">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {list.tasks.map((task) => (
                 <tr data-task-row={task.id}>
                   <td class="nz-task-name">
-                    <span class="nz-truncate">{task.name}</span>
-                  </td>
-                  <td class="nz-col-optional nz-cell-dim nz-task-description">
-                    <span class="nz-truncate" title={task.description || undefined}>{task.description || "-"}</span>
+                    <span class="nz-with-tip">
+                      <span class="nz-truncate" title={task.name}>{task.name}</span>
+                      <InfoTip label={`About ${task.name}`} size={12}>
+                        <span class="nz-infotip-facts">
+                          {task.description && <span class="nz-infotip-fact"><span class="nz-infotip-label">What it does</span><span class="nz-infotip-value">{task.description}</span></span>}
+                          <span class="nz-infotip-fact"><span class="nz-infotip-label">Runs</span><span class="nz-infotip-value">{task.scheduleText}, {task.timeZone} time</span></span>
+                          {task.nextRunText && <span class="nz-infotip-fact"><span class="nz-infotip-label">Next run</span><span class="nz-infotip-value">{task.nextRunText}</span></span>}
+                          <span class="nz-infotip-fact"><span class="nz-infotip-label">Created</span><span class="nz-infotip-value"><Time date={task.createdAt} format="full" now={now} /></span></span>
+                        </span>
+                      </InfoTip>
+                    </span>
                   </td>
                   <td class="nz-col-optional">
                     <span class="nz-task-place">
@@ -180,9 +187,8 @@ const canCreate = list?.can.create ?? false;
                     </span>
                   </td>
                   <td class="nz-col-optional">
-                    <span class="nz-code nz-cell-dim" title={[task.scheduleText, task.nextRunText ? `Next run: ${task.nextRunText}` : ""].filter(Boolean).join(". ")}>{task.cron}</span>
+                    <span class="nz-code nz-cell-dim">{task.cron}</span>
                   </td>
-                  <td class="nz-col-optional nz-cell-dim nz-truncate">{task.timeZone}</td>
                   <td class="nz-col-optional">
                     <span class="nz-task-status" data-enabled={task.enabled ? "true" : "false"}>{task.statusLabel}</span>
                   </td>
@@ -196,14 +202,13 @@ const canCreate = list?.can.create ?? false;
                       TASK_MESSAGES.never
                     )}
                   </td>
-                  <td class="nz-col-optional nz-cell-dim"><Time date={task.createdAt} format="full" now={now} /></td>
                   <td class="nz-cell-actions nz-tasks-actions-cell">
-                    <div class="nz-task-actions">
-                      <Button variant="ghost" data-task-history={task.id} data-task-name={task.name}>History</Button>
-                      <Button variant="ghost" data-task-run={task.id} data-task-name={task.name}>Run</Button>
-                      <Button variant="ghost" data-task-open="edit" data-task-id={task.id}>Edit</Button>
-                      <Button variant="ghost" data-task-delete={task.id} data-task-name={task.name}>Delete</Button>
-                    </div>
+                    <RowMenu id={`nz-task-menu-${task.id}`} label={`Actions for ${task.name}`}>
+                      <MenuItem icon="play" data-task-run={task.id} data-task-name={task.name}>Run now</MenuItem>
+                      <MenuItem icon="history" data-task-history={task.id} data-task-name={task.name}>History</MenuItem>
+                      <MenuItem icon="edit" data-task-open="edit" data-task-id={task.id}>Edit</MenuItem>
+                      <MenuItem icon="trash" danger data-task-delete={task.id} data-task-name={task.name}>Delete</MenuItem>
+                    </RowMenu>
                   </td>
                 </tr>
               ))}

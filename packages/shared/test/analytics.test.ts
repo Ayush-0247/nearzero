@@ -376,16 +376,15 @@ describe("which service each request went to (spec 32.33)", () => {
     }
   });
 
-  test("Last refreshed: the time, then how long ago", () => {
+  test("Last refreshed: the time, and how long ago only when it could be yesterday's", () => {
     const at = new Date(2026, 11, 11, 13, 42, 7);
     expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 42, 50))).toBe(
       "Last refreshed 1:42 PM",
     );
-    expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 45, 8))).toBe(
-      "Last refreshed 1:42 PM · 3 min ago",
-    );
-    expect(lastRefreshedText(at, new Date(2026, 11, 11, 15, 50, 0))).toBe(
-      "Last refreshed 1:42 PM · 2 hours ago",
+    expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 45, 8))).toBe("Last refreshed 1:42 PM");
+    expect(lastRefreshedText(at, new Date(2026, 11, 11, 15, 50, 0))).toBe("Last refreshed 1:42 PM");
+    expect(lastRefreshedText(at, new Date(2026, 11, 12, 13, 50, 0))).toBe(
+      "Last refreshed 24 hours ago",
     );
   });
 });

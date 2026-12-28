@@ -165,16 +165,15 @@ export function isAddressRequest(entry: Pick<RequestEntry, "host" | "fields">): 
 }
 
 /**
- * "Last refreshed 1:42 PM", and how long ago once it's a minute or more (spec 32.33). The time is
- * in `timeZone`, else in this machine's own zone.
+ * "Last refreshed 1:42 PM", or how many hours ago once that time could be yesterday's (spec 32.33,
+ * 66.15). The time is in `timeZone`, else in this machine's own zone.
  */
 export function lastRefreshedText(at: Date, now: Date, timeZone?: string): string {
   const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
-  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
-  if (minutes < 1) return `Last refreshed ${time}`;
-  if (minutes < 60) return `Last refreshed ${time} · ${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  return `Last refreshed ${time} · ${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const hours = Math.floor((now.getTime() - at.getTime()) / 3_600_000);
+  // The time alone says it for the last hours; an older one could be another day's.
+  if (hours < 12) return `Last refreshed ${time}`;
+  return `Last refreshed ${hours} hours ago`;
 }
 
 /**

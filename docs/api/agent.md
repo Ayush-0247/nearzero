@@ -29,6 +29,8 @@ interface SessionView {
   position: number;                // higher is nearer the top
   state: "idle" | "working" | "waiting";   // the row's working indicator
   outcome: "finished" | "failed" | "stopped" | "permission" | null;   // how the last answer ended; null while one runs and before the first (spec 62.6)
+  news: string | null;             // the last thing the Agent has for its author: an answer that ended, or a question (spec 62.6)
+  unread: boolean;                 // its author hasn't opened it since the last answer ended (spec 62.6); false in others'
   liveTurnId: string | null;       // the turn to follow while working or waiting
   lastMessageAt: string | null; createdAt: string;
 }
@@ -78,11 +80,12 @@ interface TurnView {
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /agent/sessions` | | `{ sessions: SessionView[] (yours, up to 50, by position, top first), shared: SessionView[] (others' shared sessions, up to 50, newest message first; for an owner every one of others' with a message in it), moreShared: boolean, everyChat: boolean (the viewer is an owner), limit: 50 }` |
-| `GET /agent/sessions/others?at=<time>&after=<session id>` | | `{ shared: SessionView[], more }`: the ones after that session, 50 at a time (spec 60.7). `at` is its `lastMessageAt`, or its `createdAt` without one; the session itself may be gone by then |
+| `GET /agent/sessions` | | `{ sessions: SessionView[] (yours, up to 50, by position, top first), shared: SessionView[] (others' shared sessions, up to 50, newest message first; for an owner every one of others' with a message in it), moreShared: boolean, people: { id, name }[] (everyone else whose chats you may read, by name; spec 61.1), everyChat: boolean (the viewer is an owner), limit: 50 }` |
+| `GET /agent/sessions/others?person=<person id>&at=<time>&after=<session id>` | | `{ shared: SessionView[], more }`: others' sessions you may read, newest message first, 50 at a time (spec 60.7). `person` keeps only that person's. `at` and `after` go together and give the ones after that session. `at` is its `lastMessageAt`, or its `createdAt` without one; the session itself may be gone by then |
 | `POST /agent/sessions` | `{}` | 201 `{ session }`: an empty chat |
 | `GET /agent/sessions/:id?before=<turnId>` | | `{ session, turns: TurnView[] (the newest 30, oldest first), more: boolean }`; `before` pages back |
 | `PATCH /agent/sessions/:id` | `{ title }` | `{ session }`. 1 to 80 characters on one line: "Enter a name for the session." / "Session names can be up to 80 characters." A title set here is never replaced by a generated one. |
+| `POST /agent/sessions/:id/read` | `{ news }` | `{ session }`: its author has that session's `news` on the screen, so it is no longer `unread` (spec 62.6). An older `news` changes nothing. Loading a session doesn't mark it read |
 | `POST /agent/sessions/:id/connected` | | `{ resumed: boolean }`: whether a Git account was connected since the chat showed its Connect buttons, in which case the waiting turn goes on with it (spec 62.2). The console asks every 4 seconds while those buttons show |
 | `POST /agent/sessions/:id/share` | `{ shared: boolean }` | `{ session, message: "Shared with workspace" \| "Only you can see this session now" \| "Only you and this workspace's owners can see this session now" }` |
 | `PUT /agent/sessions/order` | `{ seen: { id, position }[], order: string[] }` | `{ sessions }` (as the list). `seen` is the rows as the page has them, `order` the same ids in their new order (Move up, Move down, or a drag). The positions those rows hold are given out again in the new order, so a new session still lands on top and sessions beyond the 50 shown keep theirs. If any row's position changed meanwhile, or a row is gone or not yours: 409 "The sessions changed while you were moving them. Try again." |
@@ -118,7 +121,7 @@ Each event is `event: <type>`, `id: <turn id>:<seq>` and `data: <JSON>`. Every e
 | `status` | `{ kind: "thinking" \| "writing" \| "step" \| "stopping" \| "waiting", label }` | The live status line: "Thinking" (within 200 ms of sending), "Writing", the running step's present-tense label, "Stopping", or what a form waits for |
 | `text` | `{ delta }` | Answer words, in order. Deltas are joined; the whole is Markdown. Ids are already removed (`stripInternalIds`) |
 | `step.started` | `{ stepId, capability, label, target, startedAt }` | A row with a spinner: present-tense `label` ("Deploying"), `target` ("web on prod-1", "3 found"), never an id or a credential |
-| `step.finished` | `{ stepId, state: "succeeded" \| "failed" \| "not_found" \| "stopped" \| "needs_permission", label, target, reason, result, resultTruncated, durationMs }` | The row's final state: check, cross, dash, stop or lock. `not_found` means a name the action was given fits nothing the person can open: nothing was done, the Agent got what there is and goes on. `label` is past tense when it succeeded ("Deployed"). `reason` is set for failed, not-found, stopped and needs-permission rows (failed: up to 280 characters, shown under the row). `result` is the raw result (capped at 6,000 characters; fold after 14 lines or 1,600 characters) or null |
+| `step.finished` | `{ stepId, state: "succeeded" \| "failed" \| "not_found" \| "stopped" \| "needs_permission", label, target, reason, result, resultTruncated, durationMs, records? }` | The row's final state: check, cross, dash, stop or lock. `records` is what a listing found, for the chat to draw as a table (spec 66.3): `{ kind: "repositories", rows: { name, account, private, updatedAt }[], more }`. `not_found` means a name the action was given fits nothing the person can open: nothing was done, the Agent got what there is and goes on. `label` is past tense when it succeeded ("Deployed"). `reason` is set for failed, not-found, stopped and needs-permission rows (failed: up to 280 characters, shown under the row). `result` is the raw result (capped at 6,000 characters; fold after 14 lines or 1,600 characters) or null |
 | `permission.needed` | `{ stepId, policy, policyLabel, production, canAllow, message, settingsPath: "/dashboard/settings/agent-policies" }` | The card under the turn (spec 19.9). `canAllow` for owners and admins, never for `production` |
 | `form.requested` | `{ formId, form: FormRequest }` | Show a secure form or picker (below) |
 | `waiting` | `{ formId \| null, label }` | The turn waits for the person ("Waiting for the SSH key", "Waiting for admin to configure OpenRouter"). Waiting time is not counted in the footer |
@@ -160,7 +163,7 @@ type FormRequest =
   | { kind: "project_name"; label: "Project name"; suggestion: string | null }
   | { kind: "picker"; purpose: "provider" | "access" | "repository" | "branch" | "project" | "server" | "how_to_run" | "service" | "confirm" | "choice";   // choice: the Agent's own question
       title: string; options: { value: string; label: string; description?: string; icon?: string }[];
-      input?: { kind: "repository_link" | "project_name"; label: string; placeholder: string; button: string };   // a field under the options
+      input?: { kind: "repository_link" | "project_name"; label: string; placeholder: string; button: string; open?: string; suggestion?: string };   // a link: a field under the options; with `open`, behind that button beside them; a name: behind the New project button, with `suggestion` to start from (spec 66.4)
       searchable: boolean }                                                         // more than 8 options: a dropdown with search; up to 8: buttons
   | { kind: "project_delete"; project: { id; name }; summary: string;
       services: { line: string }[];                                                 // "name — type on server (environment)"

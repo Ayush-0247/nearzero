@@ -73,7 +73,6 @@
     position: relative;
     min-height: 20rem;
     overflow: auto;
-    border: 1px solid var(--nz-card-line);
     border-radius: 6px;
     background-color: var(--nz-panel);
     background-image: radial-gradient(
@@ -296,7 +295,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 10px 6px 10px 12px;
+    padding: 4px 0 10px;
     border-bottom: 1px solid var(--nz-line);
   }
 

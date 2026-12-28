@@ -25,7 +25,7 @@ Settings → **Backups** (page title "Backup destinations"), for people with des
 
 ## 17.3 Volume backups
 
-Where: an app's **Backups** tab, a Compose service's "Volume backups" section, and a Redis database's Backups tab.
+Where: an app's **Backups** tab and a Compose service's "Volume backups" section. (Redis backs up its data since [66](66-restore-and-quieter-pages.md) 66.8.)
 
 - **Volume list**: the named volumes mounted by this service (its saved mounts, its containers' mounts, and for Compose the volumes declared by its own file plus those its containers carry labels for). Never chosen by name prefix. The section says which volumes it found; none: guidance on adding a volume mount.
 - **Add schedule**: Volume, Destination (one or several, 59.5), Folder, Schedule (preset or 5-field cron with the syntax of 12.2, server time zone), Keep, and "Stop the service while copying" (for consistent copies; for Compose refused when it can't tell which inner service uses the volume).

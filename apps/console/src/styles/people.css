@@ -105,9 +105,7 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 6px 8px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
+    padding: 4px 0;
     cursor: pointer;
   }
 
@@ -123,31 +121,11 @@
     min-width: 0;
   }
 
-  .nz-choice:has(input:checked) {
-    border-color: var(--nz-line-strong);
-    background: var(--nz-muted);
-  }
-
-  /* Dusk marks the chosen one with a blue edge on the neutral fill (spec 21.13). */
-  :root[data-theme="dusk"] .nz-choice:has(input:checked) {
-    border-color: rgb(123 155 255 / 0.45);
-  }
-
   .nz-choice-extra {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     padding-left: 30px;
-  }
-
-  .nz-confirm {
-    padding: 8px;
-    border: 1px solid color-mix(in srgb, var(--nz-danger) 35%, transparent);
-    border-radius: 6px;
-  }
-
-  .nz-confirm .nz-dialog-foot {
-    margin-top: 8px;
   }
 
   /* ---------- Avatars ---------- */
@@ -500,55 +478,17 @@
     padding: 28px 16px;
   }
 
-  .nz-policy-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-    gap: 12px;
+  /* Who has a role or a policy: names at the right of its row, cut where the row ends. */
+  .nz-access-holders {
+    max-width: 16rem;
   }
 
-  .nz-policy-card {
+  .nz-access-rows .nz-fold-actions {
     display: flex;
-    flex-direction: column;
+    margin-left: auto;
+    align-items: center;
     gap: 8px;
     min-width: 0;
-    padding: 11px 12px 10px;
-  }
-
-  .nz-policy-name {
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-  }
-
-  .nz-policy-card .nz-policy-desc {
-    margin-top: 1px;
-  }
-
-  .nz-policy-holders {
-    padding-top: 6px;
-    border-top: 1px solid var(--nz-line);
-  }
-
-  .nz-policy-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  /* Phones: Edit and Delete under the description. */
-  @media (max-width: 639.98px) {
-    .nz-policy-head {
-      flex-direction: column;
-    }
-  }
-
-  .nz-policy-desc {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
   }
 
   .nz-policy-facts {
@@ -882,7 +822,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 16px 20px;
   }
 
   .nz-key-head {
@@ -898,6 +837,10 @@
     font-size: 13px;
     line-height: 18px;
     font-weight: 600;
+  }
+
+  .nz-key-head > .nz-key-get {
+    margin-left: auto;
   }
 
   .nz-key-head .nz-pill {
@@ -1053,10 +996,6 @@
   .nz-agent-policies {
     display: flex;
     flex-direction: column;
-  }
-
-  .nz-agent-group {
-    padding: 14px 20px 2px;
   }
 
   .nz-agent-group-title {

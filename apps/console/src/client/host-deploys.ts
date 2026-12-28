@@ -47,8 +47,8 @@ async function turnOn(button: HTMLElement): Promise<void> {
   }
 }
 
-async function follow(input: HTMLInputElement, choice: HTMLFieldSetElement): Promise<void> {
-  const on = input.value === "on";
+async function follow(choice: HTMLSelectElement): Promise<void> {
+  const on = choice.value === "on";
   choice.disabled = true;
   try {
     const { message } = await turn(on);
@@ -56,8 +56,7 @@ async function follow(input: HTMLInputElement, choice: HTMLFieldSetElement): Pro
     await refreshPage();
     showToast(message, { tone: "success" });
   } catch (error) {
-    // As it was: the other of the two.
-    for (const other of choice.querySelectorAll("input")) other.checked = other !== input;
+    choice.value = on ? "off" : "on";
     showToast(asApiError(error).message, { tone: "error", persist: true });
   } finally {
     choice.disabled = false;
@@ -70,8 +69,9 @@ export function initHostDeploys(): void {
     if (button) void turnOn(button);
   });
   document.addEventListener("change", (event) => {
-    const input = event.target as Element | null;
-    const choice = input?.closest<HTMLFieldSetElement>("[data-host-deploys]");
-    if (choice && input instanceof HTMLInputElement) void follow(input, choice);
+    const choice = event.target;
+    if (choice instanceof HTMLSelectElement && choice.matches("[data-host-deploys]")) {
+      void follow(choice);
+    }
   });
 }

@@ -77,6 +77,8 @@ These change the look in 19.4 and 21.10 for the chat only. The rest of the conso
 
 ## 35.3 The Analytics filters (rewritten 2026-12-14)
 
+Since [66](66-restore-and-quieter-pages.md) 66.15 the switch between Overview and Requests is on this line too, small and to the right of the search, and on phones the search shares its line with it.
+
 The owner found the filters wrapping over three lines at a 1000px window and asked for one line: the time and dates under one dropdown with a custom choice, Refresh as an icon, the rest under a Filters dropdown, and a way to clear the filters.
 
 - **Title row:** "Analytics" with "Recording requests" (or "Request logging is off") on the left; on the right "Last refreshed 1:42 PM" in small grey text (32.33), Refresh and Settings.

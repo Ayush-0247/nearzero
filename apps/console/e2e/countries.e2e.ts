@@ -630,9 +630,11 @@ describe("countries in the request log (spec 32.20)", () => {
         const codes = width >= 640 && width < 1280;
         for (const row of ROWS) {
           const cell = cells.find((item) => item.client === row.client);
-          // Phones name the country on the row's second line (spec 51.3).
+          // Phones have the flag and the code on the row's second line (spec 51.3, 66.15).
           if (width < 640) {
-            expect(cell?.meta, `${where} ${row.client}`).toContain(row.name);
+            expect(cell?.meta, `${where} ${row.client}`).toContain(
+              row.code ? `${row.flag} ${row.code}` : row.name,
+            );
             continue;
           }
           expect(cell, `${where} ${row.client}`).toMatchObject({
@@ -666,11 +668,13 @@ describe("countries in the request log (spec 32.20)", () => {
             shown: true,
             inside: true,
           });
-        // The toolbar (spec 35.3): the search, the time button and Filters on one line; on
-        // phones the search has a line of its own and the buttons share the next.
+        // The toolbar (spec 35.3, 66.15): the search, the small view switch, the time button and
+        // Filters on one line; on phones the switch stays beside the search and the buttons share
+        // the next.
         const toolbar = await toolbarGeometry(page);
         expect(toolbar.names, where).toEqual([
           "search",
+          "OverviewRequests",
           expect.stringMatching(/^Time range: ?Last 24 hours$/),
           "Filters",
         ]);
@@ -727,6 +731,7 @@ describe("countries in the request log (spec 32.20)", () => {
         const narrowedBar = await toolbarGeometry(page);
         expect(narrowedBar.names, where).toEqual([
           "search",
+          "OverviewRequests",
           expect.stringMatching(/^Time range: ?Last 24 hours$/),
           expect.stringMatching(/^Filters ?1 in use$/),
           "Clear filters",

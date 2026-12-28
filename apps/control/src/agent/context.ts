@@ -4,6 +4,7 @@ import {
   type AgentPolicySwitches,
   type FormRequest,
   type PickerPurpose,
+  type StepRecords,
 } from "@nearzero/shared";
 import type { WorkspaceActor } from "../http/actor.ts";
 import type { ControlServices } from "../services.ts";
@@ -39,7 +40,8 @@ export interface AgentContext {
   sessionKeys: Set<string>;
   /** Deploys requested in this request, by service (the deploy cap, spec 19.6). */
   deploys: Record<string, number>;
-  /** Replaces the live status line while a long step runs ("Following web · 40s"). */
+  /** Replaces the live status line while a long step runs ("Following web"), without a time: the
+   *  page has its own. */
   status(label: string): void;
   /** A row of its own inside a capability (each service of a project delete). */
   subStep(label: string, target: string): SubStep;
@@ -193,6 +195,8 @@ export interface CapabilityOutcome {
   result: unknown;
   /** The row's raw result, when it should differ from `result`. */
   display?: string;
+  /** What it found, as a table in the chat (spec 66.3). */
+  records?: StepRecords;
   /** What the step touched, so viewers of a shared session see only what they may (G6). */
   refs?: AccessRef[];
   /** Marks the row failed with this reason; the model still gets `result`. */

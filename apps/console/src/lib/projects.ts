@@ -252,50 +252,11 @@ export function servicePortFact(service: Pick<ServiceView, "settings">): string 
 export const SERVICE_PORT_HINT =
   "Leave it empty to use your PORT variable, or the port the image declares.";
 
-const BUILD_LABELS: Record<string, string> = {
-  dockerfile: "Dockerfile",
-  railpack: "Railpack",
-  nixpacks: "Nixpacks",
-  heroku: "Heroku buildpacks",
-  paketo: "Paketo buildpacks",
-  static: "Static",
-};
-
-/**
- * The canvas card's detail row (spec 5.2, 21.10): apps show "Framework" (the framework, or else
- * the language, their last deploy's build found; else what builds them, "Docker" for an image,
- * else "Unknown"); other services show "Runtime"
- * with their container's app name.
- */
-export function canvasDetail(
-  service: Pick<ServiceView, "kind" | "settings"> & {
-    appName?: string;
-    deploy?: ServiceView["deploy"];
-  },
-): {
-  label: "Framework" | "Runtime";
-  value: string;
-} {
-  if (service.kind === "application") {
-    const last = service.deploy?.last;
-    if (last?.framework) return { label: "Framework", value: last.framework };
-    const build = (service.settings.build as { type?: unknown } | undefined)?.type;
-    const buildLabel = typeof build === "string" ? BUILD_LABELS[build] : undefined;
-    if (buildLabel) return { label: "Framework", value: buildLabel };
-    if (applicationSource(service)) return { label: "Framework", value: "Docker" };
-    const builtWith = last?.builder ? BUILD_LABELS[last.builder] : undefined;
-    if (builtWith) return { label: "Framework", value: builtWith };
-    return { label: "Framework", value: "Unknown" };
-  }
-  if (service.appName) return { label: "Runtime", value: service.appName };
-  if (service.kind === "compose") {
-    return { label: "Runtime", value: composeFormat(service) === "stack" ? "Stack" : "Compose" };
-  }
-  const image = service.settings.image;
-  return {
-    label: "Runtime",
-    value: typeof image === "string" && image ? image : SERVICE_KIND_LABELS[service.kind],
-  };
+/** The framework, or else the language, an app's last deploy found; null when none is known. */
+export function appFramework(
+  service: Pick<ServiceView, "kind"> & { deploy?: ServiceView["deploy"] },
+): string | null {
+  return service.kind === "application" ? (service.deploy?.last?.framework ?? null) : null;
 }
 
 export function composeFormat(service: Pick<ServiceView, "settings">): "compose" | "stack" {

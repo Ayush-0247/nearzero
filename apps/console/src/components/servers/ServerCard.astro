@@ -42,7 +42,7 @@ const fill = JSON.stringify({
 });
 ---
 
-<article class="nz-card nz-server-card" data-server-card={server.id} data-readiness={server.readiness} data-server={JSON.stringify(server)}>
+<article class="nz-tile nz-server-card" data-server-card={server.id} data-readiness={server.readiness} data-server={JSON.stringify(server)}>
   <div class="nz-server-card-head">
     <button type="button" class="nz-server-name nz-truncate" title={model.title} data-server-details={server.id} data-server-title>{server.name}</button>
     <span class="nz-server-state" data-status={model.tone} data-server-badge>{model.label}</span>

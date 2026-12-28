@@ -80,6 +80,8 @@ describe("restore tests and new databases (spec 53)", () => {
     expect(restoreTestFound("database", "mongodb", 1, 2 * mb)).toBe("1 collection, 2.0 MB");
     expect(restoreTestFound("volume", "application", 12_345, 2 * mb)).toBe("12,345 files, 2.0 MB");
     expect(restoreTestFound("database", "libsql", null, 2 * mb)).toBe("2.0 MB");
+    expect(restoreTestFound("database", "redis", 1, 2 * mb)).toBe("1 key, 2.0 MB");
+    expect(restoreTestFound("volume", "redis", 3, 2 * mb)).toBe("3 files, 2.0 MB");
   });
 
   test("the name offered for a new database never outgrows a service's name", () => {
@@ -215,6 +217,14 @@ describe("folders, file names and prefixes (spec 08 8.3, 17.3)", () => {
     expect(isBackupFileName("2026-11-25T03-00-00.sql.gz", "mysql")).toBe(true);
     expect(isBackupFileName("2026-11-25T03-00-00.sql.gz", "volume")).toBe(false);
     expect(isBackupFileName("notes.txt")).toBe(false);
+    // Redis: snapshots, and the copies of its volume older versions made (66.8).
+    expect(backupFileName(at, "redis", false, "data")).toBe("2026-11-25T03-00-00.rdb.gz");
+    expect(isBackupFileName("2026-11-25T03-00-00.rdb.gz", "redis")).toBe(true);
+    expect(isBackupFileName("2026-11-25T03-00-00.rdb.gz", "postgres")).toBe(false);
+    expect(isBackupFileName("2026-11-25T03-00-00.rdb.gz", "volume")).toBe(false);
+    expect(isBackupFileName("cache-1-data-2026-11-25T03-00-00.tar.gz", "redis")).toBe(true);
+    expect(isBackupFileName("cache-1-data-2026-11-25T03-00-00-123Z.tar", "redis")).toBe(true);
+    expect(isBackupFileName("2026-11-25T03-00-00.sql.gz", "redis")).toBe(false);
     // 0.1.x's names (R2-06, R3-44): milliseconds and Z, .bson.gz, <volume>-<time>.tar.
     expect(isBackupFileName("2026-11-25T03-00-00-123Z.sql.gz", "postgres")).toBe(true);
     expect(isBackupFileName("2026-11-25T03-00-00-123Z.sql.gz", "libsql")).toBe(true);

@@ -7,6 +7,7 @@ import Dialog from "../ui/Dialog.astro";
 import EmptyState from "../ui/EmptyState.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import Glide from "../ui/Glide.astro";
 import LabelTip from "../ui/LabelTip.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
@@ -47,13 +48,13 @@ const gitUsersText = (key: SshKeyRecord): string =>
       </EmptyState>
     </div>
   ) : (
-    <TableWrap label="SSH keys" class="nz-table-wrap--flush nz-ssh-keys-table">
+    <TableWrap label="SSH keys" class="nz-ssh-keys-table">
       <thead>
         <tr>
           <th scope="col">Name</th>
           <th scope="col">Description</th>
           <th scope="col">Created</th>
-          <th scope="col" class="nz-col-actions">Actions</th>
+          <th scope="col" class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
         </tr>
       </thead>
       <tbody>
@@ -68,7 +69,7 @@ const gitUsersText = (key: SshKeyRecord): string =>
               <td>
                 <span class="font-medium nz-block nz-truncate" title={`${key.type === "rsa" ? "RSA" : "ED25519"} · ${key.fingerprint}`}>{key.name}</span>
               </td>
-              <td class="nz-dim"><span class="nz-block whitespace-normal break-words">{key.description}</span></td>
+              <td class="nz-dim"><Glide text={key.description ?? ""} /></td>
               <td class="nz-dim" title={fullDate(new Date(key.createdAt))}>{relativeTime(new Date(key.createdAt), now)}</td>
               <td class="nz-col-actions">
                 {!canManage && (

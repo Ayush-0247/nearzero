@@ -6,6 +6,7 @@ import {
   stripInternalIds,
   type TurnState,
 } from "@nearzero/shared/browser";
+import { readRecords } from "./repositories.ts";
 import type {
   PermissionCard,
   PersonMessage,
@@ -182,6 +183,7 @@ export function applyEvent(
         reason: typeof data.reason === "string" ? data.reason : null,
         result: typeof data.result === "string" ? data.result : null,
         resultTruncated: data.resultTruncated === true,
+        records: readRecords(data.records),
         durationMs: typeof data.durationMs === "number" ? data.durationMs : null,
       };
       return { ...base, parts: setStep(base.parts, step) };

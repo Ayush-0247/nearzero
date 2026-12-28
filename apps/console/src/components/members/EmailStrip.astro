@@ -5,6 +5,8 @@ import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import FormError from "../ui/FormError.astro";
 import InfoTip from "../ui/InfoTip.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
 import EmailFields from "./EmailFields.astro";
 
 /**
@@ -48,14 +50,16 @@ const about = [
   {
     settings.canManage && (
       <div class="nz-email-strip-actions">
-        {saved && (
-          <Button variant="ghost" data-dialog-open="nz-email-remove">
-            Remove
+        {saved ? (
+          <RowMenu id="nz-email-menu" label="Actions for invitation emails">
+            <MenuItem icon="edit" data-dialog-open="nz-email-dialog">{manageLabel}</MenuItem>
+            <MenuItem icon="trash" danger data-dialog-open="nz-email-remove">Remove</MenuItem>
+          </RowMenu>
+        ) : (
+          <Button variant="outline" data-dialog-open="nz-email-dialog">
+            {manageLabel}
           </Button>
         )}
-        <Button variant="outline" data-dialog-open="nz-email-dialog">
-          {manageLabel}
-        </Button>
       </div>
     )
   }

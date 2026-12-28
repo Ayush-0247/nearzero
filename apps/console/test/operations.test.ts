@@ -736,9 +736,7 @@ describe("domains (spec 10)", () => {
     expect(serviceLine(entry({ service: null }))).toBe("Not connected");
     const now = new Date("2026-11-25T09:09:00.000Z");
     expect(refreshedLabel(null, now, "UTC")).toBe("Not refreshed yet");
-    expect(refreshedLabel("2026-11-25T09:05:00.000Z", now, "UTC")).toBe(
-      "Last refreshed 9:05 AM · 4 min ago",
-    );
+    expect(refreshedLabel("2026-11-25T09:05:00.000Z", now, "UTC")).toBe("Last refreshed 9:05 AM");
   });
 
   test("the servers' DNS reads at a glance, what needs something first (spec 39)", () => {

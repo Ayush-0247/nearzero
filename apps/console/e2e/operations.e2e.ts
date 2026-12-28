@@ -1077,12 +1077,12 @@ describe("deploys, domains, servers and deployments, end to end", () => {
             const actions = cells.actions;
             if (!dns || !https || !hostname || !service || !actions) continue;
             if (width >= 1280) {
-              expect(measured.headers).toEqual(["Hostname", "Service", "DNS", "HTTPS", "Actions"]);
+              expect(measured.headers).toEqual(["Hostname", "Service", "DNS", "HTTPS", ""]);
               if (!(dns.right <= https.left && dns.top === https.top))
                 found.push(`${label}: DNS and HTTPS aren't side by side`);
             } else if (width >= 640) {
               // DNS and HTTPS share one column, headed "Status", one under the other.
-              expect(measured.headers).toEqual(["Hostname", "Service", "Status", "Actions"]);
+              expect(measured.headers).toEqual(["Hostname", "Service", "Status", ""]);
               if (!(dns.left === https.left && dns.bottom <= https.top))
                 found.push(`${label}: DNS isn't over HTTPS in one column`);
             } else {
@@ -1308,13 +1308,8 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.goto(`${base}/deployments`, { waitUntil: "load" });
     const row = page.locator("[data-deployment-row]", { hasText: "web" }).first();
     await row.waitFor();
-    // The status pill, with "Current" beside it on the serving deployment (spec 21.14).
-    expect(
-      await row.locator("[data-status-cell] .nz-pill:not(.nz-deploy-current)").textContent(),
-    ).toBe("Active");
-    expect(await row.locator("[data-status-cell] .nz-deploy-current").textContent()).toBe(
-      "Current",
-    );
+    // Active is the one serving visitors; nothing says it a second time (66.15).
+    expect(await row.locator("[data-status-cell] .nz-pill").allTextContents()).toEqual(["Active"]);
     expect(await page.locator("[data-deployments-total]").textContent()).toBe("1 total");
     await row.locator("a").first().click();
     await page.waitForURL(/\/deployments\/[^/]+$/, { waitUntil: "commit" });

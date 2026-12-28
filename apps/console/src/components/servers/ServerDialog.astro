@@ -25,6 +25,7 @@ import ControlAddress from "./ControlAddress.astro";
  *   setup and runner fields and the description in titled groups,
  *   with the runner's update after an upgrade and Update runner (32.25), the app address card
  *   (32.3) and the daily Docker cleanup with Clean up now (36);
+ * - Services: what runs on the server, each opening its own page (62.9, 66.12);
  * - Monitoring: how busy the server is, its history and its alerts (14.2);
  * - Checks: the setup validation and Check again;
  * - Security: the server's security updates (spec 46.3: where it stands first, with the one
@@ -90,11 +91,6 @@ const { domainsHref } = Astro.props;
           </div>
           <dl class="nz-details-fields" data-sd-fields="connection"></dl>
         </section>
-        <section class="nz-sd-group" aria-labelledby="nz-sd-services-title" data-sd-services-group hidden>
-          <h3 class="nz-sd-group-title" id="nz-sd-services-title">Services <span class="nz-dim" data-sd-services-count></span></h3>
-          <ul class="nz-sd-services" data-sd-services></ul>
-          <p class="nz-small nz-dim" data-sd-services-empty hidden>Nothing runs on this server yet.</p>
-        </section>
         <section class="nz-sd-group" aria-labelledby="nz-sd-status-title">
           <div class="nz-sd-group-head">
             <h3 class="nz-sd-group-title" id="nz-sd-status-title">Setup and runner</h3>
@@ -133,6 +129,12 @@ const { domainsHref } = Astro.props;
           <Switch id="nz-details-cleanup" label="Daily Docker cleanup" description={DOCKER_CLEANUP_TEXT} data-cleanup-switch disabled />
           <p class="nz-small nz-dim" data-cleanup-last></p>
         </section>
+      </section>
+
+      <section role="tabpanel" id="nz-sd-panel-services" aria-labelledby="nz-sd-tab-services" tabindex="0" class="nz-sd-panel" data-sd-panel="services" hidden>
+        <ul class="nz-sd-services" data-sd-services aria-label="Services on this server"></ul>
+        <p class="nz-dim" data-sd-services-empty hidden>Nothing runs on this server yet.</p>
+        <p class="nz-dim" data-sd-services-error role="alert" hidden>The services on this server couldn't be loaded. Close this window and open it again.</p>
       </section>
 
       <section role="tabpanel" id="nz-sd-panel-monitoring" aria-labelledby="nz-sd-tab-monitoring" tabindex="0" class="nz-sd-panel" data-sd-panel="monitoring" hidden>

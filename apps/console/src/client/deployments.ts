@@ -54,9 +54,6 @@ function updateRow(row: HTMLElement, deployment: DeploymentView): void {
       ?.toggleAttribute("hidden", !deployment.running && deployment.durationMs === null);
   }
   if (deployment.startedAt) row.dataset.started = deployment.startedAt;
-  // "Current" marks the live deploy only: a newer one going live turns this one into
-  // "Previous version" (a deploy that goes live reloads the page, which adds its own).
-  if (deployment.status !== "active") row.querySelector(".nz-deploy-current")?.remove();
 }
 
 function tickDurations(page: HTMLElement): void {

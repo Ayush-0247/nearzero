@@ -1,5 +1,5 @@
 import { navigate, type TransitionBeforePreparationEvent } from "astro:transitions/client";
-import { keepsTyping } from "./api.ts";
+import { keepsTyping, setLeaving } from "./api.ts";
 import { closeOpenSheets, openDialog } from "./dialogs.ts";
 import { addFloating } from "./layers.ts";
 import { takePrefetched } from "./prefetch.ts";
@@ -161,6 +161,7 @@ export function initNavigation(): void {
     closeOpenSheets();
     startProgress();
     if (!keepsTyping(preparation.to)) lockPage();
+    setLeaving(href === location.href ? null : preparation.signal);
 
     const prefetched =
       !preparation.formData && preparation.navigationType !== "traverse"
@@ -175,6 +176,7 @@ export function initNavigation(): void {
           timedOut = true;
           if (id !== navigationCount) return;
           // Leave this navigation pending forever: the next one (Retry or any link) replaces it.
+          setLeaving(null);
           finishProgress();
           unlockPage();
           showToast("This page is taking too long to load.", {

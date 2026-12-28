@@ -15,19 +15,30 @@ interface Props {
   info?: string;
   open?: boolean;
   danger?: boolean;
+  /** The title's level, when the fold sits under a section's own heading. */
+  heading?: "h2" | "h3";
   id?: string;
   class?: string;
   [attribute: `data-${string}`]: string | boolean | undefined;
 }
 
-const { title, info, open = false, danger = false, id, class: className, ...rest } = Astro.props;
+const {
+  title,
+  info,
+  open = false,
+  danger = false,
+  heading: Heading = "h2",
+  id,
+  class: className,
+  ...rest
+} = Astro.props;
 const headingId = id ? `${id}-title` : undefined;
 ---
 
 <details class:list={["nz-fold", danger && "nz-fold--danger", className]} open={open} id={id} {...rest}>
   <summary class="nz-fold-head">
     <Icon name="chevron-right" class="nz-fold-chevron" size={14} />
-    <h2 class="nz-fold-title" id={headingId}>{title}</h2>
+    <Heading class="nz-fold-title" id={headingId}>{title}</Heading>
     {
       info && (
         <InfoTip label={`About ${title}`} text={info} size={12} class="nz-fold-info" />

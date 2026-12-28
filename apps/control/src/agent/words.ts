@@ -116,6 +116,8 @@ function pickerAnswer(form: Picker, text: string): AgentFormAnswer | null {
     const option = chosenOption(form.options, text) ?? chosenByPlace(form.options, text);
     if (option && !/\bnew\b/i.test(text)) return chose(option);
     if (/^(?:(?:a|the)\s+)?new\s+(?:project|one)$/i.test(plain(text))) {
+      const name = form.input?.suggestion;
+      if (name) return { outcome: "typed", text: name };
       const fresh = form.options.find((item) => item.value.startsWith("new"));
       return fresh ? chose(fresh) : null;
     }

@@ -1,4 +1,6 @@
 ---
+import InfoTip from "../ui/InfoTip.astro";
+
 /**
  * One line of Settings → Sign-in & security (spec 49.2): what it is, how it stands, and at the
  * right the button that changes it. Details open on the status itself (`InfoTip` with a
@@ -6,15 +8,17 @@
  */
 interface Props {
   label: string;
+  /** What it means, on an ⓘ beside the label. */
+  info?: string;
 }
 
-const { label } = Astro.props;
+const { label, info } = Astro.props;
 const hasAction = Astro.slots.has("action");
 const action = hasAction ? (await Astro.slots.render("action")).trim() : "";
 ---
 
 <div class="nz-sec-fact">
-  <dt>{label}</dt>
+  <dt>{info ? <span class="nz-with-tip">{label}<InfoTip label={`About ${label.toLowerCase()}`} text={info} size={12} /></span> : label}</dt>
   <dd>
     <span class="nz-sec-value"><slot /></span>
     {action && <span class="nz-sec-action" set:html={action} />}

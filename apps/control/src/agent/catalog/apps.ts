@@ -762,7 +762,7 @@ export const addMount = defineCapability({
   name: "add_mount",
   area: "applications",
   description:
-    "Add a mount to an app: a named volume, a bind mount of a host path, or a file path. File contents are never accepted here (they may be secret): a file mount is created empty and the person fills it in on the service's Advanced tab.",
+    "Add a mount to an app: a named volume, a bind mount of a host path, or a file path. File contents are never accepted here (they may be secret): a file mount is created empty and the person fills it in on the service's Advanced tab. An app with a bind mount runs only after an owner or administrator of the workspace deployed it once.",
   input: z.object({
     ...serviceInput,
     type: z.enum(["volume", "bind", "file"]),
@@ -866,13 +866,13 @@ export const requestVariables = defineCapability({
         form: {
           kind: "variables",
           service: { id: service.id, name: service.name },
-          reason: `${input.reason} Values go straight to Nearzero; the Agent never sees them.`,
+          reason: input.reason,
           names,
           saveTo: `/api/v1/services/${service.id}/variables`,
           deploys: deploy,
           deployLabel: deploy ? "Deploy" : "Save",
           skipLabel: deploy ? "Deploy without them" : "Go on without them",
-          hint: "Saved to the service. The Agent only learns the names.",
+          hint: "Values are saved on the service. The Agent only learns the names, never the values.",
         },
         waitLabel: "Waiting for the variables",
         context: { serviceId: service.id, serviceName: service.name, names, deploy },

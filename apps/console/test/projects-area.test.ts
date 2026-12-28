@@ -21,7 +21,6 @@ import {
   repositoryName,
 } from "../src/lib/new-application.ts";
 import {
-  canvasDetail,
   databaseSettings,
   domainStatus,
   NO_SERVER_MESSAGE,
@@ -387,55 +386,6 @@ describe("services on the Overview (spec 05 5.2)", () => {
     expect(onCanvas(service({ status: "failed" }))).toBe(false);
     expect(onCanvas(service({ status: "running" }))).toBe(true);
     expect(onCanvas(service({ status: "stopped" }))).toBe(true);
-  });
-
-  test("Framework for apps, Runtime (the container's app name) for the rest", () => {
-    const built = (framework: string | null, builder: string | null, settings = {}) =>
-      canvasDetail(
-        service({
-          settings,
-          deploy: {
-            last: {
-              id: "d1",
-              status: "active",
-              statusLabel: "Active",
-              succeeded: true,
-              title: "Deploy",
-              commit: null,
-              shortCommit: null,
-              branch: null,
-              framework,
-              builder,
-              finishedAt: null,
-            },
-            inProgress: null,
-          },
-        }),
-      );
-    // What the last deploy's build found, else what built it (60.10).
-    expect(built("Express", "railpack")).toEqual({ label: "Framework", value: "Express" });
-    expect(built(null, "dockerfile", { build: { type: "automatic" } }).value).toBe("Dockerfile");
-    expect(built(null, "image", { source: { type: "image", image: "nginx" } }).value).toBe(
-      "Docker",
-    );
-    expect(canvasDetail(service({ settings: { build: { type: "dockerfile" } } })).value).toBe(
-      "Dockerfile",
-    );
-    expect(
-      canvasDetail(service({ settings: { source: { type: "image", image: "nginx" } } })).value,
-    ).toBe("Docker");
-    expect(canvasDetail(service({ settings: { build: { type: "automatic" } } })).value).toBe(
-      "Unknown",
-    );
-    expect(
-      canvasDetail(service({ kind: "postgres", appName: "shop-db-x1y2z3", settings: {} })),
-    ).toEqual({ label: "Runtime", value: "shop-db-x1y2z3" });
-    expect(
-      canvasDetail(service({ kind: "postgres", appName: "", settings: { image: "postgres:18" } })),
-    ).toEqual({ label: "Runtime", value: "postgres:18" });
-    expect(
-      canvasDetail(service({ kind: "compose", appName: "", settings: { format: "stack" } })).value,
-    ).toBe("Stack");
   });
 
   test("a domain's card says Live only while its service answers there (60.10)", () => {

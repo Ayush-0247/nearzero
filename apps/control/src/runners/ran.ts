@@ -108,6 +108,12 @@ export class RanLately {
     this.#targets.get(target)?.delete(id);
   }
 
+  /** What ran there by the last report, without what was stopped since; null before the first. */
+  known(target: string): RestartContainer[] | null {
+    const known = this.#targets.get(target);
+    return known ? [...known.values()].map((entry) => entry.item) : null;
+  }
+
   /** Nearzero starts it (again). */
   started(id: string): void {
     this.#stopped.delete(id);

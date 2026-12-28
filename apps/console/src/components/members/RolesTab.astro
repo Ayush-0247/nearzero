@@ -1,19 +1,22 @@
 ---
 import { EVERYDAY_RIGHT_KEYS } from "@nearzero/shared";
 import {
-  holdersSummary,
+  holderNames,
   roleExtrasText,
   rolePermissionsText,
   roleServicesText,
 } from "../../lib/access-text.ts";
 import type { Member, WorkspaceRole } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
+import Fold from "../ui/Fold.astro";
 import InfoTip from "../ui/InfoTip.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
 
 /**
- * The roles on Members & access → Roles and access (spec 51.9, 60.5, 61.3): one card per role,
- * the three every workspace has first, each with what it lets people do, what it adds, and who
- * has it. The cards look like the access policies' below them.
+ * The roles on Members & access → Roles and access (spec 51.9, 60.5, 61.3, 66.15): one row per
+ * role, the three every workspace has first, with who has it. A row opens on what the role lets
+ * people do and what it adds. The access policies' rows below look the same.
  */
 interface Props {
   roles: WorkspaceRole[];
@@ -56,65 +59,57 @@ const builtIn = [
 
 <section class="nz-access-part" aria-labelledby="nz-roles-heading" data-roles>
   <div class="nz-policies-intro">
-    <div>
+    <span class="nz-with-tip">
       <h2 id="nz-roles-heading" class="nz-subtitle">Roles <span class="nz-count">{builtIn.length + roles.length}</span></h2>
-      <p class="nz-dim">What someone may do. Everyone has one role.</p>
-    </div>
+      <InfoTip label="About roles" size={12} text="What someone may do. Everyone has one role." />
+    </span>
     {canManage && <Button variant="primary" data-role-new>New role</Button>}
   </div>
-  <div class="nz-policy-grid">
+  <div class="nz-folds nz-access-rows">
     {
       builtIn.map((role) => (
-        <article class="nz-card nz-policy-card" aria-labelledby={`nz-role-card-${role.id}`}>
-          <div class="nz-policy-head">
-            <div class="min-w-0">
-              <h3 id={`nz-role-card-${role.id}`} class="nz-policy-name">{role.name}</h3>
-              <p class="nz-dim nz-policy-desc">{role.text}</p>
-            </div>
-          </div>
+        <Fold title={role.name} heading="h3" info={role.text}>
+          <span slot="actions" class="nz-dim nz-truncate nz-access-holders">{holderNames(role.people)}</span>
           <dl class="nz-policy-facts">
             <dt>Services</dt>
             <dd>{role.services}</dd>
             <dt>Also</dt>
             <dd>{role.extras}</dd>
           </dl>
-          <p class="nz-dim nz-policy-holders">{holdersSummary(role.people)}</p>
-        </article>
+        </Fold>
       ))
     }
     {
       roles.map((role) => (
-        <article class="nz-card nz-policy-card" aria-labelledby={`nz-role-card-${role.id}`} data-role-row={role.id}>
-          <div class="nz-policy-head">
-            <div class="min-w-0">
-              <span class="nz-with-tip">
-                <h3 id={`nz-role-card-${role.id}`} class="nz-policy-name nz-truncate" title={role.name}>{role.name}</h3>
-                <InfoTip label={`About ${role.name}`} size={12} text={rolePermissionsText(role.permissions)} />
-              </span>
-              {role.description && <p class="nz-dim nz-policy-desc">{role.description}</p>}
-            </div>
+        <Fold
+          title={role.name}
+          heading="h3"
+          info={[role.description, rolePermissionsText(role.permissions)].filter(Boolean).join(" ")}
+          data-role-row={role.id}
+        >
+          <Fragment slot="actions">
+            <span class="nz-dim nz-truncate nz-access-holders">{holderNames(role.holders)}</span>
             {canManage && (
-              <div class="flex gap-1">
-                <Button variant="outline" data-role-edit={role.id} aria-label={`Edit ${role.name}`}>Edit</Button>
-                <Button
-                  variant="ghost"
+              <RowMenu id={`nz-role-menu-${role.id}`} label={`Actions for ${role.name}`}>
+                <MenuItem icon="edit" data-role-edit={role.id}>Edit</MenuItem>
+                <MenuItem
+                  icon="trash"
+                  danger
                   data-dialog-open="nz-role-delete"
                   data-dialog-fill={JSON.stringify({ roleId: role.id, name: role.name })}
-                  aria-label={`Delete ${role.name}`}
                 >
                   Delete
-                </Button>
-              </div>
+                </MenuItem>
+              </RowMenu>
             )}
-          </div>
+          </Fragment>
           <dl class="nz-policy-facts">
             <dt>Services</dt>
             <dd>{roleServicesText(role.permissions)}</dd>
             <dt>Also</dt>
             <dd>{roleExtrasText(role.permissions)}</dd>
           </dl>
-          <p class="nz-dim nz-policy-holders">{holdersSummary(role.holders)}</p>
-        </article>
+        </Fold>
       ))
     }
   </div>

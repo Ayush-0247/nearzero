@@ -9,6 +9,7 @@ import {
   allowAgentPolicyRequestSchema,
   formatBytes,
   GREETING_SECOND_LINES,
+  readAgentSessionRequestSchema,
   renameAgentSessionRequestSchema,
   reorderAgentSessionsRequestSchema,
   sendAgentMessageRequestSchema,
@@ -41,6 +42,7 @@ import {
   listSessions,
   mayReadChat,
   othersSessions,
+  readSession,
   renameSession,
   reorderSessions,
   sessionDetail,
@@ -194,17 +196,16 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json(await listSessions(services, actor));
   });
 
-  // Other people's chats, beyond the first ones the list holds (60.7).
+  // Other people's chats beyond the first ones the list holds (60.7), or one person's (61.1).
   app.get("/agent/sessions/others", async (c) => {
     const actor = await workspaceActorFor(c, services);
     await actor.access.require("agent.use");
-    const [at, id] = [c.req.query("at"), c.req.query("after")];
+    const [at, id, author] = [c.req.query("at"), c.req.query("after"), c.req.query("person")];
     return c.json(
-      await othersSessions(
-        services,
-        actor,
-        at !== undefined && id !== undefined ? { at, id } : undefined,
-      ),
+      await othersSessions(services, actor, {
+        ...(at !== undefined && id !== undefined ? { after: { at, id } } : {}),
+        ...(author !== undefined ? { author } : {}),
+      }),
     );
   });
 
@@ -251,6 +252,14 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
     const input = check(renameAgentSessionRequestSchema, await jsonBody(c));
     return c.json({
       session: await renameSession(services, actor, c.req.param("id"), input.title),
+    });
+  });
+
+  app.post("/agent/sessions/:id/read", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = check(readAgentSessionRequestSchema, await jsonBody(c));
+    return c.json({
+      session: await readSession(services, actor, c.req.param("id"), input.news),
     });
   });
 

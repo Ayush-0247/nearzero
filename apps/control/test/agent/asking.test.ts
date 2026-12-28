@@ -53,10 +53,23 @@ describe("a typed message as the answer (62.1)", () => {
     { value: "a1", label: "Team one (GitHub)", description: "Connected as acme-labs" },
     { value: "a2", label: "Team two (GitHub)", description: "Connected as mia" },
   ]);
-  const projects = picker("project", [
-    { value: "new", label: 'New project "web"' },
-    { value: "p1", label: "shop" },
-  ]);
+  const projects = picker(
+    "project",
+    [
+      { value: "p1", label: "shop" },
+      { value: "p2", label: "blog" },
+    ],
+    {
+      input: {
+        kind: "project_name",
+        label: "Name of the new project",
+        placeholder: "Project name",
+        button: "Create project",
+        open: "New project",
+        suggestion: "web",
+      },
+    },
+  );
   const branches = picker("branch", [
     { value: "main", label: "main", description: "Default branch" },
     { value: "develop", label: "develop" },
@@ -99,7 +112,13 @@ describe("a typed message as the answer (62.1)", () => {
       outcome: "typed",
       text: "shop",
     });
-    expect(answerFromWords(projects, "new project")?.option).toBe("new");
+    expect(answerFromWords(projects, "new project")).toEqual({ outcome: "typed", text: "web" });
+    // A chat that waits since 1.4.14 has the new project among its options.
+    const before = picker("project", [
+      { value: "new", label: 'New project "web"' },
+      { value: "p1", label: "shop" },
+    ]);
+    expect(answerFromWords(before, "a new one")?.option).toBe("new");
     for (const words of ["never mind", "no", "which one is best?", "show me the logs", "cancel"]) {
       expect(answerFromWords(projects, words)).toBeNull();
     }
@@ -132,8 +151,8 @@ describe("a typed message as the answer (62.1)", () => {
   });
 
   test("the first, the second or the last of what shows as buttons, whatever is asked (63.5)", () => {
-    expect(answerFromWords(projects, "the second one")?.option).toBe("p1");
-    expect(answerFromWords(projects, "the first project")?.option).toBe("new");
+    expect(answerFromWords(projects, "the second one")?.option).toBe("p2");
+    expect(answerFromWords(projects, "the first project")?.option).toBe("p1");
     expect(answerFromWords(branches, "the last one")?.option).toBe("develop");
     const servers = picker("server", [
       { value: "check", label: "Check again" },
@@ -649,11 +668,10 @@ describe("deploying from Git again (62.1)", () => {
     const sent = await send(browser, "put acme/web in storefornt");
     const project = await nextForm(sent.turn.id);
     expect(project.form.options.map((option: { label: string }) => option.label)).toEqual([
-      'New project "storefornt"',
-      'New project "web"',
       "storefront",
       "blog",
     ]);
+    expect(project.form.input).toMatchObject({ open: "New project", suggestion: "storefornt" });
   });
 
   test("a repository the list doesn't reach is found by its name", async () => {
@@ -710,7 +728,7 @@ describe("deploying from Git again (62.1)", () => {
     const repository = await nextForm(sent.turn.id);
     expect(repository.form).toMatchObject({
       purpose: "repository",
-      input: { kind: "repository_link", button: "Use this link" },
+      input: { kind: "repository_link", button: "Use this link", open: "Paste a link" },
     });
     await choose(browser, sent.turn.id, repository.formId, "acme/web");
     const project = await nextForm(sent.turn.id, repository.formId);
@@ -866,5 +884,16 @@ describe("where the code comes from (62.2)", () => {
       ["succeeded", "Listed repositories", "1 repository"],
       ["succeeded", "Listed branches", "acme/web"],
     ]);
+    // What it found is there to be drawn as a table, and the Agent is told not to write it out.
+    const saved = (await savedEvents(a.db, listed.turn.id)) as Saved[];
+    const found = saved.find((event) => event.type === "step.finished")?.data as {
+      records?: { kind: string; rows: { name: string; account: string }[]; more: boolean };
+    };
+    expect(found.records).toMatchObject({ kind: "repositories", more: false });
+    expect(found.records?.rows.map((row) => [row.name, row.account])).toEqual([
+      ["acme/web", "First"],
+      ["acme/web", "Second"],
+    ]);
+    expect(JSON.stringify(a.model.requests)).toContain("Never write the names out again");
   });
 });

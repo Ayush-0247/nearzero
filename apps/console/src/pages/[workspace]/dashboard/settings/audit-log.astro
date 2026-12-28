@@ -199,10 +199,7 @@ const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
                       <Icon name="chevron-right" class="nz-audit-chevron" size={14} />
                       <span class="nz-audit-text">
                         <span class="nz-audit-what">{event.summary}</span>
-                        <span class="nz-audit-who">
-                          {event.actor.name}
-                          {event.address && <span class="nz-audit-from">from {event.address}</span>}
-                        </span>
+                        <span class="nz-audit-who">{event.actor.name}</span>
                       </span>
                       <Time date={event.at} now={now} class="nz-audit-time" />
                     </summary>
@@ -212,6 +209,7 @@ const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
                         <dd>{event.title} <span class="nz-dim">({event.action})</span></dd>
                       </div>
                       <div><dt>Area</dt><dd>{event.areaLabel}</dd></div>
+                      {event.address && <div><dt>From</dt><dd class="nz-audit-from">{event.address}</dd></div>}
                       <div><dt>Time</dt><dd><Time date={event.at} format="full" /></dd></div>
                       {event.actor.email && event.actor.email !== event.actor.name && (
                         <div><dt>Account</dt><dd>{event.actor.email}</dd></div>
@@ -226,7 +224,6 @@ const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
             </ol>
             {(view.newer || view.older) && (
               <nav class="nz-deploys-foot" aria-label="Pages">
-                <span class="nz-dim">Newest first, 50 at a time</span>
                 <span class="nz-deploys-pager">
                   <Button variant="outline" href={view.newer ? href({ after: view.newer }) : undefined} disabled={!view.newer}>Newer</Button>
                   <Button variant="outline" href={view.older ? href({ before: view.older }) : undefined} disabled={!view.older}>Older</Button>
@@ -239,7 +236,7 @@ const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
       {
         view && (
           <p class="nz-dim nz-audit-kept">
-            Events are kept for {keptLabel}.{" "}
+            Kept for {keptLabel}{" "}
             {view.retention.canChange && (
               <button type="button" class="nz-text-link nz-text-button" data-dialog-open="nz-audit-retention">Change</button>
             )}

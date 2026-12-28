@@ -1,0 +1,82 @@
+---
+import { MODEL_PROVIDERS, modelProvider } from "@nearzero/shared/browser";
+import Button from "../ui/Button.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+
+/**
+ * The model provider and its key (Settings → API keys): the first key, or another one in place of
+ * the saved one. client/settings-pages.ts follows the provider.
+ */
+interface Props {
+  /** The provider shown first. */
+  provider: Parameters<typeof modelProvider>[0];
+  options: { value: string; label: string; selected?: boolean }[];
+  /** The key in use, when there is one. */
+  active: { provider: string; providerName: string } | null;
+}
+
+const { provider, options, active } = Astro.props;
+const { placeholder } = modelProvider(provider);
+const button = !active ? "Add key" : active.provider === provider ? "Replace" : "Switch";
+---
+
+<form
+  method="post"
+  class="nz-form nz-key-form"
+  data-api="PUT /workspace/model-providers/{provider}"
+  data-model-key-form
+  data-active={active?.provider ?? ""}
+  data-active-name={active?.providerName ?? ""}
+  data-validate
+  novalidate
+>
+  <FormError />
+  <div class="nz-key-row nz-key-row--resend nz-key-row--model">
+    <Field
+      as="select"
+      id="nz-model-provider"
+      name="provider"
+      label="Provider"
+      options={options}
+      wrapClass="min-w-0"
+      data-model-provider
+    />
+    <Field
+      id="nz-key-input-model"
+      name="key"
+      type="password"
+      label={active ? "New key" : "API key"}
+      placeholder={placeholder}
+      autocomplete="off"
+      maxlength={512}
+      class="nz-input--filled nz-code-input"
+      wrapClass="min-w-0"
+      data-required="Paste the whole key."
+      data-minlength="8"
+      data-minlength-message="Paste the whole key."
+    />
+    <div class="nz-key-actions">
+      <Button variant={active ? "outline" : "primary"} type="submit" data-model-key-submit>
+        {button}
+      </Button>
+    </div>
+  </div>
+  {MODEL_PROVIDERS.map((item) => (
+    <p
+      class="nz-key-get"
+      data-provider-help={item.id}
+      data-placeholder={item.placeholder}
+      data-name={item.name}
+      hidden={item.id !== provider}
+    >
+      <a class="nz-text-link" href={item.keysUrl} target="_blank" rel="noopener noreferrer" title={item.keyHelp}>
+        Get a key at {item.keysLabel}
+      </a>
+    </p>
+  ))}
+  <p class="nz-inline-note nz-warn-note" data-model-replace hidden>
+    Saving replaces your {active?.providerName} key. The Agent then runs on{" "}
+    <span data-model-replace-name></span>, and its models are fetched from there.
+  </p>
+</form>

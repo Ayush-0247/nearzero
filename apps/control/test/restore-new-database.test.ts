@@ -288,18 +288,19 @@ describe("restoring into a new database (spec 53.4)", () => {
   test("only for databases, and never another service's file", async () => {
     const source = await backedUp();
     const made = await makeService(owner, source.environmentId, {
-      kind: "redis",
-      name: "cache",
+      kind: "application",
+      name: "web",
       serverId: server,
+      settings: { image: "nginx:alpine", servicePort: 80 },
     });
-    const cache = { ...source, id: made.service.id as string };
+    const web = { ...source, id: made.service.id as string };
     const volume = await restoreInto(
-      { ...cache, key: `${made.service.appName}/daily/2026-12-27T03-00-00.tar.gz` },
-      "cache copy",
+      { ...web, key: `${made.service.appName}/daily/2026-12-27T03-00-00.tar.gz` },
+      "web copy",
     );
     expect(volume.status).toBe(400);
     expect(volume.body.error.message).toBe(BACKUP_MESSAGES.restoreNewOnlyDatabases);
-    expect((await owner.get(`/services/${cache.id}/backups`)).body.newDatabaseName).toBeNull();
+    expect((await owner.get(`/services/${web.id}/backups`)).body.newDatabaseName).toBeNull();
     const second = await makeService(owner, source.environmentId, {
       kind: "postgres",
       name: "other",

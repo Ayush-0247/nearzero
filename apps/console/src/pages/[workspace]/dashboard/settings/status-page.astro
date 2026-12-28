@@ -14,6 +14,7 @@ import InfoTip from "../../../../components/ui/InfoTip.astro";
 import LabelTip from "../../../../components/ui/LabelTip.astro";
 import Menu from "../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../components/ui/MenuItem.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
@@ -283,7 +284,9 @@ const now = new Date();
                         {domain.state !== "ready" && (
                           <Button variant="outline" data-sp-domain-check>Check again</Button>
                         )}
-                        <Button variant="ghost" data-dialog-open="nz-sp-domain-remove">Remove</Button>
+                        <RowMenu id="nz-sp-domain-menu" label={`Actions for ${domain.hostname}`}>
+                          <MenuItem icon="trash" danger data-dialog-open="nz-sp-domain-remove">Remove</MenuItem>
+                        </RowMenu>
                       </span>
                     </div>
                     {domain.message && <p class="nz-inline-note nz-warn-note" data-sp-domain-message>{domain.message}</p>}

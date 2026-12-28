@@ -228,10 +228,9 @@ export function initAbout(): void {
 
   // The host's daily Docker cleanup (spec 9.4, 18.2), for instance administrators.
   document.addEventListener("change", (event) => {
-    const input = event.target as HTMLInputElement | null;
-    const choice = input?.closest<HTMLFieldSetElement>("[data-docker-cleanup]");
-    if (!input || !choice) return;
-    const enabled = input.value === "on";
+    const choice = event.target;
+    if (!(choice instanceof HTMLSelectElement) || !choice.matches("[data-docker-cleanup]")) return;
+    const enabled = choice.value === "on";
     choice.disabled = true;
     void callApi(
       "PUT",
@@ -246,13 +245,12 @@ export function initAbout(): void {
         }),
       )
       .catch((error) => {
-        // As it was: the other of the two.
-        for (const other of choice.querySelectorAll("input")) other.checked = other !== input;
+        choice.value = enabled ? "off" : "on";
         showToast(asApiError(error).message, { tone: "error", persist: true });
       })
       .finally(() => {
         choice.disabled = false;
-        input.focus({ preventScroll: true });
+        choice.focus({ preventScroll: true });
       });
   });
 

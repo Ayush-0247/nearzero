@@ -40,6 +40,7 @@ import {
 } from "./app-settings.ts";
 import { checkMountsOnSave } from "./host-mounts.ts";
 import { serviceForAction } from "./runtime.ts";
+import { ASK_AN_ADMIN, actorApprovesOptions } from "./server-options.ts";
 
 /**
  * Changing an application's source, builder, ports, mounts and deploy settings (spec 6.3, 6.4,
@@ -343,7 +344,7 @@ export async function saveMounts(
   actor: WorkspaceActor,
   serviceId: string,
   input: z.output<typeof mountsRequestSchema>,
-): Promise<{ service: ServiceView; notes: string[] }> {
+): Promise<{ service: ServiceView; notes: string[]; needsApproval: boolean }> {
   const { row, secrets } = await applicationFor(services, actor, serviceId);
   const current = readAppSettings(row.settings);
   const files: Record<string, string> = {};
@@ -416,10 +417,12 @@ export async function saveMounts(
     }
     mounts.push(mount);
   }
-  // Bind mounts on the Nearzero host are for instance administrators (spec 24 G3, 30b R2-07).
+  // Bind mounts on the Nearzero host are for instance administrators (spec 24 G3, 30b R2-07); on
+  // other servers an owner or administrator deploys them first (spec 65.3).
+  const onHost = row.server_id === null;
   const warnings = checkMountsOnSave({
-    onHost: row.server_id === null,
-    isAdmin: actor.isInstanceAdmin,
+    onHost,
+    isAdmin: actorApprovesOptions(actor, onHost),
     before: current.mounts,
     after: mounts,
   });
@@ -455,14 +458,16 @@ export async function saveMounts(
     "service.mounts-changed",
     { count: mounts.length, deleteVolumeData: toDelete },
   );
-  const notes = [...warnings, await applyNote(services, row.id)];
+  // Whoever can't approve a new bind mount isn't told to deploy it: somebody else has to first.
+  const needsApproval = warnings.includes(ASK_AN_ADMIN);
+  const notes = needsApproval ? warnings : [...warnings, await applyNote(services, row.id)];
   const keptData = removedVolumes
     .filter((mount) => !input.deleteVolumeData.includes(mount.name))
     .map((mount) => mount.name);
   if (keptData.length > 0) notes.push(`The data of ${keptData.join(", ")} is kept on the server.`);
   if (toDelete.length > 0)
     notes.push("The removed volumes' data is deleted after the next deploy.");
-  return { service, notes };
+  return { service, notes, needsApproval };
 }
 
 const SHARE_REFUSED =

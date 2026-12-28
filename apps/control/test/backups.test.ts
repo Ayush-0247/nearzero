@@ -841,20 +841,14 @@ describe("volume backups (spec 17.3)", () => {
     expect(shared.body.error.message).toBe(BACKUP_MESSAGES.sharedVolume);
   });
 
-  test("Redis backs up its data volume", async () => {
+  test("Redis backs up its data, not a volume (66.8)", async () => {
     const destination = await addDestination();
     const redis = await database("cache", "redis");
     const panel = await owner.get(`/services/${redis.id}/backups`);
-    expect(panel.body.kind).toBe("volume");
-    expect(panel.body.volumes.volumes.map((item: { name: string }) => item.name)).toEqual([
-      `${redis.appName}-data`,
-    ]);
-    runner.volumes.set(`${redis.appName}-data`, {});
-    const made = await schedule(redis.id, {
-      destinationId: destination.id,
-      volume: `${redis.appName}-data`,
-    });
+    expect(panel.body.kind).toBe("database");
+    const made = await schedule(redis.id, { destinationId: destination.id });
     expect(made.status).toBe(201);
+    expect(made.body.schedule).toMatchObject({ kind: "database", volume: null });
   });
 });
 

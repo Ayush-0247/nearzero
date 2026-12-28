@@ -8,7 +8,7 @@ import InfoTip from "../ui/InfoTip.astro";
 /**
  * Two-factor sign-in (spec 4.6, G12). Enable: password (and an optional issuer label) → the QR
  * code, the secret and 10 backup codes with Download and Copy → a 6-digit code → "Enable 2FA".
- * Manage: password → "Regenerate backup codes" (shows the new ones) or "Disable 2FA" (confirm).
+ * Manage: password → "Get new codes" (shows them) or "Turn off" (asks first).
  * Checking the password never changes the codes. client/two-factor.ts drives the steps.
  */
 interface Props {
@@ -117,7 +117,7 @@ const { email, requiredBy = [] } = Astro.props;
     </form>
     <div data-2fa-step="choose" hidden>
       <FormError />
-      <div class="nz-rows">
+      <div class="nz-rows" data-2fa-choices>
         <div class="nz-row">
           <div class="nz-row-label">
             <span class="nz-with-tip">
@@ -125,26 +125,24 @@ const { email, requiredBy = [] } = Astro.props;
               <InfoTip label="About backup codes" size={12} text="New codes replace the old ones, which stop working." />
             </span>
           </div>
-          <Button variant="outline" data-2fa-regenerate>Regenerate backup codes</Button>
+          <Button variant="outline" data-2fa-regenerate>Get new codes</Button>
         </div>
         <div class="nz-row">
           <div class="nz-row-label">
             <p class="font-medium">Two-factor sign-in</p>
-            <p class="nz-dim">
-              {requiredBy.length > 0
-                ? `It stays on, because ${requiredBy.join(" and ")} asks everyone to use it.`
-                : "Sign in with your password alone."}
-            </p>
+            {requiredBy.length > 0 && (
+              <p class="nz-dim">{`It stays on, because ${requiredBy.join(" and ")} asks everyone to use it.`}</p>
+            )}
           </div>
-          {requiredBy.length === 0 && <Button variant="danger" data-2fa-disable-ask>Disable 2FA</Button>}
+          {requiredBy.length === 0 && <Button variant="outline" data-2fa-disable-ask>Turn off</Button>}
         </div>
       </div>
-      <div class="nz-confirm mt-3" data-2fa-disable-confirm hidden>
-        <p class="font-medium">Are you absolutely sure?</p>
-        <p class="nz-dim">Two-factor sign-in turns off for your account, which makes it less secure. Signing in will ask only for your password.</p>
+      <div data-2fa-disable-confirm hidden>
+        <p class="font-medium">Turn off two-factor sign-in?</p>
+        <p class="nz-dim">Signing in will ask only for your password, which makes your account easier to break into. Your backup codes stop working.</p>
         <div class="nz-dialog-foot">
-          <Button variant="outline" data-2fa-disable-cancel>Keep it on</Button>
-          <Button variant="danger" data-2fa-disable>Disable 2FA</Button>
+          <Button variant="outline" data-2fa-disable-cancel>Cancel</Button>
+          <Button variant="danger" data-2fa-disable>Turn off</Button>
         </div>
       </div>
     </div>

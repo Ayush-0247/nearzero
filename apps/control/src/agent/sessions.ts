@@ -48,6 +48,10 @@ export interface SessionView {
    * permission. Null while one runs, and before the first.
    */
   outcome: SessionOutcome | null;
+  /** The last thing the Agent has for its author: an answer that ended, or a question (62.6). */
+  news: string | null;
+  /** Its author hasn't seen that yet; false in other people's chats. */
+  unread: boolean;
   liveTurnId: string | null;
   lastMessageAt: string | null;
   createdAt: string;
@@ -67,6 +71,7 @@ interface SessionRow {
   shared: boolean;
   position: number;
   last_message_at: Date | null;
+  read_news: string | null;
   created_at: Date;
   first_name: string | null;
   last_name: string | null;
@@ -104,6 +109,7 @@ function sessionQuery(services: ControlServices) {
       "s.shared",
       "s.position",
       "s.last_message_at",
+      "s.read_news",
       "s.created_at",
       "p.first_name",
       "p.last_name",
@@ -113,6 +119,8 @@ function sessionQuery(services: ControlServices) {
 
 interface LastTurn {
   id: string;
+  /** The answer that ended (the turn's id) or the question that waits ("turn/form"), or null. */
+  news: string | null;
   open: "working" | "waiting" | null;
   outcome: SessionOutcome | null;
 }
@@ -126,7 +134,12 @@ async function lastTurns(services: ControlServices, ids: string[]): Promise<Map<
       db
         .selectFrom("agent_turn as t")
         .distinctOn("t.session_id")
-        .select(["t.id", "t.session_id", "t.state"])
+        .select([
+          "t.id",
+          "t.session_id",
+          "t.state",
+          sql<string>`coalesce(t.wait ->> 'formId', 'wait')`.as("form"),
+        ])
         .where("t.session_id", "in", ids)
         .orderBy("t.session_id")
         .orderBy(sql`t.state in ('working', 'waiting')`, "desc")
@@ -137,6 +150,7 @@ async function lastTurns(services: ControlServices, ids: string[]): Promise<Map<
       "last.id",
       "last.session_id",
       "last.state",
+      "last.form",
       eb
         .exists(
           eb
@@ -152,7 +166,9 @@ async function lastTurns(services: ControlServices, ids: string[]): Promise<Map<
     rows.map((row) => {
       const open = row.state === "working" || row.state === "waiting" ? row.state : null;
       const outcome = open ? null : row.permission ? "permission" : (row.state as SessionOutcome);
-      return [row.session_id, { id: row.id, open, outcome }];
+      const news =
+        open === "working" ? null : open === "waiting" ? `${row.id}/${row.form}` : row.id;
+      return [row.session_id, { id: row.id, news, open, outcome }];
     }),
   );
 }
@@ -189,16 +205,19 @@ function view(
   last?: LastTurn,
   redact?: Redactor | null,
 ): SessionView {
+  const mine = row.author_id === viewer.personId;
   return {
     id: row.id,
     title: row.title !== null && redact ? redact(row.title) : row.title,
     titleSource: row.title_source,
     shared: row.shared,
-    mine: row.author_id === viewer.personId,
+    mine,
     author: { id: row.author_id, name: displayName(row) },
     position: Number(row.position),
     state: last?.open ?? "idle",
     outcome: last?.outcome ?? null,
+    news: last?.news ?? null,
+    unread: mine && Boolean(last?.news) && last?.news !== row.read_news,
     liveTurnId: last?.open ? last.id : null,
     lastMessageAt: row.last_message_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
@@ -221,36 +240,62 @@ export async function listSessions(services: ControlServices, actor: WorkspaceAc
     sessions: mine.map((row) => view(row, actor, last.get(row.id))),
     shared: others.shared,
     moreShared: others.more,
+    people: await chatAuthors(services, actor),
     /** An owner's list of other people's chats holds all of them, not only the shared ones. */
     everyChat: readsEveryChat(actor),
     limit: AGENT_LIMITS.sessionsListed,
   };
 }
 
-/**
- * Other people's chats this person may read, newest message first: the shared ones, or every one
- * with a message in it for an owner (60.7). `after` is the time and id of the last chat already
- * shown: the next ones follow it, also when that chat is gone by now.
- */
-export async function othersSessions(
-  services: ControlServices,
-  actor: WorkspaceActor,
-  after?: { at: string; id: string },
-): Promise<{ shared: SessionView[]; more: boolean }> {
-  const at = after === undefined ? null : new Date(after.at);
-  if (after !== undefined && (!isId(after.id) || at === null || Number.isNaN(at.getTime()))) {
-    return { shared: [], more: false };
-  }
-  // To the millisecond, as the answers say it.
-  const newest = sql`date_trunc('milliseconds', coalesce(s.last_message_at, s.created_at))`;
-  let query = sessionQuery(services)
+/** The chats of other people this person may read: the shared ones, or an owner's all (60.7). */
+function othersChats(services: ControlServices, actor: WorkspaceActor) {
+  const query = sessionQuery(services)
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.author_id", "!=", actor.personId);
-  query = readsEveryChat(actor)
+  return readsEveryChat(actor)
     ? query.where((eb) =>
         eb.or([eb("s.shared", "=", true), eb("s.last_message_at", "is not", null)]),
       )
     : query.where("s.shared", "=", true);
+}
+
+/** Whose chats the list can show besides one's own (61.1), by name. */
+async function chatAuthors(
+  services: ControlServices,
+  actor: WorkspaceActor,
+): Promise<{ id: string; name: string }[]> {
+  const rows = await othersChats(services, actor)
+    .clearSelect()
+    .select(["s.author_id", "p.first_name", "p.last_name", "p.email"])
+    .distinct()
+    .execute();
+  return rows
+    .map((row) => ({ id: row.author_id, name: displayName(row) }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Other people's chats this person may read, newest message first, or only one person's
+ * (`author`). `after` is the time and id of the last chat already shown: the next ones follow it,
+ * also when that chat is gone by now.
+ */
+export async function othersSessions(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  options: { after?: { at: string; id: string }; author?: string } = {},
+): Promise<{ shared: SessionView[]; more: boolean }> {
+  const { after, author } = options;
+  const at = after === undefined ? null : new Date(after.at);
+  if (
+    (after !== undefined && (!isId(after.id) || at === null || Number.isNaN(at.getTime()))) ||
+    (author !== undefined && !isId(author))
+  ) {
+    return { shared: [], more: false };
+  }
+  // To the millisecond, as the answers say it.
+  const newest = sql`date_trunc('milliseconds', coalesce(s.last_message_at, s.created_at))`;
+  let query = othersChats(services, actor);
+  if (author !== undefined) query = query.where("s.author_id", "=", author);
   if (after !== undefined) {
     query = query.where(
       sql<boolean>`(${newest}, s.id) < (${at?.toISOString()}::timestamptz, ${after.id}::uuid)`,
@@ -314,6 +359,29 @@ export async function createSession(
     .returning("id")
     .executeTakeFirstOrThrow();
   return sessionViewOf(services, actor, row.id);
+}
+
+/**
+ * The author has what the Agent last had for them on the screen (62.6): the chat's dot goes, on
+ * every device of theirs. The page says what it showed, so an answer that ends right after it is
+ * still new.
+ */
+export async function readSession(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+  news: string,
+): Promise<SessionView> {
+  await visibleSession(services, actor, id, { own: true });
+  const last = (await lastTurns(services, [id])).get(id);
+  if (last?.news === news) {
+    await services.db
+      .updateTable("agent_session")
+      .set({ read_news: news })
+      .where("id", "=", id)
+      .execute();
+  }
+  return sessionViewOf(services, actor, id);
 }
 
 export async function renameSession(
@@ -618,6 +686,7 @@ function eventShownFor(
         ...data,
         target: "",
         result: null,
+        records: undefined,
         reason: data.reason ? "You don't have access to what this step touched." : null,
       };
     }

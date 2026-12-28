@@ -319,11 +319,6 @@ async function measureTable(page: Page) {
       more: all("tbody td.nz-deploy-col-more [data-infotip-button]").map((button) =>
         inside(button),
       ),
-      // The rows with "Current" by their status, and whether each such label fits its cell.
-      current: all("tbody [data-deployment-row]")
-        .filter((row) => row.querySelector(".nz-deploy-current"))
-        .map((row) => row.dataset.status ?? ""),
-      currentFits: all("tbody .nz-deploy-current").every((pill) => inside(pill) && whole(pill)),
       // No line of the row holds the environment, the branch and commit, or why it failed.
       moved: wrap.querySelectorAll(".nz-deploy-env, .nz-deploy-ref, .nz-deploy-error").length,
       times: all("tbody .nz-deploy-col-time time").map((time) => inside(time)),
@@ -378,10 +373,9 @@ describe("the Deployments page (spec 32.18)", () => {
         }
         expect(table.gone, where).toBe(0);
         expect(table.text, where).not.toContain(SERVER);
-        // Status: the pill, never cut, with "Current" beside the serving one's.
+        // Status: the pill, never cut.
         expect(table.pills.map((pill) => pill.text)).toEqual([
           "Active",
-          "Current",
           "Previous version",
           "Error",
           "Cancelled",
@@ -402,9 +396,6 @@ describe("the Deployments page (spec 32.18)", () => {
           if (width >= 1280) expect(project.whole, `${where}: ${table.columns}`).toBe(true);
         }
         expect(table.projects).toHaveLength(4);
-        // "Current" only on the serving deployment.
-        expect(table.current).toEqual(["active"]);
-        expect(table.currentFits, where).toBe(true);
         // Commit: the message on one line, cut; then the short commit and trigger, whole.
         const index = await page.evaluate(() =>
           [...document.querySelectorAll(".nz-deployments-table [data-deploy-desc]")].findIndex(

@@ -2,6 +2,9 @@
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import {
   countryName,
@@ -130,23 +133,24 @@ const keepServer = server && server.id !== servers[0]?.id ? server.id : undefine
                     </tr>
                   </thead>
                   <tbody>
-                    {counts.addresses.map((row) => (
+                    {counts.addresses.map((row, index) => (
                       <tr data-fw-address-row={row.address}>
                         <td class="nz-code nz-fw-top-address">{row.address}</td>
                         <td class="nz-fw-top-country" title={row.country}>{countryName(row.country)}</td>
                         <td class="nz-fw-num nz-fw-top-requests">{fullCount(row.requests)}</td>
                         <td class="nz-dim nz-fw-top-by" data-fw-stopped-by data-was={row.stoppedBy}>{row.blocked ? "Blocked address" : row.stoppedBy}</td>
                         <td class="nz-col-actions nz-fw-top-action">
-                          <button
-                            type="button"
-                            class="nz-btn nz-btn--ghost"
-                            data-fw-block={row.address}
-                            data-blocked={row.blocked ? "true" : "false"}
-                            disabled={!page.sample}
-                            title={page.sample ? undefined : NOT_AVAILABLE}
-                          >
-                            {row.blocked ? "Unblock" : "Block"}
-                          </button>
+                          <RowMenu id={`nz-fw-top-menu-${index}`} label={`Actions for ${row.address}`}>
+                            <MenuItem
+                              icon="shield"
+                              data-fw-block={row.address}
+                              data-blocked={row.blocked ? "true" : "false"}
+                              disabled={!page.sample}
+                              title={page.sample ? undefined : NOT_AVAILABLE}
+                            >
+                              {row.blocked ? "Unblock" : "Block"}
+                            </MenuItem>
+                          </RowMenu>
                         </td>
                       </tr>
                     ))}
@@ -180,7 +184,14 @@ const keepServer = server && server.id !== servers[0]?.id ? server.id : undefine
             </section>
 
             <section class="nz-card nz-fw-each" aria-labelledby="nz-fw-each-title">
-              <h2 class="nz-fw-card-title" id="nz-fw-each-title">Stopped on each server</h2>
+              <span class="nz-with-tip">
+                <h2 class="nz-fw-card-title" id="nz-fw-each-title">Stopped on each server</h2>
+                <InfoTip
+                  label="About each server"
+                  size={12}
+                  text={`Rules are set per server.${quiet.length > 0 ? ` ${listText(quiet)} ${quiet.length === 1 ? "has" : "have"} no domains, so nothing reaches ${quiet.length === 1 ? "it" : "them"}.` : ""}`}
+                />
+              </span>
               <ol class="nz-busy-hosts">
                 {serverCounts.map((item) => (
                   <li>
@@ -197,12 +208,6 @@ const keepServer = server && server.id !== servers[0]?.id ? server.id : undefine
                   </li>
                 ))}
               </ol>
-              <p class="nz-dim nz-fw-foot">
-                Rules are set per server.
-                {quiet.length > 0
-                  ? ` ${listText(quiet)} ${quiet.length === 1 ? "has" : "have"} no domains, so nothing reaches ${quiet.length === 1 ? "it" : "them"}.`
-                  : ""}
-              </p>
             </section>
           </div>
         </section>

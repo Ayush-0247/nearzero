@@ -1,15 +1,18 @@
 ---
 import type { ServiceKind } from "@nearzero/shared/browser";
+import { frameworkLogo } from "../../lib/framework-logos.ts";
 import Icon from "./Icon.astro";
 
 /**
  * What a service is, at a glance: a database's or Docker Compose's own logo in its own colours
- * (public/brands), or the app glyph for an application. Decorative: the kind is always written
- * beside it. The logos come from two CC0 sets, "logos" by Gil Barbara and Simple Icons; each name
+ * (public/brands), an app's framework or language when its last deploy found one (spec 66.11),
+ * else the app glyph. Decorative: the kind is always written beside it. The logos come from two CC0 sets, "logos" by Gil Barbara and Simple Icons; each name
  * is a trademark of its owner, shown only to say what the service runs.
  */
 interface Props {
   kind: ServiceKind;
+  /** What the app's last deploy found it is built with, like "Next.js". */
+  framework?: string | null;
   size?: number;
   class?: string;
 }
@@ -24,13 +27,26 @@ const LOGOS: Partial<Record<ServiceKind, string>> = {
   compose: "docker",
 };
 
-const { kind, size = 16, class: className } = Astro.props;
+const { kind, framework = null, size = 16, class: className } = Astro.props;
 const logo = LOGOS[kind];
+const built = kind === "application" ? frameworkLogo(framework) : null;
 ---
 
 {
   logo ? (
     <img class:list={["nz-service-logo", className]} src={`/brands/${logo}.svg`} width={size} height={size} alt="" decoding="async" />
+  ) : built ? (
+    <svg
+      class:list={["nz-framework-logo", className]}
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill={built.color ?? "currentColor"}
+      data-framework={framework}
+      aria-hidden="true"
+    >
+      <path d={built.path} />
+    </svg>
   ) : (
     <Icon name="app" size={size} class={className} />
   )

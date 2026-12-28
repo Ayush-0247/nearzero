@@ -5,6 +5,7 @@ import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addBackupDatabase } from "../test-support/backup-database.ts";
 import type { FakeRunner } from "../test-support/fake-runner.ts";
+import { rowAction } from "../test-support/menus.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -114,7 +115,7 @@ describe("backups through the console", () => {
     expect(await toast("Destination added")).toContain("Destination added");
     await page.locator("[data-destination-row]", { hasText: "Offsite" }).waitFor();
     expect(await page.content()).not.toContain("e2e-secret-key-value");
-    await page.getByRole("button", { name: "Test" }).click();
+    await rowAction(page.locator("[data-destination-row]"), "Test");
     expect(await toast("Connected. Nearzero can list acme-backups.")).toContain("acme-backups");
     expect(runner.commands).toContain("backup.test");
     await page.screenshot({ path: resolve(SHOTS, "e2e-settings-backups.png") });
@@ -144,7 +145,7 @@ describe("backups through the console", () => {
       (window as unknown as { nzMarker: number }).nzMarker = 42;
       return 42;
     });
-    await row.getByRole("button", { name: "Run now" }).click();
+    await rowAction(row, "Run now");
     expect(await toast(/Backup started/)).toContain("Backup started");
     await row
       .locator("[data-run-pill] .nz-pill", { hasText: "Succeeded" })
@@ -164,8 +165,7 @@ describe("backups through the console", () => {
     expect(runner.commands).not.toContain("restore.database");
     await page.screenshot({ path: resolve(SHOTS, "e2e-database-backups.png") });
     // The run's log, from the row's menu.
-    await row.getByRole("button", { name: /More for/ }).click();
-    await page.getByRole("menuitem", { name: "Show last run's log" }).click();
+    await rowAction(row, "Show last run's log");
     const log = page.locator("#nz-run-log [data-run-log-text]");
     await page
       .locator("#nz-run-log [data-run-log-state]", { hasText: "Succeeded" })
@@ -180,8 +180,7 @@ describe("backups through the console", () => {
       reason: "The dump ends too early: the backup file is damaged.",
     };
     const row = page.locator("[data-schedule-row]").first();
-    await row.getByRole("button", { name: /More for/ }).click();
-    await page.getByRole("menuitem", { name: "Test restore now" }).click();
+    await rowAction(row, "Test restore now");
     expect(await toast(/Restore test started/)).toContain("Restore test started");
     await row
       .locator("[data-test-line]", { hasText: "Restore test failed just now" })
@@ -189,8 +188,7 @@ describe("backups through the console", () => {
     expect(await row.locator("[data-test-error]").textContent()).toContain("ends too early");
     // The backup itself is still a good one.
     expect(await row.locator("[data-run-pill]").textContent()).toContain("Succeeded");
-    await row.getByRole("button", { name: /More for/ }).click();
-    await page.getByRole("menuitem", { name: "Show last test's log" }).click();
+    await rowAction(row, "Show last test's log");
     await page
       .locator("#nz-run-log [data-run-log-state]", { hasText: "Failed" })
       .waitFor({ timeout: 15_000 });
@@ -206,13 +204,12 @@ describe("backups through the console", () => {
   }, 120_000);
 
   test("a restore goes into a new database, which opens from the window", async () => {
-    const row = page.locator("[data-schedule-row]").first();
-    await row.getByRole("button", { name: "Restore", exact: true }).click();
+    // Restore on a backup opens on that very one (66.9).
+    const row = page.locator("[data-backup-row]").first();
+    await row.getByRole("button", { name: /^Restore the backup of/ }).click();
     const dialog = page.locator("#nz-restore");
     await dialog.waitFor({ state: "visible" });
-    // Pressed on a row, it lists that schedule's backups at once (spec 59.5).
-    await dialog.locator('input[name="restoreKey"]').first().waitFor();
-    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    await dialog.locator("[data-restore-chosen]").waitFor();
     // The new database comes first: a name, and nothing to confirm.
     expect(await dialog.getByLabel("Into a new database").isChecked()).toBe(true);
     const name = dialog.locator("#nz-restore-new-name");
@@ -244,7 +241,7 @@ describe("backups through the console", () => {
   test("a restore over the live database needs the typed name, and ends Restored", async () => {
     // A schedule row's Restore opens on its destination and folder (R3-46).
     const row = page.locator("[data-schedule-row]").first();
-    await row.getByRole("button", { name: "Restore", exact: true }).click();
+    await rowAction(row, "Restore a backup");
     const dialog = page.locator("#nz-restore");
     await dialog.waitFor({ state: "visible" });
     expect(await dialog.locator("#nz-restore-folder").inputValue()).toBe("nightly");

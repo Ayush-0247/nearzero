@@ -7,10 +7,11 @@ import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
 
 /**
- * Restore (spec 08 8.3 steps 1–4, 17.3): pick a destination and folder (and the volume), "Find
- * backups" lists only this service's own files (G1), choose one, "Restore into database" /
- * "Restore into volume", type the service name, then follow the live log until it ends as
- * "Restored" or "Restore failed". client/backups.ts moves through the steps.
+ * Restore (spec 08 8.3 steps 1–4, 17.3, 66.9). Pressed on a backup, it asks only where that backup
+ * goes. Older ones are found first: pick a destination and folder (and the volume), "Find backups"
+ * lists only this service's own files (G1), choose one. Then "Restore into database" / "Restore
+ * into volume", type the service name, and follow the live log until it ends as "Restored" or
+ * "Restore failed". client/backups.ts moves through the steps.
  *
  * A database's backup can also go into a new database beside this one (spec 53.4): that choice
  * comes first, changes nothing here and so asks for a name instead of the confirmation.
@@ -33,13 +34,14 @@ const volumes = (panel.volumes?.volumes ?? []).map((volume, index) => ({
   label: volume.name,
   selected: index === 0,
 }));
-const folder = panel.schedules[0]?.folder ?? panel.oneTimeBackups[0]?.folder ?? "nightly";
+const folder =
+  panel.schedules[0]?.folder ?? panel.backups.find((run) => run.folder)?.folder ?? "nightly";
 const intoLabel = database ? "Restore into database" : "Restore into volume";
 const warning = database
   ? BACKUP_MESSAGES.restoreDatabaseWarning
   : BACKUP_MESSAGES.restoreVolumeWarning;
-// Which database the backup goes into (R3-45); libSQL has one database per service.
-const named = database && panel.service.kind !== "libsql";
+// Which database the backup goes into (R3-45); libSQL and Redis are restored whole.
+const named = database && panel.service.kind !== "libsql" && panel.service.kind !== "redis";
 const offersNew = panel.newDatabaseName !== null;
 ---
 
@@ -84,9 +86,13 @@ const offersNew = panel.newDatabaseName !== null;
 
     <form class="nz-form mt-3" data-restore-confirm data-scripted hidden novalidate>
       <FormError />
-      <p>
-        Restore <code class="nz-code" data-restore-chosen></code>
-      </p>
+      <div class="nz-restore-chosen">
+        <div>
+          <p class="font-medium" data-restore-title></p>
+          <p class="nz-small nz-dim nz-code" data-restore-chosen></p>
+        </div>
+        <Button variant="ghost" data-restore-back>Choose another</Button>
+      </div>
       {
         offersNew && (
           <>
@@ -148,7 +154,7 @@ const offersNew = panel.newDatabaseName !== null;
         )
       }
       <div class="nz-dialog-foot">
-        <Button variant="outline" data-restore-back>Back</Button>
+        <Button variant="outline" data-dialog-close>Cancel</Button>
         {offersNew && <Button variant="primary" type="submit" data-restore-go-new>Restore into a new database</Button>}
         <Button variant="danger" type="submit" data-restore-go disabled hidden={offersNew}>{intoLabel}</Button>
       </div>

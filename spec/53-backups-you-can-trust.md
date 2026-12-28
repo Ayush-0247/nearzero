@@ -24,7 +24,7 @@ A restore test proves that a backup file can be read and loaded. It never touche
 4. The tables (MongoDB: collections) are counted. A libSQL backup of a data folder is unpacked before its database starts, and the tables of every namespace in it are counted; a namespace that can't be read fails the test.
 5. The second database, its data and its network are deleted, whether the test passed or not.
 
-**Volumes** (apps, Compose services, Redis): the archive is read from its destination whole and every file in it is listed. It isn't unpacked, so it needs no disk.
+**Volumes** (apps and Compose services): the archive is read from its destination whole and every file in it is listed. It isn't unpacked, so it needs no disk.
 
 - **When**: once a week, right after a backup of the schedule succeeded, when its last test is more than six and a half days old. A schedule that runs less often is tested after every backup.
 - **On for new schedules**, off for those that existed before this version, with one switch in the schedule's form: "Test a restore every week".

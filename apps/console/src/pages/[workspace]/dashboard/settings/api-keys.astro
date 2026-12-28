@@ -3,15 +3,18 @@ import {
   MODEL_PROVIDERS,
   type ModelKeyStatus,
   type ModelSetupResponse,
-  modelProvider,
   SENDER_MAX,
 } from "@nearzero/shared";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
+import ModelKeyForm from "../../../../components/settings/ModelKeyForm.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Field from "../../../../components/ui/Field.astro";
+import Fold from "../../../../components/ui/Fold.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import InfoTip from "../../../../components/ui/InfoTip.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
@@ -103,8 +106,6 @@ const providerOptions = MODEL_PROVIDERS.map((provider) => ({
   label: provider.name,
   selected: provider.id === selectedProvider,
 }));
-const keyButton = (provider: string) =>
-  !modelKey ? "Add key" : modelKey.provider === provider ? "Replace" : "Switch";
 const listedModels = models?.models ?? [];
 const sharedNames = new Set(
   listedModels
@@ -157,29 +158,27 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                 <p class="nz-key-saved">
                   <span class="font-medium">{modelKey.providerName}</span>
                   <code class="nz-code">{modelKey.masked}</code>
-                  <span class="nz-dim" title={fullDate(new Date(modelKey.addedAt))}>
-                    Added {addedOn(modelKey.addedAt)}
-                    {modelKey.addedBy && ` by ${modelKey.addedBy.name}`}
-                  </span>
-                  {modelKey.lastUsedAt && (
-                    <span class="nz-dim" title={fullDate(new Date(modelKey.lastUsedAt))}>
-                      Last used {addedOn(modelKey.lastUsedAt)}
-                    </span>
-                  )}
+                  <InfoTip
+                    label="About this key"
+                    size={12}
+                    text={`Added ${addedOn(modelKey.addedAt)}${modelKey.addedBy ? ` by ${modelKey.addedBy.name}` : ""}.${modelKey.lastUsedAt ? ` Last used ${addedOn(modelKey.lastUsedAt)}.` : ""}`}
+                  />
                 </p>
-                <div class="nz-model-saved-actions">
+                <RowMenu id="nz-key-menu-model" label={`Actions for the ${modelKey.providerName} key`}>
                   {modelKey.status !== "unreadable" && (
-                    <Button variant="ghost" data-key-check={modelKey.provider}>Check</Button>
+                    <MenuItem icon="check" data-key-check={modelKey.provider}>Check</MenuItem>
                   )}
-                  <Button
-                    variant="ghost"
+                  <MenuItem
+                    icon="trash"
+                    danger
+                    data-keep-open
                     data-key-remove={modelKey.provider}
                     data-key-remove-path={`/workspace/model-providers/${modelKey.provider}`}
                     data-key-warning="Removing it stops the Agent from answering until a key is added again."
                   >
                     Remove
-                  </Button>
-                </div>
+                  </MenuItem>
+                </RowMenu>
               </div>
               {modelKey.problem && <p class="nz-inline-error" role="alert">{modelKey.problem}</p>}
               {modelKey.status === "unreadable" && (
@@ -190,66 +189,6 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
               <p class="nz-hint" data-key-warning-text hidden></p>
             </form>
           )}
-          <form
-            method="post"
-            class="nz-form nz-key-form"
-            data-api="PUT /workspace/model-providers/{provider}"
-            data-model-key-form
-            data-active={modelKey?.provider ?? ""}
-            data-active-name={modelKey?.providerName ?? ""}
-            data-validate
-            novalidate
-          >
-            <FormError />
-            <div class="nz-key-row nz-key-row--resend nz-key-row--model">
-              <Field
-                as="select"
-                id="nz-model-provider"
-                name="provider"
-                label="Provider"
-                options={providerOptions}
-                wrapClass="min-w-0"
-                data-model-provider
-              />
-              <Field
-                id="nz-key-input-model"
-                name="key"
-                type="password"
-                label={modelKey ? "New key" : "API key"}
-                placeholder={modelProvider(selectedProvider).placeholder}
-                autocomplete="off"
-                maxlength={512}
-                class="nz-input--filled nz-code-input"
-                wrapClass="min-w-0"
-                data-required="Paste the whole key."
-                data-minlength="8"
-                data-minlength-message="Paste the whole key."
-              />
-              <div class="nz-key-actions">
-                <Button variant={modelKey ? "outline" : "primary"} type="submit" data-model-key-submit>
-                  {keyButton(selectedProvider)}
-                </Button>
-              </div>
-            </div>
-            {MODEL_PROVIDERS.map((provider) => (
-              <p
-                class="nz-hint"
-                data-provider-help={provider.id}
-                data-placeholder={provider.placeholder}
-                data-name={provider.name}
-                hidden={provider.id !== selectedProvider}
-              >
-                Get a key at{" "}
-                <a class="nz-text-link" href={provider.keysUrl} target="_blank" rel="noopener noreferrer" title={provider.keyHelp}>
-                  {provider.keysLabel}
-                </a>
-              </p>
-            ))}
-            <p class="nz-inline-note nz-warn-note" data-model-replace hidden>
-              Saving replaces your {modelKey?.providerName} key. The Agent then runs on{" "}
-              <span data-model-replace-name></span>, and its models are fetched from there.
-            </p>
-          </form>
           {modelKey && modelChoice && (
             <form
               method="post"
@@ -265,6 +204,9 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                   id="nz-agent-model"
                   name="model"
                   label="Model"
+                  hint={models?.models
+                    ? `${listedModels.length} ${listedModels.length === 1 ? "model" : "models"} from ${modelKey.providerName}, fetched ${fetchedOn}. Check in the key's menu fetches them again.${modelChoice.choice && modelChoice.savedAt ? ` Chosen ${addedOn(modelChoice.savedAt)}${modelChoice.savedBy ? ` by ${modelChoice.savedBy}` : ""}.` : ""}`
+                    : `${modelKey.providerName}'s models couldn't be fetched yet. Check in the key's menu tries again.`}
                   options={modelOptions}
                   wrapClass="min-w-0"
                 />
@@ -272,33 +214,26 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                   <Button variant="outline" type="submit">Save</Button>
                 </div>
               </div>
-              <p class="nz-hint" data-model-list>
-                {models?.models
-                  ? `${listedModels.length} ${listedModels.length === 1 ? "model" : "models"}, fetched ${fetchedOn}. Check fetches the list again.`
-                  : `${modelKey.providerName}'s model list couldn't be fetched yet. Check fetches it again.`}
-              </p>
               {modelChoice.choiceGone && (
                 <p class="nz-inline-note nz-warn-note" role="status">
                   {modelKey.providerName} no longer offers the model you chose, so the Agent uses Automatic's. Choose
                   another model.
                 </p>
               )}
-              <p class="nz-key-saved" data-agent-model-current>
-                {modelChoice.current ? (
-                  <span>
-                    The Agent uses <strong>{modelChoice.current.name}</strong>
-                    {modelChoice.choice && modelChoice.savedAt
-                      ? `, chosen ${addedOn(modelChoice.savedAt)}${modelChoice.savedBy ? ` by ${modelChoice.savedBy}` : ""}.`
-                      : ", picked automatically."}
-                  </span>
-                ) : (
-                  <span class="nz-dim">
-                    {modelKey.providerName} offers no model the Agent can use with this key. Check the key, or choose
-                    another provider.
-                  </span>
-                )}
-              </p>
+              {!modelChoice.current && (
+                <p class="nz-inline-note nz-warn-note" data-agent-model-none>
+                  {modelKey.providerName} offers no model the Agent can use with this key. Check the key, or choose
+                  another provider.
+                </p>
+              )}
             </form>
+          )}
+          {modelKey ? (
+            <Fold title="Use another key" id="nz-key-change" class="nz-key-change" open={modelKey.status === "unreadable"}>
+              <ModelKeyForm provider={selectedProvider} options={providerOptions} active={modelKey} />
+            </Fold>
+          ) : (
+            <ModelKeyForm provider={selectedProvider} options={providerOptions} active={null} />
           )}
         </section>
         {researchKeys.map((key) => {
@@ -312,15 +247,12 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                 <InfoTip label={`About ${card.title}`} size={12} text={card.text} />
                 <span class="nz-pill">{card.need}</span>
                 <StatusPill status={state.status} label={state.label} />
-              </div>
-              {card.link && !has && (
-                <p class="nz-dim">
-                  Get a key at{" "}
-                  <a class="nz-text-link" href={card.link.href} target="_blank" rel="noopener noreferrer">
-                    {card.link.label}
+                {card.link && !has && (
+                  <a class="nz-text-link nz-key-get" href={card.link.href} target="_blank" rel="noopener noreferrer">
+                    Get a key at {card.link.label}
                   </a>
-                </p>
-              )}
+                )}
+              </div>
               {has && (
                 <p class="nz-key-saved">
                   {key.masked && <code class="nz-code">{key.masked}</code>}
@@ -357,9 +289,11 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                   />
                   <Button variant={has ? "outline" : "primary"} type="submit">{has ? "Replace" : "Add key"}</Button>
                   {has && (
-                    <Button variant="ghost" data-key-remove={key.kind} data-key-warning={card.warning}>
-                      Remove
-                    </Button>
+                    <RowMenu id={`nz-key-menu-${key.kind}`} label={`Actions for ${card.title}`}>
+                      <MenuItem icon="trash" danger data-keep-open data-key-remove={key.kind} data-key-warning={card.warning}>
+                        Remove
+                      </MenuItem>
+                    </RowMenu>
                   )}
                 </div>
                 <p class="nz-hint" data-key-warning-text hidden></p>
@@ -373,15 +307,12 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
             <InfoTip label={`About ${RESEND_CARD.title}`} size={12} text={`${RESEND_CARD.text} ${resend?.note ? `${resend.note} ` : ""}It's the same setting as invitation emails in Members & access.`} />
             <span class="nz-pill">{RESEND_CARD.need}</span>
             {resend && <StatusPill status={badge[resend.status].status} label={badge[resend.status].label} />}
-          </div>
-          {(!resend || resend.status === "not_added") && (
-            <p class="nz-dim">
-              Get a key at{" "}
-              <a class="nz-text-link" href={RESEND_CARD.link.href} target="_blank" rel="noopener noreferrer">
-                {RESEND_CARD.link.label}
+            {(!resend || resend.status === "not_added") && (
+              <a class="nz-text-link nz-key-get" href={RESEND_CARD.link.href} target="_blank" rel="noopener noreferrer">
+                Get a key at {RESEND_CARD.link.label}
               </a>
-            </p>
-          )}
+            )}
+          </div>
           {
             !resend ? (
               <p class="nz-inline-error mt-2" role="alert">
@@ -454,14 +385,18 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                           {resend.status === "not_added" ? "Add key" : "Replace"}
                         </Button>
                         {resend.status !== "not_added" && (
-                          <Button
-                            variant="ghost"
-                            data-key-remove="email"
-                            data-key-remove-path="/workspace/email"
-                            data-key-warning={RESEND_CARD.warning}
-                          >
-                            Remove
-                          </Button>
+                          <RowMenu id="nz-key-menu-email" label={`Actions for ${RESEND_CARD.title}`}>
+                            <MenuItem
+                              icon="trash"
+                              danger
+                              data-keep-open
+                              data-key-remove="email"
+                              data-key-remove-path="/workspace/email"
+                              data-key-warning={RESEND_CARD.warning}
+                            >
+                              Remove
+                            </MenuItem>
+                          </RowMenu>
                         )}
                       </div>
                     </div>

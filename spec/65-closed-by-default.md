@@ -29,3 +29,21 @@ People open a port because they want to use a database tool. They need a way tha
 - The Agent points a person who wants to use a database tool to this row, and doesn't open the database for it.
 
 **Acceptance**: with the command running, a database tool connects to each of the six types at `localhost`; the same port refuses a connection at every other address of the server.
+
+## 65.3 Options that reach the server
+
+A Compose file or an app can ask for more than its own container: the Docker socket, privileged mode, a folder of the server. Whoever deploys that controls the server. On the Nearzero host only Nearzero administrators could (24 G3). On every other server anyone with deploy rights could, with a warning.
+
+- On other servers an **owner or administrator of the workspace** deploys them first. Their deploy is the approval: there is no form to fill in, and nobody else has to do anything afterwards.
+- Until then a member's deploy is refused before anything changes, and so are a push's and a webhook's. The message names the options and who to ask.
+- After it, anyone with deploy rights, a push and a webhook may run the same again.
+- Saving a server folder on an app says the same, and offers no Deploy button to somebody whose deploy would be refused.
+- **What asks again.** The Docker socket, privileged mode, the server's network and processes, added capabilities, devices, switched off protections, the server's own folders and other stacks' volumes ask again after any change to the service that has them, because a changed image or command is another program with that power. A folder that only holds data stays approved while its service changes: a new image tag must not stop a push deploy. Another folder asks, and so does writing to one that was read-only.
+- **What asks nobody.** Joining a network outside the stack, and the server's clock settings (`/etc/localtime`, `/etc/timezone`) read-only.
+- A repository's Compose file that pulls in other files is approved like the rest: whoever pushes there decides what runs. A pasted one runs only when an owner or administrator deploys, every time.
+- The audit log says who approved what, once for each new option.
+- **What already runs keeps running.** The first start after the update counts everything deployed on other servers as approved, before any deploy runs.
+- A copy in another environment or project is a new service, and asks for itself.
+- No template asks: none of them uses such an option.
+
+**Acceptance**: a member can't deploy a Compose file with the Docker socket on any server until an owner or administrator did, nor through a push. The day after the update, every push deploy that worked before still works.

@@ -683,6 +683,25 @@ describe("a restart Nearzero didn't start (46.7)", () => {
   }
   const rows = () => harness.test.db.selectFrom("server_restart").selectAll().execute();
 
+  /** The names of what ran there, as Nearzero has it written down. */
+  async function ranOf(machine: Machine): Promise<string[]> {
+    const row = await harness.test.db
+      .selectFrom("runner")
+      .select("ran")
+      .where("server_id", "=", machine.id)
+      .executeTakeFirstOrThrow();
+    return (row.ran as { name: string }[]).map((item) => item.name).sort();
+  }
+
+  /** Waits for a report to be written: how long that takes depends on the computer. */
+  async function waitForRan(machine: Machine, names: string[]): Promise<void> {
+    for (let n = 0; n < 200; n++) {
+      if ((await ranOf(machine)).join() === names.join()) return;
+      await Bun.sleep(25);
+    }
+    expect(await ranOf(machine)).toEqual(names);
+  }
+
   test("its services that ran start again, and it is written down as somebody else's", async () => {
     const { machine } = await told();
     // It goes down: Docker stops the containers and the runner still says so.
@@ -724,12 +743,69 @@ describe("a restart Nearzero didn't start (46.7)", () => {
     await harness.services.runners.command(machine.id, "container.stop", { id: old.id });
     machine.container("orders-new", deploy("d2"));
     await machine.runner.sendState();
+    await waitForRan(machine, ["off", "orders-new", "web"]);
     machine.down();
     machine.runner.bootId = "boot-b";
     await machine.up("web");
     await finish(machine);
     expect(machine.started()).toEqual(["orders-new"]);
     expect(old.state).toBe("exited");
+  });
+
+  test("a database stopped right before its server went down stays stopped, reported or not", async () => {
+    const { machine } = await told();
+    const data = await service(machine, "Orders", { kind: "postgres" });
+    const old = machine.container("ledger-old", {
+      ...of(data),
+      [NEARZERO_LABELS.deployment]: "d1",
+    });
+    await machine.runner.sendState();
+    await waitForRan(machine, ["ledger-old", "off", "web"]);
+    // The deploy stops it, and the power goes before the runner reports again.
+    await harness.services.runners.command(machine.id, "container.stop", { id: old.id });
+    // Nearzero's own record says so at once: it may go down with the server.
+    expect(await ranOf(machine)).toEqual(["off", "web"]);
+    // A report from just before the stop is written late.
+    await harness.test.db
+      .updateTable("runner")
+      .set({ ran: JSON.stringify([{ id: old.id, service: data, name: "ledger-old" }]) })
+      .where("server_id", "=", machine.id)
+      .execute();
+    machine.down();
+    machine.runner.bootId = "boot-b";
+    await machine.up("web");
+    await finish(machine);
+    expect(machine.started()).toEqual([]);
+    expect(old.state).toBe("exited");
+  });
+
+  test("of two containers that both ran for one database, only the newest starts; an app's both do", async () => {
+    const { machine } = await told();
+    const data = await service(machine, "Orders", { kind: "postgres" });
+    const app = await service(machine, "Checkout");
+    const at = Date.now();
+    for (const [name, id, deploy, createdAt] of [
+      ["stock-new", data, "d2", at + 2_000],
+      ["stock-old", data, "d1", at],
+      ["checkout-old", app, "d1", at],
+      ["checkout-new", app, "d2", at + 2_000],
+    ] as const) {
+      machine.container(name, { ...of(id), [NEARZERO_LABELS.deployment]: deploy }, { createdAt });
+    }
+    await machine.runner.sendState();
+    await waitForRan(machine, [
+      "checkout-new",
+      "checkout-old",
+      "off",
+      "stock-new",
+      "stock-old",
+      "web",
+    ]);
+    machine.down();
+    machine.runner.bootId = "boot-b";
+    await machine.up("web");
+    await finish(machine);
+    expect(machine.started().sort()).toEqual(["checkout-new", "checkout-old", "stock-new"]);
   });
 
   test("a server set up again, maybe on another machine, didn't restart", async () => {

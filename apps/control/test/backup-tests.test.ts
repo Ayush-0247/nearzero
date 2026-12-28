@@ -729,14 +729,17 @@ describe("restore tests (spec 53.2)", () => {
 
   test("a volume's archive is read to its end, without a second container", async () => {
     const destination = await addDestination();
-    const redis = await database("cache", "redis");
-    const volume = `${redis.appName}-data`;
-    runner.addContainer(redis.id, [{ name: volume, destination: "/data" }]);
-    runner.volumeData.set(volume, "appendonly");
-    const id = await schedule(redis.id, { destinationId: destination.id, volume });
+    const web = await database("web", "application", { image: "nginx:alpine", servicePort: 80 });
+    await owner.put(`/services/${web.id}/mounts`, {
+      mounts: [{ type: "volume", name: "files", containerPath: "/files" }],
+    });
+    const volume = `${web.appName}-files`;
+    runner.addContainer(web.id, [{ name: volume, destination: "/files" }]);
+    runner.volumeData.set(volume, "photos");
+    const id = await schedule(web.id, { destinationId: destination.id, volume });
     await runNow(id);
     await runJobs();
-    expect((await rowOf(redis.id)).lastTest).toMatchObject({
+    expect((await rowOf(web.id)).lastTest).toMatchObject({
       statusLabel: "Passed",
       note: "12 files, 48.0 MB",
       volume,

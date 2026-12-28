@@ -184,7 +184,7 @@ const rowFacts = (item: DeploymentView): [string, string][] =>
           </EmptyState>
         ) : (
           <div class="nz-card nz-deploys-card">
-            <TableWrap label="Deployments" class="nz-deployments-table nz-table-wrap--flush">
+            <TableWrap label="Deployments" class="nz-deployments-table">
               <thead>
                 <tr>
                   <th scope="col" class="nz-deploy-service-cell">Service</th>
@@ -210,10 +210,7 @@ const rowFacts = (item: DeploymentView): [string, string][] =>
                       </a>
                     </td>
                     <td class="nz-deploy-col-status" data-status-cell>
-                      <span class="nz-deploy-pills">
-                        <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
-                        {item.status === "active" && <StatusPill status="idle" label="Current" class="nz-deploy-current" />}
-                      </span>
+                      <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
                     </td>
                     <td class="nz-deploy-col-commit">
                       <DeployDescription title={item.title} class="nz-deploy-message" />

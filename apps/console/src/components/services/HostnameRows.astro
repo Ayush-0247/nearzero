@@ -1,8 +1,9 @@
 ---
 import type { HostnameEntry } from "../../lib/data/index.ts";
 import { dnsPill, httpsPill } from "../../lib/domains.ts";
-import Button from "../ui/Button.astro";
 import CopyButton from "../ui/CopyButton.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import VisitButton from "../ui/VisitButton.astro";
 
@@ -43,7 +44,11 @@ const { hostnames, domainsHref, serviceName } = Astro.props;
             <CopyButton text={item.url} what="URL" />
             <VisitButton href={item.url} />
             {domainsHref && (
-              <Button variant="ghost" href={`${domainsHref}?q=${encodeURIComponent(item.hostname)}`}>Manage</Button>
+              <RowMenu id={`nz-host-menu-${item.id}`} label={`Actions for ${item.hostname}`}>
+                <MenuItem icon="domains" href={`${domainsHref}?q=${encodeURIComponent(item.hostname)}`}>
+                  Manage in Domains
+                </MenuItem>
+              </RowMenu>
             )}
           </span>
           {item.dns.record && item.dns.status !== "points_here" && (

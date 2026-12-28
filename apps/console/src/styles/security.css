@@ -194,16 +194,6 @@
     grid-template-columns: 1fr;
     gap: 0;
   }
-
-  /* A copy's buttons go under its words. */
-  .nz-audit-copy {
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .nz-audit-copy-actions {
-    margin-left: -8px;
-  }
 }
 
 /* ---------- Sign-in & security: how each thing stands, and the button that changes it ---------- */
@@ -365,28 +355,6 @@
     margin: 0;
   }
 
-  .nz-sso-choices,
-  .nz-sso-kinds {
-    display: grid;
-    gap: 6px;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .nz-sso-choices {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .nz-sso-kinds {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .nz-sso-kinds > legend {
-    padding: 0;
-  }
-
   /* The addresses are long, so each has a line of its own. */
   .nz-sso-form .nz-sso-values {
     grid-template-columns: minmax(0, 1fr);
@@ -438,13 +406,5 @@
   .nz-sec-fact dd {
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .nz-sso-choices {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .nz-sso-kinds {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

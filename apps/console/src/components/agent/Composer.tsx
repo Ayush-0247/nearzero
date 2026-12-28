@@ -362,18 +362,22 @@ export function Composer({
             {composer.queued ? "Sends when the uploads finish" : ""}
           </span>
           {action === "stop" ? (
-            <button
-              type="button"
-              className="nz-btn nz-btn--primary nz-send"
-              aria-label="Stop"
-              title="Stop"
-              data-stop
-              onClick={() => store.stop()}
-            >
-              <svg viewBox="0 0 24 24" width={12} height={12} aria-hidden="true">
-                <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />
-              </svg>
-            </button>
+            // Esc stops it too: the key shows beside the button on hover and focus (spec 66.5).
+            <span className="nz-stop">
+              <kbd className="nz-stop-key">Esc</kbd>
+              <button
+                type="button"
+                className="nz-btn nz-btn--primary nz-send"
+                aria-label="Stop"
+                aria-keyshortcuts="Escape"
+                data-stop
+                onClick={() => store.stop()}
+              >
+                <svg viewBox="0 0 24 24" width={12} height={12} aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />
+                </svg>
+              </button>
+            </span>
           ) : (
             <button
               type="submit"

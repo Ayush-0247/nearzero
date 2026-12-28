@@ -30,11 +30,10 @@ async function removeKey(button: HTMLElement): Promise<void> {
   const kind = button.dataset.keyRemove ?? "";
   const form = button.closest<HTMLFormElement>("form");
   const warning = form?.querySelector<HTMLElement>("[data-key-warning-text]");
-  const label = button.querySelector<HTMLElement>("[data-label]") ?? button;
+  const label = button.querySelector<HTMLElement>(".nz-truncate") ?? button;
   const timer = armed.get(button);
   if (timer === undefined) {
     label.textContent = "Confirm remove";
-    button.classList.add("nz-btn--danger");
     if (warning) {
       warning.textContent = button.dataset.keyWarning ?? "";
       warning.hidden = false;
@@ -44,7 +43,6 @@ async function removeKey(button: HTMLElement): Promise<void> {
       window.setTimeout(() => {
         armed.delete(button);
         label.textContent = "Remove";
-        button.classList.remove("nz-btn--danger");
         if (warning) warning.hidden = true;
       }, CONFIRM_MS),
     );
@@ -69,7 +67,7 @@ async function checkKey(button: HTMLElement): Promise<void> {
   const form = button.closest<HTMLFormElement>("form");
   if (button.getAttribute("aria-disabled") === "true") return;
   button.setAttribute("aria-disabled", "true");
-  const label = button.querySelector<HTMLElement>("[data-label]") ?? button;
+  const label = button.querySelector<HTMLElement>(".nz-truncate") ?? button;
   label.textContent = "Checking";
   try {
     const answer = await callApi<{ message: string; ok: boolean }>(

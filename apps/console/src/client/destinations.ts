@@ -413,8 +413,11 @@ async function testSaved(button: HTMLElement): Promise<void> {
     `[data-destination-result="${CSS.escape(id)}"]`,
   );
   button.setAttribute("aria-disabled", "true");
-  const before = button.textContent;
-  button.textContent = "Testing…";
+  if (result) {
+    result.hidden = false;
+    delete result.dataset.ok;
+    result.textContent = "Testing the connection…";
+  }
   try {
     const answer = await callApi<TestAnswer>(
       "POST",
@@ -428,10 +431,10 @@ async function testSaved(button: HTMLElement): Promise<void> {
     }
     showToast(answer.message, { tone: answer.ok ? "success" : "error" });
   } catch (error) {
+    if (result) result.hidden = true;
     showToast(asApiError(error).message, { tone: "error" });
   } finally {
     button.removeAttribute("aria-disabled");
-    button.textContent = before;
   }
 }
 

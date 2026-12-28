@@ -129,6 +129,12 @@ const tabs = [
         <span class="nz-eyebrow">Status</span>
         <span class="nz-hero-value"><span class="nz-fact-status" data-status={status.pill} data-service-status={service.id} data-service-was={service.status}>{status.label}</span></span>
       </div>
+      {last?.framework && (
+        <div class="nz-hero-fact" data-framework-fact>
+          <span class="nz-eyebrow">Framework</span>
+          <span class="nz-hero-value">{last.framework}</span>
+        </div>
+      )}
       {server && (
         <div class="nz-hero-fact">
           <span class="nz-eyebrow">Server</span>

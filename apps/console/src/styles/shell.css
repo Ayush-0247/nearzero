@@ -1018,14 +1018,6 @@
     white-space: nowrap;
   }
 
-  .nz-section {
-    padding: 14px;
-  }
-
-  .nz-section + .nz-section {
-    margin-top: 12px;
-  }
-
   .nz-section-head {
     display: flex;
     align-items: center;

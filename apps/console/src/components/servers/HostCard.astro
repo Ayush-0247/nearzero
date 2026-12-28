@@ -16,7 +16,7 @@ const { host, settings } = Astro.props;
 const ready = host.readiness === "ready";
 ---
 
-<article class="nz-card nz-server-card nz-server-card--host" data-host-card>
+<article class="nz-tile nz-server-card nz-server-card--host" data-host-card>
   <div class="nz-server-card-head">
     <span class="nz-server-name">{host.name}</span>
     <span class="nz-server-state" data-status={ready ? "ok" : "warn"}>{ready ? "Ready" : "Not connected"}</span>

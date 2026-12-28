@@ -79,6 +79,7 @@ const MB = 1024 * 1024;
 const TEST_MEMORY: Record<DatabaseBackupKind, number> = {
   postgres: 512 * MB,
   libsql: 512 * MB,
+  redis: 1024 * MB,
   mysql: 1024 * MB,
   mariadb: 1024 * MB,
   mongodb: 1024 * MB,

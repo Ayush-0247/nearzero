@@ -108,6 +108,8 @@ export interface BackupRunTable {
   folder: ColumnType<string | null, string | null | undefined, string | null>;
   inner_service: ColumnType<string | null, string | null | undefined, string | null>;
   stop_service: ColumnType<boolean, boolean | undefined, boolean>;
+  /** Backups: when Keep N deleted the file (migration 1026). */
+  file_deleted_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   requested_by: string | null;
   job_id: number | null;
   log_bytes: ColumnType<number, number | undefined, number>;

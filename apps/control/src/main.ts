@@ -42,6 +42,7 @@ import {
 import { serveRunnerLink } from "./runners/link-paths.ts";
 import { socketServer, upgraderFor } from "./runners/sockets.ts";
 import { configureServerSetup, serverRunnerPins } from "./server-setup/settings.ts";
+import { keepWhatRuns } from "./service-runtime/keep-what-runs.ts";
 import { MAX_REQUEST_BODY_BYTES } from "./service-runtime/routes.ts";
 import { createServices } from "./services.ts";
 
@@ -218,6 +219,8 @@ async function main(): Promise<void> {
     deployConcurrency: config.jobs.deployConcurrency,
     pollIntervalMs: config.jobs.pollIntervalMs,
   });
+  // Before any deploy runs: what other servers ran already keeps its approval (spec 65.3).
+  await keepWhatRuns(services);
   // They start before Nearzero listens, and its servers' runners reconnect after that.
   services.runners.expectRunners();
   worker.start();

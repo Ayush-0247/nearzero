@@ -19,3 +19,16 @@ export async function menuItems(opener: Locator): Promise<string[]> {
   await shown.first().waitFor({ state: "visible" });
   return (await shown.allTextContents()).map((item) => item.trim());
 }
+
+/** Opens a row's three dots (spec 66.10) and picks one of its actions by its whole name. */
+export async function rowAction(row: Locator, item: string): Promise<void> {
+  const opener = row.getByRole("button", { name: /^Actions for/ });
+  const id = await opener.getAttribute("popovertarget");
+  if (!id) throw new Error("This row has no menu.");
+  await opener.click();
+  await row
+    .page()
+    .locator(`[id="${id}"]`)
+    .getByRole("menuitem", { name: item, exact: true })
+    .click();
+}

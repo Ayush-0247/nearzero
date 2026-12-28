@@ -120,10 +120,8 @@
   .nz-sd-services {
     display: flex;
     flex-direction: column;
-    max-height: 15.5rem;
     margin: 0 -8px;
     padding: 0;
-    overflow-y: auto;
     list-style: none;
   }
 
@@ -149,7 +147,7 @@
     min-width: 0;
   }
 
-  /* A database open to the internet: its name opens it, Make private stands beside it. */
+  /* A database open to the internet: its name opens it, Make private is in the menu beside it. */
   .nz-sd-open {
     display: flex;
     align-items: center;
@@ -163,7 +161,7 @@
     min-width: 0;
   }
 
-  .nz-sd-open > .nz-btn {
+  .nz-sd-open > .nz-row-menu {
     flex: none;
   }
 
@@ -980,14 +978,17 @@
       padding: 12px 12px 10px;
     }
 
-    /* All six fit a phone without scrolling, down to 360px. */
+    /* All seven fit a phone without scrolling, down to 360px. */
     .nz-sd-tabs {
-      gap: 1px;
-      margin: 0 12px;
+      gap: 0;
+      justify-content: space-between;
+      margin: 0 8px;
     }
 
     .nz-sd-tabs > .nz-tab {
-      padding-inline: 5px;
+      padding-inline: 3px;
+      font-size: 11.5px;
+      letter-spacing: -0.01em;
     }
 
     .nz-sd-panel {

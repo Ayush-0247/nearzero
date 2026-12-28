@@ -97,13 +97,13 @@ export function variablesForm(
   return {
     kind: "variables",
     service: { id: target.serviceId, name: target.serviceName },
-    reason: `${reason} Values go straight to Nearzero; the Agent never sees them.`,
+    reason,
     names: [...names],
     saveTo: `/api/v1/services/${target.serviceId}/variables`,
     deploys: true,
     deployLabel: "Deploy",
     skipLabel: "Deploy without them",
-    hint: "Saved to the service. The Agent only learns the names.",
+    hint: "Values are saved on the service. The Agent only learns the names, never the values.",
   };
 }
 
@@ -236,7 +236,7 @@ async function follow(run: FlowRun, target: DeployTarget, deploymentId: string):
       );
       return { kind: "running" };
     }
-    ctx.status(`Following ${target.serviceName} · ${Math.round((Date.now() - started) / 1000)}s`);
+    ctx.status(`Following ${target.serviceName}`);
     if (!(await pause(ctx.settings.followDeployIntervalMs, ctx.signal))) return { kind: "stopped" };
   }
 }

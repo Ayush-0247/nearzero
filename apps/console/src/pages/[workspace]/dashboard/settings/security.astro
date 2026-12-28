@@ -11,6 +11,8 @@ import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import InfoTip from "../../../../components/ui/InfoTip.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import Time from "../../../../components/ui/Time.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -81,10 +83,9 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
         />
         <dl class="nz-sec-facts">
           <SecurityFact label="Who needs it">
-            <StatusPill status={twoFactor.required ? "ok" : "idle"} label={twoFactor.required ? "Required" : "Optional"} />
-            <span class="nz-dim">{twoFactor.required
-              ? `Nobody opens ${workspace.name} without it.`
-              : "Each person decides for themselves, in Profile."}</span>
+            <InfoTip text={twoFactor.required ? `Nobody opens ${workspace.name} without it.` : "Each person decides for themselves, in Profile."}>
+              <StatusPill slot="trigger" status={twoFactor.required ? "ok" : "idle"} label={twoFactor.required ? "Required" : "Optional"} />
+            </InfoTip>
             <Fragment slot="action">
               {twoFactor.required ? (
                 <Button variant="outline" data-dialog-open="nz-sec-2fa-optional">Make it optional</Button>
@@ -179,23 +180,24 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
                 <Fragment slot="action">
                   {canChange && (
                     <>
-                      <Button variant="ghost" data-dialog-open="nz-sec-sso-remove">Remove</Button>
-                      {next !== "waiting" && next !== "failed" && (
-                        <Button variant="outline" href={setupPath}>Edit</Button>
-                      )}
-                      {connection.enabled && (
-                        <Button variant="outline" data-dialog-open="nz-sec-sso-off">Turn off</Button>
-                      )}
+                      <RowMenu id="nz-sec-sso-menu" label={`Actions for ${connection.name}`}>
+                        {next !== "waiting" && next !== "failed" && (
+                          <MenuItem icon="edit" href={setupPath}>Edit</MenuItem>
+                        )}
+                        {connection.enabled && (
+                          <MenuItem icon="stop" data-dialog-open="nz-sec-sso-off">Turn off</MenuItem>
+                        )}
+                        <MenuItem icon="trash" danger data-dialog-open="nz-sec-sso-remove">Remove</MenuItem>
+                      </RowMenu>
                     </>
                   )}
                 </Fragment>
               </SecurityFact>
               {connection.enabled && (
                 <SecurityFact label="Who needs it">
-                  <StatusPill status={sso.required ? "ok" : "idle"} label={sso.required ? "Required" : "Optional"} />
-                  <span class="nz-dim">{sso.required
-                    ? "Everyone but the owner, who can still use a password."
-                    : "People may use a password instead."}</span>
+                  <InfoTip text={sso.required ? "Everyone but the owner, who can still use a password." : "People may use a password instead."}>
+                    <StatusPill slot="trigger" status={sso.required ? "ok" : "idle"} label={sso.required ? "Required" : "Optional"} />
+                  </InfoTip>
                   <Fragment slot="action">
                     {canChange && (sso.required ? (
                       <Button variant="outline" data-dialog-open="nz-sec-sso-optional">Make it optional</Button>
@@ -278,8 +280,9 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
             <SecurityFact label="Provisioning">
               {!connection.scim.on ? (
                 <>
-                  <StatusPill status="idle" label="Off" />
-                  <span class="nz-dim">People are added here by hand, or when they first sign in.</span>
+                  <InfoTip text="People are added here by hand, or when they first sign in.">
+                    <StatusPill slot="trigger" status="idle" label="Off" />
+                  </InfoTip>
                 </>
               ) : connection.scim.lastUsedAt ? (
                 <>
@@ -294,10 +297,10 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
               )}
               <Fragment slot="action">
                 {canChange && sso.address && (connection.scim.on ? (
-                  <>
-                    <Button variant="ghost" data-dialog-open="nz-sec-scim-off">Turn off</Button>
-                    <Button variant="outline" data-dialog-open="nz-sec-scim-new">New token</Button>
-                  </>
+                  <RowMenu id="nz-sec-scim-menu" label="Actions for provisioning">
+                    <MenuItem icon="key" data-dialog-open="nz-sec-scim-new">New token</MenuItem>
+                    <MenuItem icon="stop" danger data-dialog-open="nz-sec-scim-off">Turn off</MenuItem>
+                  </RowMenu>
                 ) : (
                   <Button variant="outline" data-scim-token>Turn on</Button>
                 ))}
@@ -321,14 +324,12 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
           info="The report itself always comes from the auditor; these files are the evidence."
         />
         <dl class="nz-sec-facts">
-          <SecurityFact label="Access report">
-            <span class="nz-dim">Everyone who can open {workspace.name}: role, access, how they sign in and when they were last here.</span>
+          <SecurityFact label="Access report" info={`Everyone who can open ${workspace.name}: role, access, how they sign in and when they were last here.`}>
             <Fragment slot="action">
               <Button variant="outline" href="/api/v1/workspace/security/access-report" download>Download CSV</Button>
             </Fragment>
           </SecurityFact>
-          <SecurityFact label="Audit log">
-            <span class="nz-dim">Who did what, when and from where.</span>
+          <SecurityFact label="Audit log" info="Who did what, when and from where.">
             <Fragment slot="action">
               <Button variant="outline" href={settingsPath(workspace.slug, "audit-log")}>Open audit log</Button>
             </Fragment>

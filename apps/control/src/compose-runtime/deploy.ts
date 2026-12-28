@@ -29,13 +29,20 @@ import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import { Cancelled, type ServerOps } from "../service-runtime/server-ops.ts";
+import { auditApproval } from "../service-runtime/server-options.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { NEEDS_ADDRESS, stackAddress } from "./address.ts";
-import { hostDecision, recordApproval } from "./host-policy.ts";
+import {
+  type OptionsDecision,
+  optionKeys,
+  optionsDecision,
+  recordApproval,
+} from "./host-policy.ts";
 import { parseComposeFile, servicesOf } from "./model.ts";
 import { missingMessage, planStack, type StackPlan, saveInventory, webService } from "./plan.ts";
+import type { Finding } from "./privileged.ts";
 import { builtImage, innerAlias, type RouteForLabels } from "./render.ts";
 import {
   type ComposeRollbackImages,
@@ -637,24 +644,35 @@ export async function deployCompose(
     log.line(UNCHANGED);
     throw new DeployFailure(first.plan.portProblems.join(" "));
   }
-  const decision = await hostDecision(db, {
-    serviceId: service.id,
-    onHost,
-    findings: first.plan.findings,
-    personId: deployment.requested_by,
-  });
-  if (!decision.allowed) {
-    for (const finding of decision.unapproved)
-      log.line(`Refused on the Nearzero host: ${finding.message}`);
+  const optionsFor = (findings: readonly Finding[]): Promise<OptionsDecision> =>
+    optionsDecision(db, {
+      serviceId: service.id,
+      workspaceId: service.workspace_id,
+      onHost,
+      fromRepository: source.type !== "raw",
+      findings,
+      personId: deployment.requested_by,
+    });
+  const refuseOptions = (refused: Extract<OptionsDecision, { allowed: false }>): never => {
+    for (const finding of refused.unapproved)
+      log.line(`Refused on ${onHost ? "the Nearzero host" : "this server"}: ${finding.message}`);
     log.line(UNCHANGED);
-    throw new DeployFailure(decision.message);
-  }
+    throw new DeployFailure(refused.message);
+  };
+  const decision = await optionsFor(first.plan.findings);
+  if (!decision.allowed) return refuseOptions(decision);
+  const asked = new Set(decision.asked.map((option) => option.finding));
   for (const finding of first.plan.findings) {
-    log.line(
-      onHost
-        ? `Allowed on the Nearzero host${decision.approve ? " for a Nearzero administrator" : " (approved by a Nearzero administrator before)"}: ${finding.message}`
-        : `Warning: ${finding.message}`,
-    );
+    if (!asked.has(finding)) log.line(`Note: ${finding.message}`);
+    else if (onHost) {
+      log.line(
+        `Allowed on the Nearzero host${decision.approve ? " for a Nearzero administrator" : " (approved by a Nearzero administrator before)"}: ${finding.message}`,
+      );
+    } else {
+      log.line(
+        `Allowed ${decision.approve ? "for an owner or administrator" : "(approved by an owner or administrator before)"}: ${finding.message}`,
+      );
+    }
   }
   // A rollback's images (33.2a): the version's built tags while they are all on the server,
   // else a build; its pulled services' recorded digests. A rollback starts as no build, and
@@ -699,18 +717,8 @@ export async function deployCompose(
     log.line(UNCHANGED);
     throw new DeployFailure(final.portProblems.join(" "));
   }
-  const addressed = await hostDecision(db, {
-    serviceId: service.id,
-    onHost,
-    findings: final.findings,
-    personId: deployment.requested_by,
-  });
-  if (!addressed.allowed) {
-    for (const finding of addressed.unapproved)
-      log.line(`Refused on the Nearzero host: ${finding.message}`);
-    log.line(UNCHANGED);
-    throw new DeployFailure(addressed.message);
-  }
+  const addressed = await optionsFor(final.findings);
+  if (!addressed.allowed) return refuseOptions(addressed);
   const secrets = variables.map((variable) => variable.value).filter((value) => value.length >= 4);
   const deploySettings = readAppSettings(service.settings).deploy;
   const builds = rolled ? rolled.build : final.inventory.services.some((item) => item.build);
@@ -882,12 +890,21 @@ export async function deployCompose(
   });
   if (decision.approve || addressed.approve) {
     // Both lists: the next deploy checks the file without its address first, then with it.
-    const findings = [...first.plan.findings, ...final.findings];
-    await recordApproval(db, service.id, findings, deployment.requested_by).catch(
+    const options = [...decision.asked, ...addressed.asked];
+    await recordApproval(db, service.id, optionKeys(options), deployment.requested_by).then(
+      (isNew) =>
+        isNew
+          ? auditApproval(services, {
+              workspaceId: service.workspace_id,
+              serviceId: service.id,
+              personId: deployment.requested_by,
+              options: options.map(({ finding }) => finding.label),
+            })
+          : undefined,
       (error: unknown) => {
         log.line(
           liveButLine(
-            "the host options an administrator deployed couldn't be recorded",
+            "the options an administrator deployed couldn't be recorded",
             error,
             "The next deploy needs an administrator again.",
           ),

@@ -66,8 +66,8 @@ export async function startServiceDeploy(
   // be approved for this person (spec 24 G3; B1-07, 30b R2-07).
   await hostDeployPrecheck(services, actor, row);
   if (row.kind === "compose") {
-    // A stack with no file, or with options the Nearzero host refuses for this person, is
-    // refused before it queues (spec 07 7.3, 24 G3); the deploy checks again with the real file.
+    // A stack with no file, or with options this person can't approve on its server, is refused
+    // before it queues (spec 07 7.3, 24 G3, 65.3); the deploy checks again with the real file.
     const { composeDeployPrecheck } = await import("../compose-runtime/routes.ts");
     await composeDeployPrecheck(services, actor, row);
   }

@@ -230,7 +230,8 @@ describe("a service and the server it runs on (spec 62.8, 62.9)", () => {
       await link.click();
       const dialog = page.locator("#nz-server-details[open]");
       await dialog.waitFor();
-      await dialog.locator("[data-sd-services-group]").waitFor({ state: "visible" });
+      await dialog.getByRole("tab", { name: "Services" }).click();
+      await dialog.locator("[data-sd-services]").waitFor({ state: "visible" });
       const rows = dialog.locator("[data-sd-services] li");
       expect(await rows.locator(".nz-sd-service-name").allTextContents()).toEqual([
         "Orders",
@@ -240,7 +241,6 @@ describe("a service and the server it runs on (spec 62.8, 62.9)", () => {
         "Postgres in Storefront / development",
         "Application in Storefront / development",
       ]);
-      expect(await dialog.locator("[data-sd-services-count]").textContent()).toBe("2");
       // Their status stays current while the window is open.
       const status = dialog.locator(`[data-service-status="${services.Website}"]`);
       expect(await status.textContent()).toBe("Running");
@@ -278,6 +278,42 @@ describe("a service that goes down (spec 5.2)", () => {
       await says(page, "Website", "Running", "ok");
       expect(await same(page)).toBe(true);
     } finally {
+      await context.close();
+    }
+  }, 120_000);
+
+  test("a page that wants to redraw itself doesn't call back someone who is leaving it", async () => {
+    const { context, page } = await newPage("dark", 1440);
+    const website = services.Website as string;
+    try {
+      const at = servicePath(workspace, environment.project, environment.id, website);
+      await open(page, at);
+      await says(page, "Website", "Running", "ok");
+      // The next page is held on its way, and meanwhile this one goes out of date.
+      let asked = () => {};
+      const leaving = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route("**/dashboard/domains", async (route) => {
+        asked();
+        await held;
+        await route.continue();
+      });
+      await page.locator('a[href$="/dashboard/domains"]:visible').first().click();
+      await leaving;
+      await api.call("POST", `/services/${website}/stop`);
+      // Long enough for the page to hear of it, and for the redraw it would have started.
+      await page.waitForTimeout(3000);
+      expect(new URL(page.url()).pathname).toBe(at);
+      release();
+      await page.waitForURL(/\/dashboard\/domains$/, { timeout: 15_000 });
+    } finally {
+      await api.call("POST", `/services/${website}/start`);
+      await server.runner.sendState();
       await context.close();
     }
   }, 120_000);
@@ -581,7 +617,8 @@ describe("a database and who can reach it (spec 65.2)", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.screenshot({ path: `${SHOTS}/open-databases-dusk-390.png` });
       await page.setViewportSize({ width: 1440, height: 900 });
-      await group.getByRole("button", { name: "Make Ledger private" }).click();
+      await group.getByRole("button", { name: "Actions for Ledger" }).click();
+      await group.getByRole("menuitem", { name: "Make private" }).click();
       const ask = page.locator("#nz-confirm-action");
       await ask.waitFor({ state: "visible" });
       expect(await ask.textContent()).toContain(

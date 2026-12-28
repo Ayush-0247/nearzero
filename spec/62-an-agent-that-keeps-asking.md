@@ -37,7 +37,10 @@ A question left behind by a new message is one quiet line in its place, "Which b
 
 ## 62.6 How a chat stands
 
-- Each chat in the list has a mark: yellow while it waits for the person or a permission, blue when it is done, red when it failed, grey when it was stopped. While the Agent works, a silver light passes over the chat's name from left to right. For someone who asked for less motion the mark says it alone.
+- A mark before a chat's name says the Agent has something for the person. Yellow: it waits for their answer, and the mark stays until they gave one. Blue: a finished answer they haven't opened yet; red: one that failed; grey: one that was stopped; yellow again: one that needs a permission. Opening the chat takes these away on every device of theirs, and a chat that is open in front of them never gets one. Pointing at a chat isn't opening it.
+- Somebody else's chat has no mark: its answers are news to the person who asked.
+- Chats from before this was added count as read.
+- While the Agent works, a silver light passes over the chat's name from left to right. For someone who asked for less motion the mark says it alone.
 - While it works, the Agent's line with what it is doing, the time and Stop is the last thing in the answer, under the newest step.
 - The time of a message is at its right edge, after Copy. "Jump to latest" is a round button at the side, clear of the text.
 

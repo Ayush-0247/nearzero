@@ -1,7 +1,8 @@
 ---
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
 import Button from "../../../../components/ui/Button.astro";
-import { addressRowHtml, NO_EDIT, plural } from "../../../../lib/firewall.ts";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
+import { addressRowHtml, NO_EDIT } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
 
 // Firewall → Addresses: the chosen server's blocked addresses (refused by its router, spec 37.3) and
@@ -46,10 +47,12 @@ const lists = state
         <section class="nz-card nz-fw-list" aria-labelledby={`nz-fw-${list.id}-title`} data-fw-list={list.id}>
           <div class="nz-fw-card-head nz-fw-card-head--row">
             <div class="min-w-0">
-              <h2 class="nz-fw-card-title" id={`nz-fw-${list.id}-title`}>
-                {list.title} <span class="nz-count" data-fw-list-count>{list.entries.length}</span>
-              </h2>
-              <p class="nz-dim">{list.text}</p>
+              <span class="nz-with-tip">
+                <h2 class="nz-fw-card-title" id={`nz-fw-${list.id}-title`}>
+                  {list.title} <span class="nz-count" data-fw-list-count>{list.entries.length}</span>
+                </h2>
+                <InfoTip label={`About ${list.title.toLowerCase()}`} size={12} text={`${list.text} The list is for ${server.name} only.`} />
+              </span>
             </div>
             {list.entries.length >= FILTER_FROM && (
               <input
@@ -79,9 +82,6 @@ const lists = state
           <p class="nz-dim nz-fw-list-none" data-fw-filter-none hidden>No address in this list matches.</p>
         </section>
       ))}
-      <p class="nz-dim nz-fw-note">
-        Lists are kept per server: {plural(state.blocked.length + state.allowed.length, "address", "addresses")} on {server.name}.
-      </p>
       <script type="application/json" data-fw-lists set:html={JSON.stringify({ blocked: state.blocked, allowed: state.allowed, editable }).replaceAll("<", "\\u003c")} />
     </div>
   )}

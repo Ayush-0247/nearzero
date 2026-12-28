@@ -1087,13 +1087,7 @@
     font-size: 11.5px;
   }
 
-  .nz-show-status-esc {
-    margin-left: auto;
-    font-size: 11px;
-  }
-
-  .nz-show-status[data-state="done"]
-    :is(.nz-show-status-dots, .nz-show-status-time, .nz-show-status-esc) {
+  .nz-show-status[data-state="done"] :is(.nz-show-status-dots, .nz-show-status-time) {
     display: none;
   }
 

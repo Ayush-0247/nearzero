@@ -79,6 +79,7 @@ export async function freeSpace(helpers: HelperContext, image: string, scratch: 
 export async function databaseTarget(
   docker: DockerClient,
   params: Omit<DatabaseTarget, "image" | "network" | "host"> & { container: string },
+  { stoppedToo = false }: { stoppedToo?: boolean } = {},
 ): Promise<DatabaseTarget & { details: ContainerDetails }> {
   let details: ContainerDetails;
   try {
@@ -86,7 +87,7 @@ export async function databaseTarget(
   } catch {
     throw new BackupStepError("The database container isn't on this server. Deploy it first.");
   }
-  if (!details.State.Running) {
+  if (!details.State.Running && !stoppedToo) {
     throw new BackupStepError("The database isn't running. Deploy or start it, then try again.");
   }
   if (details.Config.Labels?.[NEARZERO_LABELS.component]) {

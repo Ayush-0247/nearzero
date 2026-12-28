@@ -20,6 +20,12 @@
   .nz-an-toolbar > .nz-an-search {
     flex: 1 1 12rem;
     min-width: 0;
+    max-width: 28rem;
+  }
+
+  /* The switch, the time and Filters stand together at the right. */
+  .nz-an-toolbar > .nz-analytics-views {
+    margin-left: auto;
   }
 
   .nz-an-toolbar > .nz-btn {
@@ -168,7 +174,13 @@
   .nz-an-cards {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
+    gap: 28px 32px;
+  }
+
+  .nz-an-cards > .nz-card {
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .nz-an-card {
@@ -177,7 +189,6 @@
     flex-direction: column;
     min-width: 0;
     margin: 0;
-    padding: 12px;
   }
 
   .nz-an-card .nz-an-value {
@@ -218,7 +229,6 @@
 
   .nz-analytics-projects {
     position: relative;
-    padding: 12px;
   }
 
   .nz-analytics-projects > p {
@@ -257,15 +267,21 @@
     }
   }
 
-  /* Phones: the search on a line of its own, then the time, Filters and, at the right, Clear
-     filters. */
+  /* Phones: the search with the switch beside it, then the time, Filters and, at the right,
+     Clear filters. */
   @media (max-width: 639.98px) {
     .nz-an-toolbar {
       flex-wrap: wrap;
     }
 
     .nz-an-toolbar > .nz-an-search {
-      flex: 1 1 100%;
+      flex: 1 1 0;
+      min-width: 7rem;
+      max-width: none;
+    }
+
+    .nz-an-toolbar > .nz-analytics-views {
+      margin-left: 0;
     }
 
     .nz-an-toolbar > .nz-an-clear {
@@ -293,11 +309,12 @@
     width: auto;
   }
 
-  /* Analytics: Overview and Requests (spec 21.14), under the title, as wide as its words. */
+  /* Analytics: Overview and Requests (spec 21.14, 66.15), small, on the toolbar's line. */
   .nz-tabs.nz-segmented.nz-analytics-views {
     display: inline-grid;
+    flex: none;
     width: auto;
-    align-self: flex-start;
+    align-self: center;
   }
 
   .nz-analytics-views > .nz-tab {
@@ -370,7 +387,6 @@
     align-items: center;
     gap: 24px;
     margin: 0;
-    padding: 12px;
   }
 
   .nz-logs-stats {
@@ -594,52 +610,26 @@
     }
   }
 
-  /* Phones: Refresh and Settings stay beside the title (spec 21.15); whether it records is on the
-     line under it. */
+  /* Phones: Refresh and Settings stay beside the title (spec 21.15), and when it was last refreshed
+     is on Refresh itself. The dot stays beside the title; words about a problem go under it. */
   @media (max-width: 639.98px) {
     .nz-analytics-head {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto;
-      align-items: center;
-      gap: 4px 8px;
+      flex-wrap: nowrap;
+      align-items: flex-start;
     }
 
-    /* Without Settings (a member) Refresh ends at the edge, with no empty column's gap. */
-    .nz-analytics-head:not(:has(.nz-analytics-actions > .nz-btn:not([data-analytics-refresh]))) {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .nz-analytics-title,
-    .nz-analytics-actions {
-      display: contents;
-    }
-
-    .nz-analytics-title > .nz-title {
-      grid-column: 1;
-      grid-row: 1;
+    .nz-analytics-title {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
       min-width: 0;
     }
 
-    .nz-analytics-actions > [data-analytics-refresh] {
-      grid-column: 2;
-      grid-row: 1;
-      justify-self: end;
-    }
-
-    .nz-analytics-actions > .nz-btn:not([data-analytics-refresh]) {
-      grid-column: 3;
-      grid-row: 1;
-      justify-self: end;
-    }
-
-    .nz-analytics-state-tip {
-      grid-column: 1 / -1;
-      grid-row: 2;
+    .nz-analytics-actions {
+      flex: none;
     }
 
     .nz-analytics-refreshed {
-      grid-column: 1 / -1;
-      grid-row: 3;
+      display: none;
     }
   }
 
@@ -779,7 +769,6 @@
 
     .nz-logs-meta {
       display: flex;
-      flex-wrap: wrap;
       grid-area: meta;
       min-width: 0;
       color: var(--nz-text-dim);
@@ -787,9 +776,16 @@
       line-height: 16px;
     }
 
+    /* One line: a long service name is cut, the country and the time are always whole. */
     .nz-logs-meta > span {
       min-width: 0;
-      overflow-wrap: anywhere;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .nz-logs-meta > span + span {
+      flex: none;
     }
 
     .nz-logs-meta > span + span::before {

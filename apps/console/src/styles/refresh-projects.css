@@ -116,10 +116,6 @@
     min-width: 0;
   }
 
-  .nz-projects-panel {
-    padding: 12px;
-  }
-
   .nz-projects-panel-head {
     display: flex;
     align-items: center;
@@ -339,7 +335,7 @@
     width: 16%;
   }
 
-  /* Wide enough for the longest pill, "Previous version", beside "Current". A fixed width: a
+  /* Wide enough for the longest pill, "Previous version". A fixed width: a
      column's calc() with a percentage counts as no width at all in a fixed table. */
   .nz-deployments-table th.nz-deploy-col-status {
     width: 196px;
@@ -385,10 +381,6 @@
 
   .nz-deploy-project {
     color: var(--nz-text-dim);
-  }
-
-  .nz-deploy-current {
-    flex: none;
   }
 
   .nz-deployments-table td.nz-deploy-col-status {

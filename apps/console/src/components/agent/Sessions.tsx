@@ -10,36 +10,35 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { canStartDrag, dropIndex, moveIndex, passedThreshold } from "../../lib/agent/ordering.ts";
-import type { SessionSide, SessionView } from "../../lib/agent/types.ts";
+import type { SessionView } from "../../lib/agent/types.ts";
 import { measureGlide } from "../../lib/glide.ts";
 import { fullDate, pastTime, shortPastTime } from "../../lib/time.ts";
-import { Icon, Tip, useAgent, useNow, useStore } from "./context.tsx";
+import { Icon, useAgent, useNow, useStore } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
 
 /**
  * The sessions list (spec 19.5): "New session" on top, then up to 50 of the person's sessions
- * (a mark for how it stands, the title, the time of the last message), each with a ⋯ menu (Rename,
+ * (a mark for news in it, the title, the time of the last message), each with a ⋯ menu (Rename,
  * Move up, Move down, Share with workspace, Delete…), rename by double-click, dragging to
- * reorder, and every failure in a line under "New session". A switcher under it goes to other
- * people's, each with whose it is: the ones they shared, or every one for an owner (60.7, 61.1).
+ * reorder, and every failure in a line under "New session". A dropdown under it lists somebody
+ * else's instead: whoever shared one, or everyone for an owner (60.7, 61.1).
  */
 
-/** What a chat's mark says (62.6): yellow waits for the person, blue is done, red failed. */
-function markOf(
-  session: SessionView,
-  mine: boolean,
-): { tone: "ask" | "done" | "failed" | "stopped"; label: string } | null {
-  const whose = mine ? "you" : session.author.name;
-  if (session.state === "waiting") return { tone: "ask", label: `Waiting for ${whose}` };
+/**
+ * The dot before a chat's name (62.6): the Agent has something there the person hasn't seen.
+ * Yellow is a question or a permission it needs, blue a finished answer, red one that failed.
+ * Opening the chat takes it away, and nothing in somebody else's chat is news to them.
+ */
+function markOf(session: SessionView): { tone: "ask" | "done" | "failed"; label: string } | null {
+  if (!session.unread) return null;
+  if (session.state === "waiting") return { tone: "ask", label: "Waiting for you" };
   switch (session.outcome) {
     case "permission":
       return { tone: "ask", label: "Needs a permission" };
     case "failed":
       return { tone: "failed", label: "Failed" };
-    case "stopped":
-      return { tone: "stopped", label: "Stopped" };
     case "finished":
-      return { tone: "done", label: "Done" };
+      return { tone: "done", label: "New answer" };
     default:
       return null;
   }
@@ -245,7 +244,8 @@ function SessionRow({
   const title = titleOf(session);
   const href = `/${workspace}/dashboard/agent?session=${encodeURIComponent(session.id)}`;
   const working = session.state === "working";
-  const mark = markOf(session, mine);
+  // The open chat is being read: a click takes its dot away at once.
+  const mark = current ? null : markOf(session);
   const time = session.lastMessageAt ? new Date(session.lastMessageAt) : null;
 
   useLayoutEffect(() => {
@@ -379,25 +379,16 @@ function SessionRow({
               startRename();
             }}
           >
-            {working ? (
-              <span
-                className="nz-session-mark"
-                data-tone="working"
-                role="img"
-                aria-label="Working"
-              />
-            ) : (
-              <span
-                className="nz-session-mark"
-                data-tone={mark?.tone ?? "none"}
-                {...(mark
-                  ? { role: "img", "aria-label": mark.label, title: mark.label }
-                  : { "aria-hidden": true })}
-              />
-            )}
+            <span
+              className="nz-session-mark"
+              data-tone={mark?.tone ?? "none"}
+              {...(mark
+                ? { role: "img", "aria-label": mark.label, title: mark.label }
+                : { "aria-hidden": true })}
+            />
             <span className="nz-session-title">
               <span className={working ? "nz-shimmer" : undefined}>{title}</span>
-              {!mine && <span className="nz-session-author nz-small">{session.author.name}</span>}
+              {working && <span className="nz-visually-hidden">, working</span>}
             </span>
             {time && (
               <span
@@ -499,12 +490,15 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
   const sessions = useAgent((state) => state.sessions);
   const shared = useAgent((state) => state.shared);
   const moreShared = useAgent((state) => state.moreShared);
-  const everyChat = useAgent((state) => state.everyChat);
+  const people = useAgent((state) => state.people);
+  const viewerId = useAgent((state) => state.viewerId);
+  // With nobody else's to show there is one list and no dropdown.
+  const whose = useAgent((state) =>
+    state.people.some((person) => person.id === state.whose) ? state.whose : state.viewerId,
+  );
   const loadingShared = useAgent((state) => state.loadingShared);
   const currentId = useAgent((state) => state.chat.id);
   const listError = useAgent((state) => state.listError);
-  // With nobody else's to show there is one list and no switcher.
-  const side = useAgent((state) => (state.shared.length > 0 ? state.side : "mine"));
   const liveHere = useAgent((state) => {
     const last = state.chat.turns.at(-1);
     return last?.live && (last.state === "working" || last.state === "waiting")
@@ -514,23 +508,7 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const list = useRef<HTMLUListElement>(null);
-  const switcher = useRef<HTMLDivElement>(null);
   const shown = sessions.slice(0, 50);
-
-  // The switcher is a tab list like any other (client/misc.ts moves between its parts by click
-  // and by arrow keys); this only follows it.
-  const others = shared.length > 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the switcher comes and goes with them
-  useEffect(() => {
-    const tabs = switcher.current;
-    if (!tabs) return;
-    const follow = (event: Event) => {
-      const tab = (event as CustomEvent<HTMLElement>).detail;
-      store.setSide(tab.dataset.segment === "others" ? "others" : "mine");
-    };
-    tabs.addEventListener("nz:tab-change", follow);
-    return () => tabs.removeEventListener("nz:tab-change", follow);
-  }, [others, store]);
 
   dragRef.current = drag;
   const shownRef = useRef(shown);
@@ -616,22 +594,7 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
     return 0;
   };
 
-  // Drawn twice, beside the chat and in the phone's slide-over: each has its own ids.
-  const tabId = (part: SessionSide) => `nz-sessions-${variant}-tab-${part}`;
-  const panelId = (part: SessionSide) => `nz-sessions-${variant}-panel-${part}`;
-  const parts: { id: SessionSide; label: string }[] = [
-    { id: "mine", label: "Yours" },
-    { id: "others", label: everyChat ? "Everyone else" : "Shared" },
-  ];
-  const panel = (part: SessionSide) =>
-    others
-      ? {
-          id: panelId(part),
-          role: "tabpanel",
-          "aria-labelledby": tabId(part),
-          hidden: side !== part,
-        }
-      : { id: panelId(part) };
+  const person = people.find((item) => item.id === whose);
 
   return (
     <div className={`nz-sessions nz-sessions--${variant}`}>
@@ -662,71 +625,30 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
             </button>
           </p>
         )}
-        {others && (
-          <div className="nz-sessions-switch">
-            <div
-              ref={switcher}
-              className="nz-tabs nz-segmented"
-              role="tablist"
+        {people.length > 0 && (
+          <span className="nz-select-wrap">
+            <select
+              className="nz-select nz-sessions-whose"
               aria-label="Whose sessions"
-              data-panels-fade=""
+              value={whose}
+              onChange={(event) => void store.setWhose(event.target.value)}
             >
-              {parts.map((part) => (
-                <button
-                  key={part.id}
-                  type="button"
-                  role="tab"
-                  id={tabId(part.id)}
-                  className="nz-tab nz-segment"
-                  aria-controls={panelId(part.id)}
-                  aria-selected={side === part.id}
-                  tabIndex={side === part.id ? 0 : -1}
-                  data-segment={part.id}
-                >
-                  {part.label}
-                </button>
+              <option value={viewerId}>Your sessions</option>
+              {people.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
               ))}
-            </div>
-            {everyChat && (
-              <Tip label="About everyone's sessions" text={AGENT_MESSAGES.everyChatHint} />
-            )}
-          </div>
+            </select>
+            <Icon name="chevron-down" />
+          </span>
         )}
       </div>
-      <div className="nz-sessions-list nz-tab-panels">
-        <div {...panel("mine")}>
-          {shown.length === 0 ? (
-            <p className="nz-sessions-empty">{AGENT_MESSAGES.noSessions}</p>
-          ) : (
-            <ul
-              ref={list}
-              className="nz-session-items"
-              aria-label="Your sessions"
-              data-dragging={drag?.active ? "true" : "false"}
-            >
-              {shown.map((session, index) => (
-                <SessionRow
-                  key={session.id}
-                  session={session}
-                  index={index}
-                  count={shown.length}
-                  current={session.id === currentId}
-                  runningHere={session.id === liveHere}
-                  mine
-                  dragging={Boolean(drag?.active) && offsetFor(index) !== 0}
-                  offset={offsetFor(index)}
-                  onPointerDown={onPointerDown}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-        {others && (
-          <div {...panel("others")}>
-            <ul
-              className="nz-session-items"
-              aria-label={everyChat ? "Everyone else's sessions" : "Shared sessions"}
-            >
+      <div className="nz-sessions-list">
+        {person ? (
+          <>
+            {shared.length === 0 && loadingShared && <p className="nz-sessions-empty">Loading…</p>}
+            <ul className="nz-session-items" aria-label={`${person.name}'s sessions`}>
               {shared.map((session, index) => (
                 <SessionRow
                   key={session.id}
@@ -752,7 +674,31 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
                 {loadingShared ? "Loading…" : "Show more"}
               </button>
             )}
-          </div>
+          </>
+        ) : shown.length === 0 ? (
+          <p className="nz-sessions-empty">{AGENT_MESSAGES.noSessions}</p>
+        ) : (
+          <ul
+            ref={list}
+            className="nz-session-items"
+            aria-label="Your sessions"
+            data-dragging={drag?.active ? "true" : "false"}
+          >
+            {shown.map((session, index) => (
+              <SessionRow
+                key={session.id}
+                session={session}
+                index={index}
+                count={shown.length}
+                current={session.id === currentId}
+                runningHere={session.id === liveHere}
+                mine
+                dragging={Boolean(drag?.active) && offsetFor(index) !== 0}
+                offset={offsetFor(index)}
+                onPointerDown={onPointerDown}
+              />
+            ))}
+          </ul>
         )}
       </div>
     </div>

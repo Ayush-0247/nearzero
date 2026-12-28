@@ -5,6 +5,8 @@ import type { AuditCopiesView } from "../../lib/data/operations-types.ts";
 import Button from "../ui/Button.astro";
 import Fold from "../ui/Fold.astro";
 import InfoTip from "../ui/InfoTip.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
 import Time from "../ui/Time.astro";
 
 /**
@@ -51,19 +53,20 @@ const full = copies.length >= view.limit;
                   )}
                 </div>
                 {can.change && (
-                  <div class="nz-audit-copy-actions">
-                    <Button variant="ghost" id={`nz-audit-copy-test-${copy.id}`} data-audit-copy-test={copy.id}>
+                  <RowMenu id={`nz-audit-copy-menu-${copy.id}`} label={`Actions for ${copy.name}`}>
+                    <MenuItem icon="arrow-up" id={`nz-audit-copy-test-${copy.id}`} data-audit-copy-test={copy.id}>
                       Send a test
-                    </Button>
-                    <Button variant="ghost" data-audit-copy-open="edit" data-dialog-fill={copyFill(copy)}>Edit</Button>
-                    <Button
-                      variant="ghost"
+                    </MenuItem>
+                    <MenuItem icon="edit" data-audit-copy-open="edit" data-dialog-fill={copyFill(copy)}>Edit</MenuItem>
+                    <MenuItem
+                      icon="trash"
+                      danger
                       data-dialog-open="nz-audit-copy-remove"
                       data-dialog-fill={JSON.stringify({ id: copy.id, name: copy.name })}
                     >
                       Remove
-                    </Button>
-                  </div>
+                    </MenuItem>
+                  </RowMenu>
                 )}
               </li>
             );

@@ -2,8 +2,8 @@
 import InfoTip from "./InfoTip.astro";
 
 /**
- * A card's title. What the card is for goes under it in one line (`text`), or behind an ⓘ beside
- * it (`info`, spec 50.16). Buttons in the default slot sit at the right.
+ * A card's title. What the card is for (`text`, then `info`) waits behind an ⓘ beside it (spec
+ * 50.16, 66.15). Buttons in the default slot sit at the right.
  */
 interface Props {
   title: string;
@@ -13,16 +13,16 @@ interface Props {
 }
 
 const { title, id, text, info } = Astro.props;
+const about = [text, info].filter(Boolean).join(" ");
 ---
 
 <header class="nz-card-head">
   <div class="nz-card-head-words">
     <span class="nz-with-tip">
       <h2 class="nz-sp-card-title" id={id}>{title}</h2>
-      {info && <InfoTip label={`About ${title}`} text={info} size={12} />}
+      {about && <InfoTip label={`About ${title}`} text={about} size={12} />}
       <slot name="status" />
     </span>
-    {text && <p class="nz-dim">{text}</p>}
   </div>
   <slot />
 </header>

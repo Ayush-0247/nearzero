@@ -68,17 +68,18 @@ describe("the toolbar's markup (spec 35.3)", () => {
         /<form class="nz-an-toolbar" method="get" action=\{base\} data-analytics-filters>/g,
       ),
     ).toHaveLength(1);
-    // (The Overview and Requests switcher above the toolbar is a LinkTabs, nz-segmented.)
+    // (The small Overview and Requests switch in the toolbar is a LinkTabs, nz-segmented.)
     for (const old of ["nz-filter-row", "nz-segment", "nz-filter-chip", "nz-filter-active"]) {
       expect(page).not.toMatch(new RegExp(`${old}(?![\\w-])`));
     }
   });
 
-  test("the search, the time button, the Filters button and Clear filters, in that order", () => {
+  test("one line: the search, the switch, the time, Filters and Clear filters, in that order", () => {
     const start = page.indexOf('<form class="nz-an-toolbar"');
     const form = page.slice(start, page.indexOf("</form>", start));
     const order = [
       'name="q"',
+      'label="Analytics view"',
       'popovertarget="nz-analytics-time"',
       'popovertarget="nz-analytics-filter-panel"',
       ">Clear filters</Button>",
@@ -146,10 +147,10 @@ describe("the toolbar's styles (spec 35.3)", () => {
     expect(rule(css, ".nz-an-toolbar > .nz-btn")).toContain("flex: none");
   });
 
-  test("phones: the search on its own line, the buttons under it", () => {
+  test("phones: the search and the view switch on one line, the buttons under them", () => {
     const phone = css.slice(css.indexOf("@media (max-width: 639.98px)"));
     expect(rule(phone, ".nz-an-toolbar")).toContain("flex-wrap: wrap");
-    expect(rule(phone, ".nz-an-toolbar > .nz-an-search")).toContain("flex: 1 1 100%");
+    expect(rule(phone, ".nz-an-toolbar > .nz-an-search")).toContain("flex: 1 1 0");
   });
 
   test("every colour is a theme token", () => {

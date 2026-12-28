@@ -16,7 +16,8 @@ import {
  * of the server outside the service's own folder, added capabilities, devices, switched-off
  * security protections, Docker objects that other stacks share, and the names Nearzero's own
  * containers answer to. On the Nearzero host they are refused for anyone but instance
- * administrators (host-policy.ts); elsewhere Preview and the deploy log warn about them.
+ * administrators, and on other servers for anyone but the workspace's owners and administrators
+ * (host-policy.ts, spec 65.3).
  *
  * Detection reads the file after interpolation with the service's real variables, so a path
  * like ${DATA_DIR}:/data is checked where it actually points. A variable that isn't set makes a
@@ -77,6 +78,10 @@ export interface Finding {
    * it, but never approves it for anyone else's.
    */
   approvable: boolean;
+  /** A folder or file of the server mounted into the service, by its full path. */
+  folder?: { path: string; readOnly: boolean };
+  /** True for joining a network outside the stack, which only the Nearzero host asks about. */
+  joinsNetwork?: boolean;
 }
 
 export interface FolderContext {
@@ -378,11 +383,18 @@ export function findPrivileged(
     service: string | null,
     detail: string,
     message: string,
-    options: { approvable?: boolean; fingerprint?: string } = {},
+    options: {
+      approvable?: boolean;
+      fingerprint?: string;
+      folder?: Finding["folder"];
+      joinsNetwork?: boolean;
+    } = {},
   ) => {
     const base = `${service ?? "*"}|${kind}|${detail}`;
-    if (seen.has(base)) return;
-    seen.add(base);
+    // The same folder twice, read-only and not, is two findings: Compose runs the last one.
+    const once = options.folder ? `${base}|${options.folder.readOnly}` : base;
+    if (seen.has(once)) return;
+    seen.add(once);
     const fingerprint =
       options.fingerprint ?? (service ? fingerprintOf(service) : digest(canonical([origin])));
     findings.push({
@@ -392,6 +404,8 @@ export function findPrivileged(
       message,
       key: `${base}@${fingerprint}`,
       approvable: options.approvable ?? true,
+      ...(options.folder ? { folder: options.folder } : {}),
+      ...(options.joinsNetwork ? { joinsNetwork: true } : {}),
     });
   };
   const checkPath = (
@@ -400,16 +414,17 @@ export function findPrivileged(
     what: (where: string) => string,
     detail: string,
     fingerprint?: string,
+    /** Set for a mount: whether it is read-only. */
+    mount?: { readOnly: boolean },
   ) => {
     const place = placeOf(path, context);
     if (place.inside) return;
-    add(
-      "host-path",
-      service,
-      `${detail}:${place.shown}`,
-      what(outsideWords(place)),
-      fingerprint ? { fingerprint } : {},
-    );
+    add("host-path", service, `${detail}:${place.shown}`, what(outsideWords(place)), {
+      ...(fingerprint ? { fingerprint } : {}),
+      ...(mount && place.reason === "absolute"
+        ? { folder: { path: place.shown, readOnly: mount.readOnly } }
+        : {}),
+    });
   };
 
   const networks = Object.entries(isObject(resolved.networks) ? resolved.networks : {}).map(
@@ -450,6 +465,7 @@ export function findPrivileged(
         name,
         `network_mode:${network}`,
         `${name} joins ${network.replaceAll(UNSET, "") || "a network"}, a network outside this stack (network_mode).`,
+        { joinsNetwork: true },
       );
     }
     for (const answers of [mode("hostname"), ...privateNames(name, service, privateKeys)]) {
@@ -598,6 +614,8 @@ export function findPrivileged(
         entry.source,
         (where) => `${name} mounts ${where}.`,
         `bind:${entry.target ?? ""}`,
+        undefined,
+        { readOnly: entry.readOnly },
       );
     }
     for (const file of list(service.env_file)) {
@@ -782,7 +800,7 @@ export function findPrivileged(
         null,
         `network:${actual}`,
         `The network ${key} joins ${actual}, a network outside this stack.`,
-        { fingerprint },
+        { fingerprint, joinsNetwork: true },
       );
     }
   }
@@ -823,11 +841,4 @@ export function findPrivileged(
     }
   }
   return findings;
-}
-
-/** The approval fingerprint of a set of findings (only what an approval can cover). */
-export function findingKeys(findings: readonly Finding[]): string[] {
-  return [
-    ...new Set(findings.filter((finding) => finding.approvable).map((finding) => finding.key)),
-  ].sort();
 }

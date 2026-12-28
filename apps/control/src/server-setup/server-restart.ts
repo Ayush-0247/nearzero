@@ -598,6 +598,25 @@ function mayStart(started: Starts[string] | undefined): boolean {
 }
 
 /**
+ * The one container of each database that may be started: its newest. A deploy replaces a
+ * database on the same files, so two of its containers never run at the same time.
+ */
+function newestDatabases(
+  down: readonly RestartContainer[],
+  byId: ReadonlyMap<string, ContainerSummary>,
+  rows: ReadonlyMap<string, { kind: string }>,
+): Map<string, string> {
+  const newest = new Map<string, string>();
+  for (const { id, service } of down) {
+    const kind = service === null ? undefined : rows.get(service)?.kind;
+    if (service === null || !kind || kind === "application" || kind === "compose") continue;
+    const known = byId.get(newest.get(service) ?? "");
+    if (!known || (byId.get(id)?.createdAt ?? 0) > known.createdAt) newest.set(service, id);
+  }
+  return newest;
+}
+
+/**
  * Starts what stayed down: databases first, then the other services, a stack's in its own order,
  * and the containers Nearzero didn't create last.
  */
@@ -611,6 +630,7 @@ async function startThem(
 ): Promise<void> {
   const starts: Starts = { ...((row.starts as Starts | null) ?? {}) };
   const byId = new Map(list.map((item) => [item.id, item]));
+  const newest = newestDatabases(down, byId, rows);
   const wanted = down
     .flatMap((item) => {
       const container = byId.get(item.id);
@@ -618,6 +638,7 @@ async function startThem(
       if (!stopped || item.swarm || isSwarmTask(container) || !mayStart(starts[item.id])) {
         return [];
       }
+      if (item.service !== null && (newest.get(item.service) ?? item.id) !== item.id) return [];
       const service = item.service === null ? undefined : rows.get(item.service);
       return [
         {

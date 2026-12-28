@@ -70,18 +70,23 @@ export type ScheduleRow = Selectable<BackupScheduleTable>;
 
 /**
  * The database a database service dumps when its schedule names none: its own, with the type's
- * default filled in (null: libSQL, and MongoDB's every database).
+ * default filled in (null: libSQL and Redis, and MongoDB's every database).
  */
 export function ownDatabase(
   row: Pick<ServiceRow, "kind" | "settings" | "app_name">,
 ): string | null {
-  if (!isDatabaseKind(row.kind) || row.kind === "libsql" || row.kind === "redis") return null;
+  if (!isDatabaseKind(row.kind) || !namesDatabases(row.kind)) return null;
   return readDatabaseSettings(row.kind, row.settings, row.app_name).databaseName;
 }
 
-/** Backups of a database are dumps; Redis, apps and Compose back up volumes (spec 8.3, 17.3). */
+/** Backups of a database hold its data; apps and Compose back up volumes (spec 8.3, 17.3, 66.8). */
 export function backupKindOf(kind: ServiceRow["kind"]): BackupScheduleKind {
-  return isDatabaseKind(kind) && kind !== "redis" ? "database" : "volume";
+  return isDatabaseKind(kind) ? "database" : "volume";
+}
+
+/** libSQL and Redis back up whole: there is no database in them to name. */
+export function namesDatabases(kind: ServiceRow["kind"]): boolean {
+  return isDatabaseKind(kind) && kind !== "libsql" && kind !== "redis";
 }
 
 const SCHEDULE_NOT_FOUND =
@@ -332,6 +337,9 @@ export async function scheduleViews(
   );
 }
 
+/** How many backups the Backups tab lists; the rest are found in their folder. */
+const SHOWN_BACKUPS = 8;
+
 export interface BackupsPanel {
   kind: BackupScheduleKind;
   service: { id: string; name: string; appName: string; kind: ServiceRow["kind"] };
@@ -348,8 +356,13 @@ export interface BackupsPanel {
   defaultDatabase: string | null;
   volumes: VolumeDiscovery | null;
   recentRestores: RunView[];
-  /** Backups made without a schedule, newest first (spec 59.5). */
-  oneTimeBackups: RunView[];
+  /**
+   * The newest backups, scheduled or not, that are still at their destination, with those going on
+   * and the ones made by hand that failed (66.9). A schedule's row says when its last run failed.
+   */
+  backups: RunView[];
+  /** There are more than `backups` lists. */
+  moreBackups: boolean;
   /** The name offered for a new database made from a backup (spec 53.4); null: not offered. */
   newDatabaseName: string | null;
   can: {
@@ -375,14 +388,24 @@ export async function backupsPanel(
       .where("service_id", "=", row.id)
       .orderBy("created_at", "desc")
       .limit(5);
-  const [schedules, all, timeZone, discovered, restores, once, hidden, newName] = await Promise.all(
+  const [schedules, all, timeZone, discovered, restores, made, hidden, newName] = await Promise.all(
     [
       scheduleViews(services.db, row, actor.access),
       destinationChoices(services, actor),
       serverTimeZone(services.db, row.server_id),
       kind === "volume" ? discoverVolumes(services, row) : Promise.resolve(null),
       runsOf().where("operation", "=", "restore").execute(),
-      runsOf().where("operation", "=", "backup").where("folder", "is not", null).execute(),
+      runsOf()
+        .where("operation", "=", "backup")
+        .where((where) =>
+          where.or([
+            where("status", "in", ["queued", "running"]),
+            where.and([where("file_key", "is not", null), where("file_deleted_at", "is", null)]),
+            where.and([where("status", "=", "failed"), where("folder", "is not", null)]),
+          ]),
+        )
+        .limit(SHOWN_BACKUPS + 1)
+        .execute(),
       hiddenVolumes(services.db, row, actor.access),
       kind === "database" && mayRestore ? newDatabaseName(services, actor, row) : null,
     ],
@@ -415,7 +438,8 @@ export async function backupsPanel(
     defaultDatabase: kind === "database" ? ownDatabase(row) : null,
     volumes,
     recentRestores: await seen(restores),
-    oneTimeBackups: await seen(once),
+    backups: await seen(made.slice(0, SHOWN_BACKUPS)),
+    moreBackups: made.length > SHOWN_BACKUPS,
     newDatabaseName: newName,
     can: {
       manage: rights.use,
@@ -641,9 +665,9 @@ export async function createSchedules(
   return added.flatMap((id) => views.find((view) => view.id === id) ?? []);
 }
 
-/** The database named, checked; null for the service's own (libSQL has only one). */
+/** The database named, checked; null for the service's own (libSQL and Redis back up whole). */
 function chosenDatabase(row: ServiceRow, typed: string | undefined): string | null {
-  const database = row.kind !== "libsql" && typed ? typed : null;
+  const database = namesDatabases(row.kind) && typed ? typed : null;
   checkDatabaseChoice(row, database);
   return database;
 }
@@ -802,7 +826,7 @@ export async function updateSchedule(
     changes.enabled = input.enabled;
   if (input.testWeekly !== undefined && input.testWeekly !== schedule.test_weekly)
     changes.test_weekly = input.testWeekly;
-  if (schedule.kind === "database" && input.database !== undefined && row.kind !== "libsql") {
+  if (schedule.kind === "database" && input.database !== undefined && namesDatabases(row.kind)) {
     const database = input.database === "" ? null : input.database;
     if (database !== schedule.database_name) {
       checkDatabaseChoice(row, database);

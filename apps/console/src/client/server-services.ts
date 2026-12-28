@@ -2,10 +2,11 @@ import type { ServiceKind, ServiceLive, ServiceStatus } from "@nearzero/shared/b
 import { serviceStatus, serviceTypeLabel } from "../lib/projects.ts";
 import { servicePath } from "../lib/routes.ts";
 import { callApi } from "./api.ts";
+import { rowMenu } from "./row-menu.ts";
 import { watchServicesOnPage } from "./service-status.ts";
 
 /**
- * The services that run on a server, in its window (spec 62.9): each with its project and
+ * The services that run on a server, in its window's Services tab (spec 62.9, 66.12): each with its project and
  * environment and its status, which stays current while the window is open. The name opens it.
  * The Security tab lists the databases among them that are open to the internet, each with Make
  * private (spec 65.2); with none, the heading isn't there.
@@ -69,17 +70,21 @@ function openRow(workspace: string, service: ServerService): HTMLLIElement {
   link.append(wordsOf(service, `Port ${service.publicPort}, ${placeOf(service)}`));
   item.append(link);
   if (service.canConfigure) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "nz-btn nz-btn--outline";
-    button.textContent = "Make private";
-    button.setAttribute("aria-label", `Make ${service.name} private`);
-    button.dataset.serviceAction = "make-private";
-    button.dataset.serviceId = service.id;
-    button.dataset.stay = "true";
-    button.dataset.confirmText = `Make ${service.name} private? Its public port closes${service.status === "idle" ? "" : " and it restarts in the background"}.`;
-    button.dataset.confirmLabel = "Make private";
-    item.append(button);
+    item.append(
+      rowMenu(`nz-sd-open-menu-${service.id}`, `Actions for ${service.name}`, [
+        {
+          label: "Make private",
+          icon: "lock",
+          data: {
+            serviceAction: "make-private",
+            serviceId: service.id,
+            stay: "true",
+            confirmText: `Make ${service.name} private? Its public port closes${service.status === "idle" ? "" : " and it restarts in the background"}.`,
+            confirmLabel: "Make private",
+          },
+        },
+      ]),
+    );
   }
   return item;
 }
@@ -93,11 +98,17 @@ function showOpen(root: ParentNode, workspace: string, services: readonly Server
   if (group) group.hidden = open.length === 0;
 }
 
+function showNote(root: ParentNode, note: "empty" | "error" | null): void {
+  for (const name of ["empty", "error"] as const) {
+    const line = root.querySelector<HTMLElement>(`[data-sd-services-${name}]`);
+    if (line) line.hidden = name !== note;
+  }
+}
+
 /** Empties the list while another server's is on its way. */
 export function clearServerServices(root: ParentNode): void {
-  const group = root.querySelector<HTMLElement>("[data-sd-services-group]");
-  if (group) group.hidden = true;
   root.querySelector("[data-sd-services]")?.replaceChildren();
+  showNote(root, null);
   showOpen(root, "", []);
 }
 
@@ -106,9 +117,8 @@ export async function loadServerServices(
   serverId: string,
   current: () => boolean,
 ): Promise<void> {
-  const group = root.querySelector<HTMLElement>("[data-sd-services-group]");
   const list = root.querySelector<HTMLElement>("[data-sd-services]");
-  if (!group || !list) return;
+  if (!list) return;
   let services: ServerService[];
   try {
     services = (
@@ -118,18 +128,13 @@ export async function loadServerServices(
       )
     ).services;
   } catch {
-    // The rest of the window says what is wrong with the server.
+    if (current() && list.childElementCount === 0) showNote(root, "error");
     return;
   }
   if (!current()) return;
   const workspace = location.pathname.split("/")[1] ?? "";
   list.replaceChildren(...services.map((service) => row(workspace, service)));
   showOpen(root, workspace, services);
-  list.hidden = services.length === 0;
-  const count = root.querySelector<HTMLElement>("[data-sd-services-count]");
-  if (count) count.textContent = services.length > 0 ? String(services.length) : "";
-  const empty = root.querySelector<HTMLElement>("[data-sd-services-empty]");
-  if (empty) empty.hidden = services.length > 0;
-  group.hidden = false;
+  showNote(root, services.length === 0 ? "empty" : null);
   if (services.length > 0) watchServicesOnPage();
 }

@@ -45,34 +45,41 @@ export function testLine(
   }
   if (test.status === "failed") return { text: `Restore test failed ${when}`, detail: "" };
   if (test.status === "cancelled") {
-    return { text: `Restore not tested ${when}`, detail: test.error ?? "" };
+    return { text: `Restore test skipped ${when}`, detail: test.error ?? "" };
   }
   return { text: "Testing a restore", detail: "" };
 }
 
-/** What Restore opens on when it is pressed on a row (R3-46, spec 59.5). */
+/** What Restore opens on when it is pressed on a row (R3-46, spec 59.5, 66.9). */
 export interface RestoreFill {
   destinationId: string;
   folder: string;
   database: string;
   volume: string;
-  /** The one file to pick; else the newest in the folder. */
+  /** The backup itself: the dialog goes straight to where it is restored to. */
   key?: string;
+  /** How that backup is named there: "Today, 3:00 AM · 48.0 MB". */
+  title?: string;
 }
 
-export function onceRestoreFill(run: BackupRunView): RestoreFill {
+/** What a backup's own Restore opens with. */
+export function restoreFill(run: BackupRunView, title: string): RestoreFill {
+  const key = run.file?.key ?? "";
   return {
     destinationId: run.destination.id ?? "",
-    folder: run.folder ?? "",
+    // <app name>/<folder>/<file>; a schedule moved from 0.1.x may have no folder.
+    folder: key.split("/").slice(1, -1).join("/"),
     database: run.database ?? "",
     volume: run.volume ?? "",
-    key: run.file?.key ?? "",
+    key,
+    title,
   };
 }
 
-/** A finished one-time backup in a few words: "2 hours ago · 48.0 MB". */
-export function onceText(run: BackupRunView, when: string): string {
-  return [when, sizeText(run.file?.sizeBytes)].filter(Boolean).join(" · ");
+/** "Today, 3:00 AM · 48.0 MB", in the server's time zone like the schedules. */
+export function backupTitle(run: BackupRunView, now: Date, timeZone: string): string {
+  const at = calendarTime(new Date(run.startedAt ?? run.createdAt), now, timeZone);
+  return [at, sizeText(run.file?.sizeBytes)].filter(Boolean).join(" · ");
 }
 
 export function sizeText(bytes: number | null | undefined): string {

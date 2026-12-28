@@ -31,40 +31,24 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
           <div class="nz-fw-setting-head">
             <span class="nz-with-tip">
               <h2 class="nz-fw-card-title" id="nz-fw-source-title">Where addresses come from</h2>
-              <InfoTip label="About where addresses come from" size={12} text="Blocked addresses, allow lists and limits all count by the visitor's address." />
+              <InfoTip label="About where addresses come from" size={12} text="Blocked addresses, allow lists and limits all count by the visitor's address. The connection is right when nothing sits in front of the server. Behind Cloudflare or another proxy, the proxy says who the visitor is, in X-Forwarded-For, and only the proxy is believed: anyone who doesn't come through it is counted by their own address. Publishing a change here restarts the router for a few seconds." />
             </span>
           </div>
           <div class="nz-fw-setting-body">
-          <fieldset class="nz-fw-choices">
-            <legend class="nz-visually-hidden">Where addresses come from</legend>
-            <label class="nz-fw-choice">
-              <input type="radio" name="source" value="connection" aria-label="The connection" checked={source.kind === "connection"} data-fw-source />
-              <span class="nz-with-tip">
-                <span class="nz-fw-choice-title">The connection</span>
-                <InfoTip label="About the connection" size={12} text="The address that connected to the server. Right when nothing sits in front of it." />
-              </span>
-            </label>
-            <label class="nz-fw-choice">
-              <input type="radio" name="source" value="proxy" aria-label="A proxy in front" checked={source.kind !== "connection"} data-fw-source />
-              <span class="nz-with-tip">
-                <span class="nz-fw-choice-title">A proxy in front</span>
-                <InfoTip label="About a proxy in front" size={12} text="Such as Cloudflare. The proxy says who the visitor is, and only the proxy is believed. The visitor's address is the last one in X-Forwarded-For. Anyone who doesn't come through the proxy is counted by their own address." />
-              </span>
-            </label>
-          </fieldset>
-          <div class="nz-fw-proxy" data-fw-proxy hidden={source.kind === "connection"}>
-            <Field
-              id="nz-fw-proxy-kind"
-              name="proxy"
-              label="Proxy"
-              as="select"
-              data-fw-proxy-kind
-              options={[
-                { value: "cloudflare", label: "Cloudflare", selected: source.kind !== "proxy" },
-                { value: "proxy", label: "Another proxy", selected: source.kind === "proxy" },
-              ]}
-            />
-            <div class="nz-fw-proxy-other" data-fw-proxy-for="proxy" hidden={source.kind !== "proxy"}>
+          <Field
+            id="nz-fw-source"
+            name="source"
+            label="Where addresses come from"
+            hideLabel
+            as="select"
+            data-fw-source
+            options={[
+              { value: "connection", label: "The connection", selected: source.kind === "connection" },
+              { value: "cloudflare", label: "Cloudflare", selected: source.kind === "cloudflare" },
+              { value: "proxy", label: "Another proxy", selected: source.kind === "proxy" },
+            ]}
+          />
+            <div class="nz-fw-proxy" data-fw-proxy hidden={source.kind !== "proxy"}>
               <Field
                 id="nz-fw-proxy-ranges"
                 name="ranges"
@@ -78,7 +62,6 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
                 hint="One per line. The header is believed only on requests from these."
               />
             </div>
-          </div>
           {proxied.length > 0 && (
             <p class="nz-inline-note nz-fw-proxied">
               {proxied.map((by) => `${listText(behind(by))} ${behind(by).length === 1 ? "points" : "point"} through ${by}.`).join(" ")}
@@ -135,7 +118,6 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
         </section>
 
         <div class="nz-card nz-fw-save">
-          <p class="nz-dim">Publishing a change to where addresses come from restarts the router for a few seconds.</p>
           <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>Save settings</Button>
         </div>
       </form>

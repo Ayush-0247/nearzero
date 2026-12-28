@@ -2,7 +2,7 @@
 import {
   capabilitySummary,
   gitScopeSummary,
-  holdersSummary,
+  holderNames,
   projectScopeSummary,
   serverScopeSummary,
   thingsScopeSummary,
@@ -10,11 +10,14 @@ import {
 import type { AccessPolicy } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
+import Fold from "../ui/Fold.astro";
 import InfoTip from "../ui/InfoTip.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import RowMenu from "../ui/RowMenu.astro";
 
 /**
  * The access policies on Members & access → Roles and access (spec 04 4.7, 61.3): what policies
- * are for, New policy, and one card per policy with what it allows, what it reaches and who has it.
+ * are for, New policy, and one row per policy with who has it, open on what it allows and what it reaches (66.15).
  */
 interface Props {
   policies: AccessPolicy[];
@@ -32,17 +35,14 @@ const deleteText = (policy: AccessPolicy) => {
 
 <section class="nz-access-part" aria-labelledby="nz-policies-heading" data-policies>
   <div class="nz-policies-intro">
-    <div>
-      <span class="nz-with-tip">
-        <h2 id="nz-policies-heading" class="nz-subtitle">Access policies <span class="nz-count">{policies.length}</span></h2>
-        <InfoTip
-          label="About access policies"
-          size={12}
-          text="Make a policy once and give it to as many members as you like. A member gets everything their policies grant, plus anything you give them directly. Owners and admins don't need policies: they reach everything."
-        />
-      </span>
-      <p class="nz-dim">What members reach: which projects, servers and Git accounts.</p>
-    </div>
+    <span class="nz-with-tip">
+      <h2 id="nz-policies-heading" class="nz-subtitle">Access policies <span class="nz-count">{policies.length}</span></h2>
+      <InfoTip
+        label="About access policies"
+        size={12}
+        text="What members reach: which projects, servers and Git accounts. Make a policy once and give it to as many members as you like. A member gets everything their policies grant, plus anything you give them directly. Owners and admins don't need policies: they reach everything."
+      />
+    </span>
     {canManage && <Button variant={policies.length === 0 ? "outline" : "primary"} data-policy-new>New policy</Button>}
   </div>
   {
@@ -55,19 +55,17 @@ const deleteText = (policy: AccessPolicy) => {
         {canManage && <Button variant="primary" data-policy-example>Start with Developers</Button>}
       </EmptyState>
     ) : (
-      <div class="nz-policy-grid">
+      <div class="nz-folds nz-access-rows">
         {policies.map((policy) => (
-          <article class="nz-card nz-policy-card" aria-labelledby={`nz-policy-${policy.id}`}>
-            <div class="nz-policy-head">
-              <div class="min-w-0">
-                <h3 id={`nz-policy-${policy.id}`} class="nz-policy-name nz-truncate">{policy.name}</h3>
-                {policy.description && <p class="nz-dim nz-policy-desc">{policy.description}</p>}
-              </div>
+          <Fold title={policy.name} heading="h3" info={policy.description ?? undefined} data-policy-row={policy.id}>
+            <Fragment slot="actions">
+              <span class="nz-dim nz-truncate nz-access-holders">{holderNames(policy.holders)}</span>
               {canManage && (
-                <div class="flex gap-1">
-                  <Button variant="outline" data-policy-edit={policy.id}>Edit</Button>
-                  <Button
-                    variant="ghost"
+                <RowMenu id={`nz-policy-menu-${policy.id}`} label={`Actions for ${policy.name}`}>
+                  <MenuItem icon="edit" data-policy-edit={policy.id}>Edit</MenuItem>
+                  <MenuItem
+                    icon="trash"
+                    danger
                     data-dialog-open="nz-policy-delete"
                     data-dialog-fill={JSON.stringify({
                       policyId: policy.id,
@@ -76,10 +74,10 @@ const deleteText = (policy: AccessPolicy) => {
                     })}
                   >
                     Delete
-                  </Button>
-                </div>
+                  </MenuItem>
+                </RowMenu>
               )}
-            </div>
+            </Fragment>
             <dl class="nz-policy-facts">
               <dt>Can</dt>
               <dd>{capabilitySummary(policy.capabilities)}</dd>
@@ -92,8 +90,7 @@ const deleteText = (policy: AccessPolicy) => {
               <dt>Also</dt>
               <dd>{thingsScopeSummary(policy.scope)}</dd>
             </dl>
-            <p class="nz-dim nz-policy-holders">{holdersSummary(policy.holders)}</p>
-          </article>
+          </Fold>
         ))}
       </div>
     )

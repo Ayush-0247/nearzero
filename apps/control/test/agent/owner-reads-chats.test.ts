@@ -5,12 +5,14 @@ import { personIdOf, setUpNamedOwner } from "../support/harness.ts";
 import { addMember, workspaceIdOf } from "../support/projects.ts";
 import {
   type AgentHarness,
+  call,
   createAgentHarness,
   follow,
   saveModelKey,
   say,
   send,
   waitClosed,
+  waitState,
 } from "./support.ts";
 
 /**
@@ -172,6 +174,87 @@ describe("a workspace's owners read every chat in it (spec 60.7)", () => {
         more: false,
       });
     }
+  });
+
+  test("the list names everyone whose chats can be read, and shows one person's at a time (61.1)", async () => {
+    const mia_id = await personIdOf(a.h, "mia@example.com");
+    const leo_id = await personIdOf(a.h, "leo@example.com");
+    const people = (body: { people: { id: string }[] }) => body.people.map((item) => item.id);
+    const list = (await owner.get("/agent/sessions")).body;
+    expect(people(list).sort()).toEqual([mia_id, leo_id].sort());
+    expect(people((await leo.get("/agent/sessions")).body)).toEqual([]);
+    const hers = (await owner.get(`/agent/sessions/others?person=${mia_id}`)).body;
+    expect(hers.more).toBe(false);
+    expect(others(hers)).toEqual([chat.sessionId]);
+    // Page after page of one person's, and none of anybody else's among them.
+    let page = (await owner.get(`/agent/sessions/others?person=${leo_id}`)).body;
+    const seen: string[] = [];
+    for (;;) {
+      expect(
+        new Set(page.shared.map((item: { author: { id: string } }) => item.author.id)),
+      ).toEqual(new Set([leo_id]));
+      seen.push(...others(page));
+      if (!page.more) break;
+      const last = page.shared.at(-1);
+      const at = encodeURIComponent(last.lastMessageAt ?? last.createdAt);
+      page = (await owner.get(`/agent/sessions/others?person=${leo_id}&at=${at}&after=${last.id}`))
+        .body;
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen.length).toBe(AGENT_LIMITS.sessionsListed * 2 + 4);
+    // Asking for a person's gives nobody more than they may read.
+    expect(others((await leo.get(`/agent/sessions/others?person=${mia_id}`)).body)).toEqual([]);
+    expect(others((await owner.get("/agent/sessions/others?person=nonsense")).body)).toEqual([]);
+  });
+
+  test("a chat is unread until its author saw its last answer or question (62.6)", async () => {
+    a.model.queue.push(say("It is up."));
+    const sent = await send(mia, "Is the shop up?");
+    await waitClosed(a.db, sent.turn.id);
+    const at = `/agent/sessions/${sent.session.id}`;
+    const unread = async () => {
+      const { sessions } = (await mia.get("/agent/sessions")).body;
+      return sessions.find((item: { id: string }) => item.id === sent.session.id).unread;
+    };
+    expect(await unread()).toBe(true);
+    // Loading it isn't reading it: the page loads a chat when the pointer passes over its name.
+    expect((await mia.get(at)).body.session.unread).toBe(true);
+    expect(await unread()).toBe(true);
+    // An owner looking at it leaves it unread for its author, and has no news of their own in it.
+    expect((await owner.get(at)).body.session.unread).toBe(false);
+    const { news } = (await mia.get(at)).body.session;
+    expect(news).toBe(sent.turn.id);
+    expect((await owner.post(`${at}/read`, { news })).status).toBe(403);
+    expect((await leo.post(`${at}/read`, { news })).status).toBe(404);
+    // A turn of another chat says nothing about this one.
+    await mia.post(`${at}/read`, { news: chat.turnId });
+    expect(await unread()).toBe(true);
+    const read = await mia.post(`${at}/read`, { news });
+    expect(read.body.session.unread).toBe(false);
+    expect(await unread()).toBe(false);
+    // The next answer is news again.
+    a.model.queue.push(say("Still up."));
+    const next = await send(mia, "And now?", sent.session.id);
+    await waitClosed(a.db, next.turn.id);
+    expect(await unread()).toBe(true);
+    // So is a question that waits, until it was seen; answering it isn't what takes the dot away.
+    a.model.queue.push(
+      call("ask_person", {
+        question: "Restart it?",
+        options: [{ label: "Restart it" }, { label: "Leave it" }],
+      }),
+    );
+    const asked = await send(mia, "It feels slow", sent.session.id);
+    await waitState(a.db, asked.turn.id, "waiting");
+    const waiting = (await mia.get(at)).body.session;
+    expect(waiting).toMatchObject({ state: "waiting", unread: true });
+    expect(waiting.news).toStartWith(`${asked.turn.id}/`);
+    await mia.post(`${at}/read`, { news: next.turn.id });
+    expect(await unread()).toBe(true);
+    await mia.post(`${at}/read`, { news: waiting.news });
+    expect((await mia.get(at)).body.session).toMatchObject({ state: "waiting", unread: false });
+    await mia.post(`/agent/turns/${asked.turn.id}/stop`);
+    await waitClosed(a.db, asked.turn.id);
   });
 
   test("a former member's chats stay readable, and another workspace's owner reads none", async () => {

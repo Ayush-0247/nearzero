@@ -167,7 +167,14 @@ const prefix = z
   );
 const labelFilter = z.array(z.string().min(1).max(512)).max(8);
 
-export const DATABASE_BACKUP_KINDS = ["postgres", "mysql", "mariadb", "mongodb", "libsql"] as const;
+export const DATABASE_BACKUP_KINDS = [
+  "postgres",
+  "mysql",
+  "mariadb",
+  "mongodb",
+  "redis",
+  "libsql",
+] as const;
 export type DatabaseBackupKind = (typeof DATABASE_BACKUP_KINDS)[number];
 
 const databaseTarget = {
@@ -188,7 +195,8 @@ const databaseTarget = {
   /**
    * The database's data volume. libSQL with namespaces is backed up as an archive of it, with
    * the database stopped for the copy (R3-51), and an archive of it (0.1.x's libSQL backups and
-   * 1.0's namespaced ones) is restored by unpacking it.
+   * 1.0's namespaced ones) is restored by unpacking it. A Redis snapshot is loaded into it, since
+   * Redis reads one only when it starts (spec 66.8).
    */
   dataVolume: volumeName.nullable().default(null),
 };
@@ -266,7 +274,8 @@ export const backupCommandSchemas = {
   /**
    * Streams a backup from its destination into the database (streams its log): checked whole first,
    * then loaded into `database`. The file's format is read from its content: a plain SQL dump, a
-   * Postgres archive (pg_restore), a MongoDB archive, or an archive of a libSQL data folder.
+   * Postgres archive (pg_restore), a MongoDB archive, a Redis snapshot, or an archive of a libSQL
+   * data folder.
    * `sourceDatabase` is the database the file was dumped from, when known (MongoDB renames it).
    */
   "restore.database": z.object(restoreDatabase),

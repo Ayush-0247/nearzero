@@ -44,7 +44,7 @@ const { rows, workspace } = Astro.props;
         <span class="nz-hn-head-merged" aria-hidden="true">Status</span>
       </th>
       <th role="columnheader" scope="col" class="nz-hn-head-https">HTTPS</th>
-      <th role="columnheader" scope="col" class="nz-col-actions">Actions</th>
+      <th role="columnheader" scope="col" class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
     </tr>
   </thead>
   <tbody role="rowgroup">
@@ -77,12 +77,7 @@ const { rows, workspace } = Astro.props;
                 )}
               </span>
             ) : (
-              <span class="nz-stack-sm">
-                <span class="nz-dim">Not connected</span>
-                {item.can.manage && (
-                  <span><Button variant="ghost" data-dialog-open="nz-connect-service" data-dialog-fill={fill} data-connect-service={item.id}>Connect a service</Button></span>
-                )}
-              </span>
+              <span class="nz-dim">Not connected</span>
             )}
           </td>
           {[
@@ -104,10 +99,10 @@ const { rows, workspace } = Astro.props;
                   ["HTTPS", item.https.note],
                 ]} />
               </InfoTip>
-              <Button variant="ghost" data-hostname-details={item.id}>Details</Button>
               <Button variant="icon" icon="more" label={`Actions for ${item.hostname}`} popovertarget={menu} aria-haspopup="menu" aria-expanded="false" />
             </span>
             <Menu id={menu} label={`Actions for ${item.hostname}`} placement="bottom-end">
+              <MenuItem icon="info" data-hostname-details={item.id}>Details</MenuItem>
               <MenuItem icon="refresh" data-hostname-action="check-dns" data-hostname-id={item.id}>Check DNS</MenuItem>
               {item.can.retry && <MenuItem icon="lock" data-hostname-action="retry" data-hostname-id={item.id}>Retry certificate</MenuItem>}
               {serviceHref && <MenuItem icon="app" href={serviceHref}>Open service</MenuItem>}

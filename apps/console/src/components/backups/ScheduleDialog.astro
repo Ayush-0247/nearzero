@@ -50,7 +50,7 @@ const databaseHint =
     : "Which database to dump.";
 ---
 
-<Dialog id="nz-schedule" title="Add schedule" info={database ? "A scheduled dump of this database." : "A scheduled copy of one of this service's volumes."}>
+<Dialog id="nz-schedule" title="Add schedule" info={database ? "A scheduled backup of this database's data." : "A scheduled copy of one of this service's volumes."}>
   <form
     method="post"
     class="nz-form"
@@ -83,7 +83,7 @@ const databaseHint =
       <Field id="nz-schedule-destination" name="destinationId" label="Destination" as="select" options={destinations} />
     </div>
     {
-      database && kind !== "libsql" && (
+      database && kind !== "libsql" && kind !== "redis" && (
         <Field
           id="nz-schedule-database"
           name="database"
@@ -150,7 +150,7 @@ const databaseHint =
       id="nz-schedule-test"
       name="testWeekly"
       label="Test a restore every week"
-      description={database && kind !== "redis"
+      description={database
         ? "Loads the newest backup into a temporary database on the same server, then removes it. Your database isn't touched. You're told when a test fails."
         : "Reads the newest backup to its end to check that it's whole. Your volume isn't touched. You're told when a test fails."}
       checked

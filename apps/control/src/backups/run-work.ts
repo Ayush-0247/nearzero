@@ -10,8 +10,9 @@ import { reasonOf, type ServerOps } from "../service-runtime/server-ops.ts";
 import { loadService, type ServiceRow, secretsContext } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { type LoadedDestination, loadDestination } from "./destinations.ts";
-import { runnerTooOld } from "./places.ts";
+import { oldRunnerMessage, runnerTooOld } from "./places.ts";
 import type { RunRow } from "./runs.ts";
+import { namesDatabases } from "./schedules.ts";
 
 /** What the jobs of backups, restores and restore tests share: a run's service and destination. */
 
@@ -85,6 +86,18 @@ export async function runningContainer(ops: ServerOps, serviceId: string): Promi
   return running.id;
 }
 
+/**
+ * The container a restore goes into. A Redis whose data is damaged doesn't start, and that is when
+ * its backup is needed: its restore replaces the data folder, so it works on a stopped one too.
+ */
+export async function restoreContainer(ops: ServerOps, row: ServiceRow): Promise<string> {
+  if (row.kind !== "redis" || ops.resuming) return runningContainer(ops, row.id);
+  const containers = await ops.serviceContainers(row.id);
+  const chosen = containers.find((container) => container.state === "running") ?? containers[0];
+  if (!chosen) throw new RunFailure(BACKUP_MESSAGES.notDeployed);
+  return chosen.id;
+}
+
 export interface DatabaseParams {
   kind: DatabaseBackupKind;
   database: string | null;
@@ -110,12 +123,11 @@ export function databaseParams(
   const settings = readDatabaseSettings(row.kind as DatabaseKind, row.settings, row.app_name);
   return {
     kind,
-    database:
-      kind === "libsql"
-        ? null
-        : exact && kind === "mongodb"
-          ? database
-          : (database ?? settings.databaseName),
+    database: !namesDatabases(kind)
+      ? null
+      : exact && kind === "mongodb"
+        ? database
+        : (database ?? settings.databaseName),
     user: settings.user,
     password: secrets.password ?? "",
     rootPassword: secrets.rootPassword ?? null,
@@ -151,7 +163,12 @@ export async function tooOldReason(
     .select("provider")
     .where("id", "=", run.destination_id)
     .executeTakeFirst();
-  return row ? runnerTooOld(row.provider, error) : null;
+  if (!row) return null;
+  // A runner from before 66.8 doesn't know Redis as a database.
+  if (error.runnerCode === "invalid" && run.kind === "database" && run.service_kind === "redis") {
+    return oldRunnerMessage("backups of Redis");
+  }
+  return runnerTooOld(row.provider, error);
 }
 
 /** libSQL with namespaces is backed up as an archive of its data folder (R3-51). */

@@ -14,12 +14,15 @@ import {
 import type { CommandContext } from "../commands.ts";
 import type { DockerClient } from "../docker/client.ts";
 import {
+  type BackupFormat,
   checkedFormat,
   checkStep,
   databaseSecrets,
   dumpStep,
+  type LoadedFormat,
   libsqlDumpStep,
   loadStep,
+  measured,
   rcloneCopyStep,
   unpackFromBucketStep,
   withScratch,
@@ -49,6 +52,7 @@ import {
   testSteps,
   uploadStep,
 } from "./rclone.ts";
+import { fetchSnapshotStep, placeStep, preparedKeys, prepareStep, redisReason } from "./redis.ts";
 import { testDatabase, testVolume } from "./restore-test.ts";
 import { runSteps, type StepResult } from "./steps.ts";
 import { REASON_BYTES, storeReason } from "./store-errors.ts";
@@ -401,6 +405,73 @@ function gunzipStep(image: string, file: string): HelperStep {
  * Loads a backup into a running database. `fresh`: one made for this restore (spec 53.4), which
  * keeps its own users and gets the roles the dump names first.
  */
+/** What a backup's format is called in the log. */
+const FORMAT_WORDS: Record<BackupFormat, string> = {
+  sql: "an SQL dump",
+  pgdump: "a Postgres archive",
+  tar: "an archive of a data folder",
+  mongodb: "a MongoDB archive",
+  rdb: "a Redis snapshot",
+};
+
+/**
+ * Loads a Redis snapshot (spec 66.8). Redis is stopped before the snapshot is loaded, so the two
+ * never need their memory at once, and starts again whatever happens. Its data is replaced only
+ * once the snapshot has loaded.
+ */
+async function restoreSnapshot(
+  helpers: HelperContext,
+  image: string,
+  target: Awaited<ReturnType<typeof databaseTarget>>,
+  params: ParsedCommandParams<"restore.database">,
+  unpackedBytes: number,
+  scratch: string,
+  ledger: string,
+): Promise<void> {
+  const { docker } = helpers;
+  const volume = params.dataVolume;
+  if (!volume) throw new BackupStepError("The database's data volume isn't known.");
+  await guardVolume(docker, volume);
+  const users = usersOf(docker, volume, [target.details.Id]);
+  if (!(await users()).some((user) => user.id === target.details.Id)) {
+    throw new BackupStepError(
+      `This Redis doesn't keep its data in ${volume}, so nothing was changed. Deploy it, then restore again.`,
+    );
+  }
+  // The snapshot beside the files made from it, then those files beside their copy.
+  await requireSpace(helpers, image, scratch, unpackedBytes * 2, "Restoring this backup");
+  await steps(helpers, [
+    fetchSnapshotStep(image, params.destination, params.key, scratch, "redis"),
+  ]);
+  helpers.out(
+    target.details.State.Running
+      ? "Stopping Redis while the backup is loaded.\n"
+      : "Redis isn't running, so it stays off. Start it to use the restored data.\n",
+  );
+  await whileStopped(
+    docker,
+    (await users()).map((user) => user.id),
+    helpers.out,
+    async () => {
+      const [prepared] = await steps(helpers, [prepareStep(target, scratch)]).catch(
+        (error: unknown) => {
+          throw redisReason(error);
+        },
+      );
+      const keys = preparedKeys(prepared?.stdout ?? "");
+      if (keys !== null) {
+        helpers.out(
+          `The backup holds ${keys.toLocaleString("en-US")} ${keys === 1 ? "key" : "keys"}.\n`,
+        );
+      }
+      await steps(helpers, [placeStep(image, volume, scratch)]).catch((error: unknown) => {
+        throw redisReason(error);
+      });
+    },
+    ledger,
+  );
+}
+
 async function restoreDatabase(
   params: ParsedCommandParams<"restore.database">,
   context: CommandContext,
@@ -408,7 +479,8 @@ async function restoreDatabase(
 ): Promise<{ bytes: number; format: string }> {
   const image = toolsImage(params.toolsImage);
   const docker = context.docker;
-  const target = await databaseTarget(docker, params);
+  // A Redis whose data is damaged can't start, which is when its backup is needed most.
+  const target = await databaseTarget(docker, params, { stoppedToo: params.kind === "redis" });
   const helpers = helperContext(context, params.runId, [
     ...databaseSecrets(target),
     ...destinationSecrets(params.destination),
@@ -421,34 +493,42 @@ async function restoreDatabase(
     if (!size) throw new BackupStepError("The backup file is empty, so nothing was restored.");
     // Nothing is touched until the whole file has been read once and found whole.
     const roles = fresh !== null && params.kind === "postgres";
+    const measure = params.kind === "redis";
     const [checked] = await steps(helpers, [
-      checkStep(image, params.kind, params.destination, params.key, { roles }),
-    ]);
+      checkStep(image, params.kind, params.destination, params.key, { roles, measure }),
+    ]).catch((error: unknown) => {
+      // An archive of another volume, which must not take the place of Redis's data.
+      if (params.kind !== "redis" || !(error instanceof BackupStepError) || error.exitCode !== 16)
+        throw error;
+      throw new BackupStepError("This backup doesn't hold Redis data, so nothing was changed.");
+    });
     const format = checkedFormat(checked?.stdout ?? "");
     if (!format) throw new BackupStepError("The backup file's format couldn't be told.");
-    helpers.out(
-      `The backup is ${
-        format === "pgdump"
-          ? "a Postgres archive"
-          : format === "tar"
-            ? "an archive of a data folder"
-            : format === "mongodb"
-              ? "a MongoDB archive"
-              : "an SQL dump"
-      }.\n`,
-    );
+    helpers.out(`The backup is ${FORMAT_WORDS[format]}.\n`);
+    if ((params.kind === "redis" && format !== "tar") || format === "rdb") {
+      if (params.kind !== "redis" || format !== "rdb") {
+        throw new BackupStepError(
+          `This backup is ${FORMAT_WORDS[format]}, so this database can't load it.`,
+        );
+      }
+      const unpacked = measured(checked?.stdout ?? "")?.bytes ?? 0;
+      const ledger = ledgerFile(context.workDirectory, params.runId);
+      await restoreSnapshot(helpers, image, target, params, unpacked, scratch, ledger);
+      return { bytes: size, format };
+    }
     if (format === "tar") {
-      if (params.kind !== "libsql" || !params.dataVolume) {
+      if ((params.kind !== "libsql" && params.kind !== "redis") || !params.dataVolume) {
         throw new BackupStepError(
           "This backup is an archive of a data folder, not a dump this database can load.",
         );
       }
       const volume = params.dataVolume;
       await guardVolume(docker, volume);
+      const users = usersOf(docker, volume, [target.details.Id]);
       helpers.out("Stopping the database while its data folder is replaced.\n");
       await whileStopped(
         docker,
-        [target.details.Id],
+        (await users()).map((user) => user.id),
         helpers.out,
         () =>
           steps(helpers, [
@@ -502,7 +582,7 @@ async function restoreDatabase(
             target,
             params.destination,
             params.key,
-            format as "sql" | "pgdump" | "mongodb",
+            format as LoadedFormat,
             params.sourceDatabase,
             { fresh: fresh !== null },
           ),

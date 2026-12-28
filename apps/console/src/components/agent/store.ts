@@ -38,7 +38,6 @@ import type {
   SentMessage,
   SessionDetail,
   SessionList,
-  SessionSide,
   SessionView,
   TurnModel,
   WireEvent,
@@ -127,13 +126,14 @@ export interface AgentState {
   places: AgentPlaces;
   greeting: [string, string | null];
   sessions: SessionView[];
+  /** Everyone else whose chats the viewer may read, by name (spec 61.1). */
+  people: SessionList["people"];
+  /** Whose chats the list shows: the viewer's own, or those of one of `people`. */
+  whose: string;
+  /** The chats of `whose`, when that is somebody else. */
   shared: SessionView[];
   moreShared: boolean;
-  /** An owner's: the list above holds everyone's chats, not only the shared ones. */
-  everyChat: boolean;
   loadingShared: boolean;
-  /** Which of the two lists shows; with no one else's, one's own whatever this says. */
-  side: SessionSide;
   listError: string | null;
   chat: Conversation;
   composer: {
@@ -183,6 +183,8 @@ export class AgentStore {
   #flushScheduled = false;
   #timers: number[] = [];
   #started = false;
+  /** The last news the server was told is read. */
+  #told: string | null = null;
   #clock: { hour: number; known: boolean; variant: number };
 
   constructor(initial: Initial) {
@@ -207,12 +209,12 @@ export class AgentStore {
       },
       greeting: greetingFor(initial.home, initial.hour, initial.greetingVariant),
       sessions: initial.list.sessions,
-      shared: initial.list.shared,
-      moreShared: initial.list.moreShared,
-      everyChat: initial.list.everyChat,
-      loadingShared: false,
+      people: initial.list.people,
       // A page opened on someone else's chat shows the list that chat is in.
-      side: detail && !detail.session.mine ? "others" : "mine",
+      whose: detail && !detail.session.mine ? detail.session.author.id : initial.viewerId,
+      shared: detail && !detail.session.mine ? initial.list.shared : [],
+      moreShared: detail && !detail.session.mine ? initial.list.moreShared : false,
+      loadingShared: false,
       listError: initial.detailError,
       chat: {
         id: detail?.session.id ?? null,
@@ -280,6 +282,8 @@ export class AgentStore {
     this.#greetByLocalClock();
     const live = this.#liveTurn();
     if (live) this.#follow(live.id, live.lastEventId);
+    this.#seeOpenChat();
+    document.addEventListener("visibilitychange", this.#seeOpenChat);
     this.#timers.push(
       window.setInterval(() => {
         if (document.visibilityState === "visible") void this.refreshList(true);
@@ -299,6 +303,7 @@ export class AgentStore {
 
   dispose(): void {
     this.#unfollow();
+    document.removeEventListener("visibilitychange", this.#seeOpenChat);
     for (const timer of this.#timers) window.clearInterval(timer);
     this.#timers = [];
     for (const upload of this.#uploads.values()) upload.abort();
@@ -446,7 +451,10 @@ export class AgentStore {
         });
       }
       if (event.type === "waiting") {
-        after.push(() => this.#patchSession(this.state.chat.id, { state: "waiting" }));
+        after.push(() => {
+          this.#patchSession(this.state.chat.id, { state: "waiting" });
+          void this.refreshList(true);
+        });
       }
     }
     this.#setChat({ turns });
@@ -481,6 +489,35 @@ export class AgentStore {
     });
   }
 
+  /**
+   * A chat's dot goes once what the Agent has for the person is on their screen (spec 62.6). In a
+   * tab nobody is looking at it stays until they come back.
+   */
+  #seen = (session: SessionView): SessionView => {
+    const { id, turns, loading } = this.state.chat;
+    if (!session.unread || !session.news || session.id !== id || loading) return session;
+    const turnId = session.news.split("/")[0];
+    if (document.visibilityState !== "visible" || !turns.some((turn) => turn.id === turnId)) {
+      return session;
+    }
+    const { news } = session;
+    // A list asked for before the server knew still calls it unread: it is told once.
+    if (this.#told !== news) {
+      this.#told = news;
+      void agentApi("POST", `/agent/sessions/${encodeURIComponent(id)}/read`, { news }).catch(
+        () => {
+          this.#told = null;
+        },
+      );
+    }
+    return { ...session, unread: false };
+  };
+
+  #seeOpenChat = (): void => {
+    const { id, session } = this.state.chat;
+    if (session?.unread && !this.#seen(session).unread) this.#patchSession(id, { unread: false });
+  };
+
   // ---- Sessions (spec 19.5)
 
   showListError(message: string | null): void {
@@ -489,52 +526,93 @@ export class AgentStore {
 
   async refreshList(quiet = false): Promise<void> {
     try {
-      const list = await agentApi<SessionList>("GET", "/agent/sessions");
+      const { whose, viewerId } = this.state;
+      const [list, theirs] = await Promise.all([
+        agentApi<SessionList>("GET", "/agent/sessions"),
+        whose === viewerId ? null : this.#chatsOf(whose),
+      ]);
       // The open session's live state comes from its own stream, which is ahead of the list.
       const currentId = this.state.chat.id;
       const live = this.#liveTurn();
-      const fix = (session: SessionView) =>
-        session.id === currentId && live
-          ? {
-              ...session,
-              state: live.state === "waiting" ? ("waiting" as const) : ("working" as const),
-            }
-          : session;
-      const others = refreshedChats(this.state, list);
-      this.#set({
-        sessions: list.sessions.map(fix),
-        shared: others.shared.map(fix),
-        moreShared: others.moreShared,
-        everyChat: list.everyChat,
-      });
+      const fix = (session: SessionView): SessionView =>
+        this.#seen(
+          session.id === currentId && live
+            ? { ...session, state: live.state === "waiting" ? "waiting" : "working" }
+            : session,
+        );
+      this.#set({ sessions: list.sessions.map(fix), people: list.people });
+      if (this.state.whose !== whose || !theirs) return;
+      if (!list.people.some((person) => person.id === whose)) {
+        // The last chat of theirs is gone, or no longer shared: one's own list again.
+        this.#set({ whose: viewerId, shared: [], moreShared: false });
+        return;
+      }
+      const { shared, moreShared } = refreshedChats(this.state, theirs);
+      this.#set({ shared: shared.map(fix), moreShared });
     } catch (error) {
       if (!quiet) this.showListError(failureWords(error));
     }
   }
 
-  setSide(side: SessionSide): void {
-    if (side !== this.state.side) this.#set({ side });
+  async #chatsOf(
+    person: string,
+    after?: SessionView,
+  ): Promise<{ shared: SessionView[]; moreShared: boolean }> {
+    const query = new URLSearchParams({ person });
+    if (after) {
+      query.set("at", chatTime(after));
+      query.set("after", after.id);
+    }
+    const { shared, more } = await agentApi<{ shared: SessionView[]; more: boolean }>(
+      "GET",
+      `/agent/sessions/others?${query}`,
+    );
+    return { shared, moreShared: more };
   }
 
-  /** The next of other people's chats, below the ones shown. */
+  #ownList(): Pick<AgentState, "whose" | "shared" | "moreShared" | "loadingShared"> {
+    return {
+      whose: this.state.viewerId,
+      shared: [],
+      moreShared: false,
+      loadingShared: false,
+    };
+  }
+
+  /** Whose chats to list: one's own, or somebody else's (spec 61.1). */
+  async setWhose(person: string): Promise<void> {
+    if (person === this.state.whose) return;
+    const own = person === this.state.viewerId;
+    this.#set({ whose: person, shared: [], moreShared: false, loadingShared: !own });
+    if (own) return;
+    try {
+      const chats = await this.#chatsOf(person);
+      if (this.state.whose === person) this.#set({ ...chats, loadingShared: false });
+    } catch (error) {
+      if (this.state.whose !== person) return;
+      this.#set({ whose: this.state.viewerId, loadingShared: false });
+      this.showListError(failureWords(error));
+    }
+  }
+
+  /** The next of that person's chats, below the ones shown. */
   async loadMoreShared(): Promise<void> {
+    const { whose, loadingShared } = this.state;
     const last = this.state.shared.at(-1);
-    if (!last || this.state.loadingShared) return;
+    if (!last || loadingShared) return;
     this.#set({ loadingShared: true });
     try {
-      const next = await agentApi<{ shared: SessionView[]; more: boolean }>(
-        "GET",
-        `/agent/sessions/others?${new URLSearchParams({ at: chatTime(last), after: last.id })}`,
-      );
+      const next = await this.#chatsOf(whose, last);
+      if (this.state.whose !== whose) return;
       const shown = new Set(this.state.shared.map((session) => session.id));
       this.#set({
         shared: [...this.state.shared, ...next.shared.filter((session) => !shown.has(session.id))],
-        moreShared: next.more,
+        moreShared: next.moreShared,
       });
     } catch (error) {
-      this.showListError(failureWords(error));
+      if (this.state.whose === whose) this.showListError(failureWords(error));
     } finally {
-      this.#set({ loadingShared: false });
+      if (this.state.whose === whose) this.#set({ loadingShared: false });
     }
   }
 
@@ -603,6 +681,7 @@ export class AgentStore {
     });
     const live = this.#liveTurn();
     if (live) this.#follow(live.id, live.lastEventId);
+    this.#seeOpenChat();
   }
 
   async loadEarlier(): Promise<void> {
@@ -649,7 +728,7 @@ export class AgentStore {
       chat: { id: null, session: null, turns: [], more: false, loadingMore: false, loading: false },
       sheetOpen: false,
       // The list shows the person's own chats again, where the new one will be.
-      side: "mine",
+      ...this.#ownList(),
     });
     this.#setComposer({ focus: this.state.composer.focus + 1 });
     this.#setAddress(null);
@@ -1184,7 +1263,7 @@ export class AgentStore {
         ? this.state.sessions.map((item) => (item.id === session.id ? session : item))
         : [session, ...this.state.sessions],
       // A chat just started shows in its list, also when someone else's were being read.
-      side: listed ? this.state.side : "mine",
+      ...(listed ? {} : this.#ownList()),
     });
     this.#setAddress(session.id);
     // From the start: the few events written before the answer arrived replay in order.

@@ -6,6 +6,10 @@
 @layer components {
   /* ---------- Tasks ---------- */
   /* Edge to edge with 48px rows; the actions sit in their own column behind a hairline. */
+  .nz-tasks-table {
+    margin-top: 8px;
+  }
+
   .nz-tasks-table tbody td {
     height: 48px;
     padding-top: 0;
@@ -16,10 +20,8 @@
     font-weight: 500;
   }
 
-  .nz-task-name > span,
-  .nz-task-description > span {
-    display: block;
-    max-width: 16rem;
+  .nz-task-name .nz-truncate {
+    max-width: 18rem;
   }
 
   .nz-task-place {
@@ -29,6 +31,7 @@
   }
 
   .nz-tasks-table .nz-sort-link {
+    margin-left: -8px;
     padding: 4px 8px;
     border-radius: 6px;
   }
@@ -40,20 +43,6 @@
   .nz-tasks-table .nz-tasks-actions-head,
   .nz-tasks-table .nz-tasks-actions-cell {
     width: 1%;
-    border-left: 1px solid var(--nz-line);
-  }
-
-  @media (min-width: 640px) {
-    .nz-tasks-table .nz-tasks-actions-head {
-      min-width: 16rem;
-    }
-  }
-
-  @media (max-width: 639.98px) {
-    .nz-tasks-table .nz-tasks-actions-head,
-    .nz-tasks-table .nz-tasks-actions-cell {
-      border-left: 0;
-    }
   }
 
   /* Enabled is a filled green label with no dot; Disabled a grey one. */
@@ -77,17 +66,6 @@
   :root[data-tone="dark"] .nz-task-status[data-enabled="true"] {
     background: color-mix(in srgb, #10b981 15%, var(--nz-panel));
     color: #10b981;
-  }
-
-  .nz-task-actions {
-    display: flex;
-    flex-wrap: nowrap;
-    justify-content: flex-end;
-    gap: 4px;
-  }
-
-  .nz-task-actions .nz-btn {
-    color: var(--nz-text-dim);
   }
 
   .nz-tasks-table .nz-cell-actions {
@@ -518,6 +496,7 @@
 
   /* Inside a card a reading has no box of its own (spec 51.5). */
   .nz-monitoring .nz-card {
+    margin: 0;
     border: 0;
     background: none;
   }
@@ -577,7 +556,7 @@
   .nz-analytics-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 256px 256px;
-    gap: 12px;
+    gap: 32px;
   }
 
   @media (max-width: 1279.98px) {
@@ -594,12 +573,13 @@
   .nz-monitoring-charts > .nz-card {
     min-width: 0;
     margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .nz-analytics-chart,
   .nz-analytics-hosts {
     position: relative;
-    padding: 12px;
   }
 
   .nz-analytics-card-title {

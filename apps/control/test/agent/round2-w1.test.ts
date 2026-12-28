@@ -588,7 +588,7 @@ describe("pasted repository links are checked before anything is promised (30d R
     // The first import made a project, so this one asks where it goes next.
     const project = await nextForm(missing.turn.id, branch.formId);
     expect(project.form.purpose).toBe("project");
-    await answer(browser, missing.turn.id, project.formId, { outcome: "chosen", option: "new" });
+    await answer(browser, missing.turn.id, project.formId, { outcome: "typed", text: "web" });
     await nextForm(missing.turn.id, project.formId);
     expect(publicHost.calls).toContain("inspect https://github.com/acme/web.git main");
     await browser.post(`/agent/turns/${missing.turn.id}/stop`);

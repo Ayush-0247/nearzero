@@ -435,12 +435,18 @@ describe("the Agent chat", () => {
     expect(await buttons()).toEqual(["Go on without them"]);
     await values.nth(1).fill("half");
     expect(await buttons()).toEqual(["Save anyway", "Go on without them"]);
-    expect(await form.locator(".nz-chatvar-empty").textContent()).toBe(
-      "1 value is still empty:DATABASE_URL",
-    );
-    await form.getByRole("button", { name: "What Save anyway does" }).waitFor();
-    // Its name leads to its field.
-    await form.locator(".nz-chatvar-empty button").click();
+    const missing = form.locator(".nz-chatvar-missing");
+    expect(await missing.textContent()).toBe("1 still empty");
+    expect(await missing.getAttribute("title")).toBe("DATABASE_URL");
+    // What the first button does is said at the end of the row, never between the two (66.4).
+    expect(
+      await form
+        .locator(".nz-chatform-actions > :last-child")
+        .getByRole("button", { name: "What Save anyway does" })
+        .count(),
+    ).toBe(1);
+    // It leads to the box.
+    await missing.click();
     expect(await values.first().evaluate((node) => node === document.activeElement)).toBe(true);
     await values.nth(1).fill("");
     // A pasted env file fills the rows and reports by line number only.
@@ -457,9 +463,13 @@ describe("the Agent chat", () => {
       );
     });
     await form.locator(".nz-inline-note").waitFor();
-    expect(await form.locator(".nz-inline-note").textContent()).toBe(
-      "Filled 1 value and added 1 variable from the paste. Skipped line 2: not one-line NAME=value.",
+    expect(await form.locator(".nz-chatform-hint").textContent()).toBe(
+      "Filled 1 value and added 1 variable from the paste.",
     );
+    expect(await form.locator(".nz-inline-note").textContent()).toBe(
+      "Line 2 was left out: it isn't NAME=value.",
+    );
+    await page.screenshot({ path: resolve(SHOTS, "e2e-variables-some.png") });
     await values.nth(1).fill("tok-MARKER-TYPED-5512");
     expect(await form.locator(".nz-chatvar-counter").textContent()).toBe("3 of 3 set");
     await form.locator("button", { hasText: "Show values" }).click();
@@ -503,13 +513,13 @@ describe("the Agent chat", () => {
       mimeType: "application/octet-stream",
       buffer: Buffer.from("# the shop\nAPI_TOKEN=tok-MARKER-FILE-2290\nLOG_LEVEL=info\n"),
     });
-    await form.locator(".nz-inline-note").waitFor();
-    expect(await form.locator(".nz-inline-note").textContent()).toContain(
-      "Filled 1 value and added 1 variable from .env.production.",
-    );
-    expect(await form.locator(".nz-chatvar-empty").textContent()).toBe(
-      "1 value is still empty:DATABASE_URL",
-    );
+    await form
+      .locator(".nz-chatform-hint", {
+        hasText: "Filled 1 value and added 1 variable from .env.production.",
+      })
+      .waitFor();
+    expect(await form.locator(".nz-inline-note").count()).toBe(0);
+    expect(await form.locator(".nz-chatvar-missing").getAttribute("title")).toBe("DATABASE_URL");
     expect(await buttons()).toEqual(["Deploy anyway", "Deploy without them"]);
     // With every value in, there is only Deploy.
     const first = form.locator(".nz-chatvar-value").first();
@@ -586,7 +596,14 @@ describe("the Agent chat", () => {
     const connect = page.locator("a.nz-picker-option", { hasText: "Connect Gitea" });
     await connect.waitFor({ timeout: 90_000 });
     // The other way in is right there: the link of a public repository.
-    await page.getByLabel("Or paste the link of a public repository").waitFor();
+    const paste = page.getByRole("button", { name: "Paste a link" });
+    expect(await paste.getAttribute("aria-expanded")).toBe("false");
+    expect(await page.getByLabel("The repository's link").count()).toBe(0);
+    await paste.click();
+    await page.getByLabel("The repository's link").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByLabel("The repository's link").waitFor({ state: "detached" });
+    expect(await paste.evaluate((node) => node === document.activeElement)).toBe(true);
     const at = page.url();
     const [popup] = await Promise.all([page.waitForEvent("popup"), connect.click()]);
     watch(popup);
@@ -604,12 +621,23 @@ describe("the Agent chat", () => {
     await page.getByText("Connected Team Gitea", { exact: true }).waitFor({ timeout: 30_000 });
     expect(page.url()).toBe(at);
     const repository = page.locator(".nz-picker", { hasText: "Choose the repository to deploy" });
-    await repository.getByRole("button", { name: "team/web" }).click();
+    // However few there are, repositories are a dropdown (66.3).
+    await repository.getByRole("button", { name: "Choose a repository" }).click();
+    await repository.getByRole("option", { name: "team/web" }).click();
     const branch = page.locator(".nz-picker", { hasText: "Which branch of team/web" });
     await branch.getByRole("button", { name: "main" }).click();
-    // The project: one that is there, one named after the repository, or a name of their own.
-    const name = page.getByLabel("Or a new project with a name of your own");
-    await name.waitFor({ timeout: 90_000 });
+    // The project: one that is there, or a new one, whose name field comes in on click (66.4).
+    const project = page.locator(".nz-picker", { hasText: "Which project should web go in?" });
+    const create = project.getByRole("button", { name: "New project" });
+    await create.waitFor({ timeout: 90_000 });
+    const name = page.getByLabel("Name of the new project");
+    expect(await name.count()).toBe(0);
+    await page.screenshot({ path: resolve(SHOTS, "e2e-which-project.png") });
+    await create.click();
+    await name.waitFor();
+    expect(await name.inputValue()).toBe("web");
+    expect(await name.evaluate((node) => node === document.activeElement)).toBe(true);
+    await page.waitForTimeout(400);
     await page.screenshot({ path: resolve(SHOTS, "e2e-new-project.png") });
     await name.fill("Night Owl");
     await page.getByRole("button", { name: "Create project", exact: true }).click();
@@ -1121,16 +1149,21 @@ describe("the Agent chat", () => {
       await open(mine.page);
       // The same list is in the phone's slide-over too; this is the one beside the chat.
       const beside = mine.page.locator(".nz-secondary--sessions");
-      const everyone = beside.getByRole("list", { name: "Everyone else's sessions" });
-      const theirsTab = beside.getByRole("tab", { name: "Everyone else" });
-      // The list opens on the owner's own; the switch is under New session.
-      expect(await everyone.isVisible()).toBe(false);
-      await theirsTab.click();
-      await everyone.waitFor();
-      expect(await beside.getByRole("list", { name: "Your sessions" }).isVisible()).toBe(false);
-      expect(await everyone.locator(".nz-session").count()).toBe(50);
-      const row = everyone.locator(`[data-session="${sent.session.id}"]`);
-      expect((await row.locator(".nz-session-author").textContent())?.trim()).toBe("Mia Moreno");
+      const hers = beside.getByRole("list", { name: "Mia Moreno's sessions" });
+      const whose = beside.getByRole("combobox", { name: "Whose sessions" });
+      // The list opens on the owner's own; the dropdown under New session has the others by name.
+      expect(await hers.count()).toBe(0);
+      expect(await whose.locator("option").allTextContents()).toEqual([
+        "Your sessions",
+        "Mia Moreno",
+      ]);
+      await whose.selectOption({ label: "Mia Moreno" });
+      await hers.locator(".nz-session").first().waitFor();
+      expect(await beside.getByRole("list", { name: "Your sessions" }).count()).toBe(0);
+      expect(await hers.locator(".nz-session").count()).toBe(50);
+      const row = hers.locator(`[data-session="${sent.session.id}"]`);
+      // An answer to her is no news to the owner: no dot.
+      expect(await hers.locator('.nz-session-mark:not([data-tone="none"])').count()).toBe(0);
       // Read only: nothing to rename, move, share or delete it with.
       expect(await row.locator(".nz-session-more, .nz-session-grip").count()).toBe(0);
       await row.locator(".nz-session-link").click();
@@ -1139,28 +1172,40 @@ describe("the Agent chat", () => {
         "This is Mia Moreno's session.",
       );
       expect(await mine.page.locator("#nz-composer-input").isDisabled()).toBe(true);
-      expect(await theirsTab.getAttribute("aria-selected")).toBe("true");
+      expect(await whose.locator("option:checked").textContent()).toBe("Mia Moreno");
       await beside.getByRole("button", { name: "Show more" }).click();
-      await everyone.locator(".nz-session").nth(55).waitFor();
-      expect(await everyone.locator(".nz-session").count()).toBe(56);
+      await hers.locator(".nz-session").nth(55).waitFor();
+      expect(await hers.locator(".nz-session").count()).toBe(56);
       expect(await beside.getByRole("button", { name: "Show more" }).count()).toBe(0);
       await mine.page.screenshot({ path: resolve(SHOTS, "e2e-everyone.png") });
-      // Someone else's chat opened by its address is on the list it's in; the arrow keys switch.
+      // Someone else's chat opened by its address is on the list it's in.
       await mine.page.reload();
-      await everyone.waitFor();
-      await theirsTab.press("ArrowLeft");
+      await hers.locator(".nz-session").first().waitFor();
+      await whose.selectOption({ label: "Your sessions" });
       await beside.getByRole("list", { name: "Your sessions" }).waitFor();
-      expect(await everyone.isVisible()).toBe(false);
+      expect(await hers.count()).toBe(0);
 
       await theirs.context.addCookies([
         { name: "nz_session", value: mia.sessionToken(), url: base },
       ]);
       await open(theirs.page);
-      await theirs.page
-        .locator(`.nz-secondary--sessions [data-session="${sent.session.id}"]`)
-        .waitFor();
-      // Nobody shared one with them, so there is nothing to switch to.
-      expect(await theirs.page.locator(".nz-sessions-switch").count()).toBe(0);
+      const answered = theirs.page.locator(
+        `.nz-secondary--sessions [data-session="${sent.session.id}"]`,
+      );
+      await answered.waitFor();
+      // Nobody shared one with them, so there is nobody to choose.
+      expect(await theirs.page.locator(".nz-sessions-whose").count()).toBe(0);
+      // The dot says the Agent answered; a click takes it away, and it stays read.
+      const dot = answered.locator(".nz-session-mark");
+      expect(await dot.getAttribute("aria-label")).toBe("New answer");
+      await theirs.page.screenshot({ path: resolve(SHOTS, "e2e-unread.png") });
+      await answered.locator(".nz-session-link").click();
+      await answered.locator('.nz-session-mark[data-tone="none"]').waitFor();
+      await theirs.page.locator(".nz-turn").first().waitFor();
+      await theirs.page.waitForLoadState("networkidle");
+      await open(theirs.page);
+      await answered.waitFor();
+      expect(await dot.getAttribute("data-tone")).toBe("none");
     } finally {
       await mine.context.close();
       await theirs.context.close();

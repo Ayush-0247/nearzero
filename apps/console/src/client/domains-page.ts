@@ -21,6 +21,7 @@ import {
 } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
 import { recordRow } from "./records.ts";
+import { rowMenu } from "./row-menu.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -641,12 +642,11 @@ async function loadRecords(dialog: HTMLElement, zoneId: string): Promise<void> {
           actions.textContent = record.managedNote ?? "Managed by Nearzero";
           actions.classList.add("nz-small", "nz-dim");
         } else {
-          const remove = document.createElement("button");
-          remove.type = "button";
-          remove.className = "nz-btn nz-btn--ghost";
-          remove.textContent = "Delete";
-          remove.dataset.recordDelete = record.id;
-          actions.append(remove);
+          actions.append(
+            rowMenu(`nz-record-menu-${record.id}`, `Actions for ${record.name} ${record.type}`, [
+              { label: "Delete", icon: "trash", danger: true, data: { recordDelete: record.id } },
+            ]),
+          );
         }
         row.append(actions);
         return row;

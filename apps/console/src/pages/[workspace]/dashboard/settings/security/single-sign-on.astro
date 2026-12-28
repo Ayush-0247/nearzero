@@ -109,46 +109,52 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
       )}
       <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-1">
         <h2 class="nz-sp-card-title" id="nz-sso-1">1. Where does your company sign in?</h2>
-        <fieldset class="nz-sso-choices">
-          <legend class="nz-visually-hidden">Identity provider</legend>
-          {SSO_PROVIDERS.map((item) => (
-            <label class="nz-choice">
-              <input type="radio" name="provider" value={item.key} checked={item.key === provider} />
-              <span>{item.key === "entra" ? "Microsoft Entra ID" : item.key === "google" ? "Google Workspace" : item.name || "Another provider"}</span>
-            </label>
-          ))}
-        </fieldset>
-        <fieldset class="nz-sso-kinds">
-          <legend class="nz-label">
-            <span class="nz-with-tip">
-              Protocol
+        <div class="nz-form-grid-2">
+          <div data-field>
+            <label class="nz-label" for="nz-sso-provider">Identity provider</label>
+            <span class="nz-select-wrap">
+              <select class="nz-select" id="nz-sso-provider" name="provider" autocomplete="off">
+                {SSO_PROVIDERS.map((item) => (
+                  <option value={item.key} selected={item.key === provider}>
+                    {item.key === "entra" ? "Microsoft Entra ID" : item.key === "google" ? "Google Workspace" : item.name || "Another provider"}
+                  </option>
+                ))}
+              </select>
+              <Icon name="chevron-down" />
+            </span>
+          </div>
+          <div data-field>
+            <span class="nz-with-tip nz-label-line">
+              <label class="nz-label" for="nz-sso-kind">Protocol</label>
               <InfoTip label="About the protocol" size={12} text={kinds.map((item) => `${item.label}: ${item.text}`).join(" ")} />
             </span>
-          </legend>
-          {kinds.map((item) => (
-            <label class="nz-choice">
-              <input type="radio" name="kind" value={item.key} checked={item.key === kind} />
-              <span>
-                <span class="font-medium">{item.label}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+            <span class="nz-select-wrap">
+              <select class="nz-select" id="nz-sso-kind" name="kind" autocomplete="off">
+                {kinds.map((item) => <option value={item.key} selected={item.key === kind}>{item.label}</option>)}
+              </select>
+              <Icon name="chevron-down" />
+            </span>
+          </div>
+        </div>
       </section>
 
       <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-2">
-        <h2 class="nz-sp-card-title" id="nz-sso-2">2. Tell your provider about Nearzero</h2>
-        {SSO_PROVIDERS.flatMap((item) =>
-          kinds.map((protocol) => (
-            <p
-              class="nz-sso-guide"
-              data-sso-guide={`${item.key}-${protocol.key}`}
-              hidden={item.key !== provider || protocol.key !== kind}
-            >
-              {item[protocol.key]?.where}
-            </p>
-          )),
-        )}
+        <span class="nz-with-tip">
+          <h2 class="nz-sp-card-title" id="nz-sso-2">2. Tell your provider about Nearzero</h2>
+          <InfoTip label="How to tell your provider" size={12}>
+            {SSO_PROVIDERS.flatMap((item) =>
+              kinds.map((protocol) => (
+                <span
+                  class="nz-sso-guide"
+                  data-sso-guide={`${item.key}-${protocol.key}`}
+                  hidden={item.key !== provider || protocol.key !== kind}
+                >
+                  {item[protocol.key]?.where}
+                </span>
+              )),
+            )}
+          </InfoTip>
+        </span>
         <dl class="nz-record-fields nz-sso-values" data-sso-kind="oidc" hidden={kind !== "oidc"}>
           <div class="nz-record-field">
             <dt>Redirect address</dt>
@@ -177,18 +183,22 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
       </section>
 
       <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-3">
-        <h2 class="nz-sp-card-title" id="nz-sso-3">3. Paste what your provider gives you</h2>
-        {SSO_PROVIDERS.flatMap((item) =>
-          kinds.map((protocol) => (
-            <p
-              class="nz-sso-guide"
-              data-sso-guide={`${item.key}-${protocol.key}`}
-              hidden={item.key !== provider || protocol.key !== kind}
-            >
-              {item[protocol.key]?.hint}
-            </p>
-          )),
-        )}
+        <span class="nz-with-tip">
+          <h2 class="nz-sp-card-title" id="nz-sso-3">3. Paste what your provider gives you</h2>
+          <InfoTip label="Where to find these" size={12}>
+            {SSO_PROVIDERS.flatMap((item) =>
+              kinds.map((protocol) => (
+                <span
+                  class="nz-sso-guide"
+                  data-sso-guide={`${item.key}-${protocol.key}`}
+                  hidden={item.key !== provider || protocol.key !== kind}
+                >
+                  {item[protocol.key]?.hint}
+                </span>
+              )),
+            )}
+          </InfoTip>
+        </span>
         <div class="nz-form nz-sp-form" data-sso-kind="oidc" hidden={kind !== "oidc"}>
           <div data-sso-issuer hidden={issuer === null}>
             <Field

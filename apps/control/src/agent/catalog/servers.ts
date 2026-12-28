@@ -767,8 +767,22 @@ export const listRepositoriesCapability = defineCapability({
     const total = new Set(
       read.flatMap((item) => item.list?.repositories.map((repo) => repo.fullName) ?? []),
     ).size;
+    const found = count(total, "repository", "repositories");
+    const only = read.length === 1 ? read[0]?.account.name : null;
     return {
-      target: count(total, "repository", "repositories"),
+      target: only ? `${only} · ${found}` : found,
+      records: {
+        kind: "repositories",
+        rows: read.flatMap(({ account, list }) =>
+          (list?.repositories ?? []).map((repo) => ({
+            name: repo.fullName,
+            account: account.name,
+            private: repo.private,
+            updatedAt: repo.updatedAt,
+          })),
+        ),
+        more: read.some((item) => item.list?.truncated),
+      },
       result: {
         ...(input.provider && !named
           ? { providerNote: `No Git account is called "${input.provider}", so all were read.` }
@@ -787,7 +801,7 @@ export const listRepositoriesCapability = defineCapability({
         note:
           total === 0
             ? "No repositories: the person may need to grant the provider's app access to repositories."
-            : null,
+            : "The person already has all of these in the chat, as a table they can search. Never write the names out again, not as text, a list or a table: say in one sentence what you found, and name a repository only when it is the answer to what they asked.",
       },
     };
   },

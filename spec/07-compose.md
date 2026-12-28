@@ -29,7 +29,7 @@ Sections on one scrolling page (1.0 may split them into tabs like the app page; 
 ## 7.3 Rules
 
 - The model can never read back a Compose file.
-- Privileged options (host network, privileged mode, Docker socket, host paths outside the service's own folder, other stacks' networks, the names of Nearzero's own containers) are refused on the Nearzero host for anyone but instance administrators (G3 in [24-known-gaps.md](24-known-gaps.md)), and shown as a warning on Preview elsewhere.
+- Privileged options (host network, privileged mode, Docker socket, host paths outside the service's own folder, other stacks' networks, the names of Nearzero's own containers) are refused on the Nearzero host for anyone but instance administrators (G3 in [24-known-gaps.md](24-known-gaps.md)). On other servers an owner or administrator deploys them first ([65-closed-by-default.md](65-closed-by-default.md) 65.3). Preview shows them either way.
 - Nearzero adds its own network and router labels for domains; Preview shows them.
 - Compose never inherits Docker or Compose control variables from shared variables.
 

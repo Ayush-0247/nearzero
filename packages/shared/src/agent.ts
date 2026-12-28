@@ -45,6 +45,9 @@ export const renameAgentSessionRequestSchema = z.object({
 
 export const shareAgentSessionRequestSchema = z.object({ shared: z.boolean() });
 
+/** POST /agent/sessions/:id/read: the session's `news` its author has on the screen (spec 62.6). */
+export const readAgentSessionRequestSchema = z.object({ news: z.string().max(100) });
+
 export const reorderAgentSessionsRequestSchema = z.object({
   seen: z
     .array(z.object({ id, position: z.number().int() }))

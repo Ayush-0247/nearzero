@@ -24,6 +24,7 @@ import LogsPanel from "../services/LogsPanel.astro";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
 import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import LinkTabs from "../ui/LinkTabs.astro";
 import Menu from "../ui/Menu.astro";
 import PageHead from "../ui/PageHead.astro";
@@ -74,7 +75,6 @@ const RANGES = [
 ] as const;
 const rangeParam = query.get("range") ?? "";
 const range = RANGES.find((item) => item.value === rangeParam)?.value ?? "24h";
-const rangeLabel = RANGES.find((item) => item.value === range)?.label ?? "";
 const status = (STATUS_CLASSES as readonly string[]).includes(query.get("status") ?? "")
   ? (query.get("status") as string)
   : "";
@@ -292,18 +292,21 @@ const refreshedText = page
               <div class="nz-logs-stat">
                 <p class="nz-stat-label">Requests</p>
                 <p class="nz-stat-value">{stats?.requests.toLocaleString("en-US")}</p>
-                <p class="nz-stat-note">{rangeLabel}</p>
               </div>
               <div class="nz-logs-stat">
-                <p class="nz-stat-label">Server errors</p>
+                <div class="nz-with-tip">
+                  <p class="nz-stat-label">Server errors</p>
+                  <InfoTip label="About server errors" size={12} text={`${(stats?.serverErrors ?? 0).toLocaleString("en-US")} answered 5xx.`} />
+                </div>
                 <p class="nz-stat-value">{percentText(stats?.serverErrors ?? 0, stats?.requests ?? 0)}</p>
-                <p class="nz-stat-note">{(stats?.serverErrors ?? 0).toLocaleString("en-US")} answered 5xx</p>
               </div>
               {stats?.p95Ms !== null && stats?.p95Ms !== undefined && (
                 <div class="nz-logs-stat">
-                  <p class="nz-stat-label">95th percentile</p>
+                  <div class="nz-with-tip">
+                    <p class="nz-stat-label">95th percentile</p>
+                    <InfoTip label="About response times" size={12} text={`95 of 100 requests were answered at least this fast. The median is ${durationText(stats.medianMs)}.`} />
+                  </div>
                   <p class="nz-stat-value">{durationText(stats.p95Ms)}</p>
-                  <p class="nz-stat-note">Median {durationText(stats.medianMs)}</p>
                 </div>
               )}
             </div>

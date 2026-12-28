@@ -33,7 +33,14 @@ export interface ComposePreview {
   message: string | null;
   source: string;
   files: { name: string; title: string; description: string; content: string }[];
-  warnings: { kind: string; label: string; service: string | null; message: string }[];
+  warnings: {
+    kind: string;
+    label: string;
+    service: string | null;
+    message: string;
+    /** Whether this one is why the deploy is refused for this person. */
+    refused: boolean;
+  }[];
   refused: boolean;
   refusal: string | null;
   problems: string[];
@@ -56,4 +63,13 @@ export function containerPill(state: string): "ok" | "run" | "warn" | "fail" | "
   if (state === "paused") return "warn";
   if (state === "dead") return "fail";
   return "idle";
+}
+
+/**
+ * What to do about options somebody has to approve: the refusal without its first sentence, which
+ * names them in brackets. The preview lists them itself (spec 65.3, 66.15).
+ */
+export function refusalNextStep(refusal: string): string {
+  const end = refusal.indexOf("). ");
+  return end < 0 ? refusal : refusal.slice(end + 3);
 }

@@ -221,7 +221,7 @@ export const followDeploymentCapability = defineCapability({
           },
         };
       }
-      ctx.status(`Following ${service.name} · ${Math.round((Date.now() - started) / 1000)}s`);
+      ctx.status(`Following ${service.name}`);
       if (!(await sleep(ctx.settings.followDeployIntervalMs, ctx.signal))) {
         return {
           target: onServer(service),

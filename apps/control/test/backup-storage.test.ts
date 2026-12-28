@@ -638,10 +638,16 @@ describe("back up now, without a schedule (spec 59.5)", () => {
     expect(runner.bucket("acme-backups").size).toBe(2);
 
     const panel = await owner.get(`/services/${db.id}/backups`);
-    expect(panel.body.oneTimeBackups).toHaveLength(1);
-    expect(panel.body.oneTimeBackups[0]).toMatchObject({
-      id: started.body.run.id,
+    // The tab lists every backup that can be restored, newest first (66.9): the schedule's last one,
+    // whose earlier file is gone, and the one made by hand.
+    expect(panel.body.backups.map((item: { id: string }) => item.id)).toEqual([
+      panel.body.schedules[0].lastRun.id,
+      started.body.run.id,
+    ]);
+    expect(panel.body.moreBackups).toBe(false);
+    expect(panel.body.backups[1]).toMatchObject({
       status: "succeeded",
+      scheduleId: null,
       destination: { id: destination.id, name: "Offsite" },
     });
     // The schedule's own runs stay the schedule's.
@@ -674,7 +680,8 @@ describe("back up now, without a schedule (spec 59.5)", () => {
       from backup_run, generate_series(1, 130) as n where id = ${id}`.execute(h.test.db);
     expect(await pruneRuns(h.test.db)).toBeGreaterThan(0);
     const panel = await owner.get(`/services/${db.id}/backups`);
-    expect(panel.body.oneTimeBackups.map((item: { id: string }) => item.id)).toEqual([id]);
+    // The schedule's runs in this test wrote no file, so there is nothing of theirs to restore.
+    expect(panel.body.backups.map((item: { id: string }) => item.id)).toEqual([id]);
     const listed = await owner.get(
       `/services/${db.id}/backup-files?destinationId=${destination.id}&folder=manual`,
     );
@@ -719,13 +726,22 @@ describe("back up now, without a schedule (spec 59.5)", () => {
     const system = await now(mysql.id, { destinationId: destination.id, database: "mysql" });
     expect(system.status).toBe(400);
 
-    const redis = await database("cache", "redis");
-    const volume = `${redis.appName}-data`;
-    const container = runner.addContainer(redis.id, [{ name: volume, destination: "/data" }]);
-    runner.volumeData.set(volume, "keys");
-    const noVolume = await now(redis.id, { destinationId: destination.id });
+    const { environments } = await makeProject(owner, "Site");
+    const created = await makeService(owner, environments.development as string, {
+      kind: "application",
+      name: "web",
+      settings: { image: "nginx:alpine", servicePort: 80 },
+    });
+    const web = created.service as { id: string; appName: string };
+    await owner.put(`/services/${web.id}/mounts`, {
+      mounts: [{ type: "volume", name: "files", containerPath: "/files" }],
+    });
+    const volume = `${web.appName}-files`;
+    const container = runner.addContainer(web.id, [{ name: volume, destination: "/files" }]);
+    runner.volumeData.set(volume, "photos");
+    const noVolume = await now(web.id, { destinationId: destination.id });
     expect(noVolume.status).toBe(400);
-    const started = await now(redis.id, {
+    const started = await now(web.id, {
       destinationId: destination.id,
       volume,
       stopService: true,
@@ -736,6 +752,37 @@ describe("back up now, without a schedule (spec 59.5)", () => {
     expect(runner.commandsOf("backup.volume").at(-1)?.params).toMatchObject({
       volume,
       stop: [container],
+    });
+  });
+
+  test("a Redis is backed up and restored like the other databases (66.8)", async () => {
+    const destination = await add(S3);
+    const redis = await database("cache", "redis");
+    const started = await now(redis.id, { destinationId: destination.id });
+    expect(started.status).toBe(202);
+    await runJobs();
+    expect(await run(started.body.run.id)).toMatchObject({ status: "succeeded", error: null });
+    expect(runner.commandsOf("backup.volume")).toHaveLength(0);
+    expect(runner.commandsOf("backup.database").at(-1)?.params).toMatchObject({
+      kind: "redis",
+      database: null,
+      dataVolume: `${redis.appName}-data`,
+      archive: false,
+    });
+    const [key] = [...runner.bucket("acme-backups").keys()];
+    expect(key).toMatch(new RegExp(`^${redis.appName}/manual/[0-9T-]+\\.rdb\\.gz$`));
+    const restored = await owner.post(`/services/${redis.id}/restores`, {
+      destinationId: destination.id,
+      key,
+      confirm: "cache",
+    });
+    expect(restored.status).toBe(202);
+    await runJobs();
+    expect((await run(restored.body.run.id)).status).toBe("succeeded");
+    expect(runner.commandsOf("restore.database").at(-1)?.params).toMatchObject({
+      kind: "redis",
+      key,
+      dataVolume: `${redis.appName}-data`,
     });
   });
 

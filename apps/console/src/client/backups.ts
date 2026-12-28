@@ -1,16 +1,17 @@
 import { BACKUP_MESSAGES, restoreIntoWarning } from "@nearzero/shared/browser";
 import { apiErrorFrom, unreachableError } from "../lib/api-error.ts";
 import {
-  onceRestoreFill,
-  onceText,
+  backupTitle,
   pillOfRun,
   type RestoreFill,
+  restoreFill,
   sizeText,
   testLine,
 } from "../lib/backups.ts";
 import type { BackupRunView } from "../lib/data/backups.ts";
 import { plainLog } from "../lib/log-text.ts";
 import { randomId } from "../lib/random-id.ts";
+import { calendarTime, fullDate } from "../lib/time.ts";
 import {
   asApiError,
   callApi,
@@ -172,26 +173,82 @@ function setTest(run: BackupRunView): void {
   }
 }
 
-/** A one-time backup's own row (spec 59.5). One started elsewhere shows after a reload. */
-function setOnce(run: BackupRunView): void {
-  const row = document.querySelector<HTMLElement>(`[data-once-row="${CSS.escape(run.id)}"]`);
-  if (!row) return;
-  const pill = row.querySelector<HTMLElement>(".nz-pill");
-  if (pill) {
+/** The row of a backup in the list, made from the page's empty one when it just started (66.9). */
+function backupRow(panel: HTMLElement, run: BackupRunView): HTMLElement | null {
+  const shown = panel.querySelector<HTMLElement>(`[data-backup-row="${CSS.escape(run.id)}"]`);
+  if (shown) return shown;
+  // Only a backup going on, or one that just ended: an older one is there after a reload.
+  const ended = run.finishedAt ? Date.now() - Date.parse(run.finishedAt) : 0;
+  if (run.status === "cancelled" || ended > 60_000) return null;
+  const rows = panel.querySelector<HTMLElement>("[data-backups-rows]");
+  const blank = panel.querySelector<HTMLTemplateElement>("[data-backup-template]");
+  const row = blank?.content.querySelector<HTMLElement>("[data-backup-row]")?.cloneNode(true) as
+    | HTMLElement
+    | undefined;
+  if (!rows || !row) return null;
+  row.dataset.backupRow = run.id;
+  const menu = row.querySelector<HTMLElement>("[data-menu]");
+  if (menu) {
+    menu.id = `nz-backup-menu-${run.id}`;
+    row.querySelector("[popovertarget]")?.setAttribute("popovertarget", menu.id);
+  }
+  const source = row.querySelector<HTMLElement>("[data-backup-source]");
+  if (source)
+    source.textContent =
+      (source.dataset.backupSource === "volume" ? run.volume : run.database) ?? "";
+  const destination = row.querySelector<HTMLElement>("[data-backup-destination]");
+  if (destination) destination.textContent = run.destination.name;
+  rows.prepend(row);
+  const none = panel.querySelector<HTMLElement>("[data-backups-none]");
+  if (none) none.hidden = true;
+  const list = panel.querySelector<HTMLElement>("[data-backups-list]");
+  if (list) list.hidden = false;
+  return row;
+}
+
+function setBackup(run: BackupRunView): void {
+  const panel = document.querySelector<HTMLElement>("[data-backups-panel]");
+  const row = panel ? backupRow(panel, run) : null;
+  if (!panel || !row) return;
+  if (run.status === "cancelled") {
+    row.remove();
+    return;
+  }
+  const now = new Date();
+  const zone = panel.dataset.timeZone ?? "UTC";
+  const title = backupTitle(run, now, zone);
+  const when = row.querySelector<HTMLElement>("[data-backup-when]");
+  if (when) {
+    const at = new Date(run.startedAt ?? run.createdAt);
+    when.textContent = calendarTime(at, now, zone);
+    when.title = fullDate(at);
+  }
+  const state = row.querySelector<HTMLElement>("[data-backup-state]");
+  const pill = state?.querySelector<HTMLElement>(".nz-pill");
+  if (state && pill) {
+    state.hidden = run.status === "succeeded";
     pill.dataset.status = pillOfRun(run);
     pill.textContent = run.statusLabel;
   }
-  const when = row.querySelector<HTMLElement>("[data-once-when]");
-  if (when) when.textContent = run.open ? "In progress" : onceText(run, "just now");
-  const error = row.querySelector<HTMLElement>("[data-once-error]");
-  if (error) {
-    error.hidden = !(run.status === "failed" && run.error);
-    error.textContent = run.status === "failed" ? (run.error ?? "") : "";
+  const size = row.querySelector<HTMLElement>("[data-backup-size]");
+  if (size) size.textContent = sizeText(run.file?.sizeBytes) || "—";
+  const failure = row.querySelector<HTMLElement>("[data-backup-failure]");
+  if (failure) {
+    failure.hidden = !(run.status === "failed" && run.error);
+    failure.textContent = run.status === "failed" ? (run.error ?? "") : "";
+  }
+  const log = row.querySelector<HTMLElement>("[data-run-log]");
+  if (log) {
+    log.dataset.runLog = run.id;
+    log.dataset.runLogTitle = title;
   }
   const restore = row.querySelector<HTMLElement>("[data-restore-open]");
-  if (restore && run.file) {
-    restore.hidden = run.status !== "succeeded";
-    restore.dataset.restoreFill = JSON.stringify(onceRestoreFill(run));
+  if (restore) {
+    const allowed = JSON.parse(panel.dataset.restorable ?? "[]") as string[];
+    restore.hidden =
+      run.status !== "succeeded" || !run.file || !allowed.includes(run.destination.id ?? "");
+    restore.dataset.restoreFill = JSON.stringify(restoreFill(run, title));
+    restore.setAttribute("aria-label", `Restore the backup of ${title}`);
   }
 }
 
@@ -200,11 +257,9 @@ function setRow(run: BackupRunView): void {
     setTest(run);
     return;
   }
-  if (run.operation === "backup" && run.folder !== null) {
-    setOnce(run);
-    return;
-  }
-  if (!run.scheduleId || run.operation !== "backup") return;
+  if (run.operation !== "backup") return;
+  setBackup(run);
+  if (!run.scheduleId) return;
   const row = document.querySelector<HTMLElement>(
     `[data-schedule-row="${CSS.escape(run.scheduleId)}"]`,
   );
@@ -442,8 +497,82 @@ function openRestore(trigger: HTMLElement): void {
   root.dataset.fillKey = fill.key ?? "";
   search += 1;
   readyToFind(root.querySelector<HTMLElement>("[data-restore-find-button]"));
+  trigger.closest<HTMLElement>("[popover]")?.hidePopover();
+  // One backup's own Restore: which one is settled, so it asks only where it goes (66.9).
+  if (fill.key && fill.destinationId) {
+    list?.append(
+      fileChoice({
+        key: fill.key,
+        name: fill.key.slice(fill.key.lastIndexOf("/") + 1),
+        title: fill.title ?? "",
+        database: fill.database ?? "",
+        checked: true,
+      }),
+    );
+    root.dataset.destinationId = fill.destinationId;
+    root.dataset.volume = fill.volume ?? "";
+    chooseBackup(root, false);
+    openDialog(dialog, trigger);
+    return;
+  }
   openDialog(dialog, trigger);
   if (find && fill.destinationId) void findBackups(find);
+}
+
+/** One backup in the list to choose from; `title` is its size and when it was made. */
+function fileChoice(file: {
+  key: string;
+  name: string;
+  title: string;
+  database: string;
+  checked: boolean;
+}): HTMLElement {
+  const label = document.createElement("label");
+  label.className = "nz-choice";
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "restoreKey";
+  input.value = file.key;
+  input.dataset.name = file.name;
+  input.dataset.title = file.title;
+  input.dataset.database = file.database;
+  input.checked = file.checked;
+  const text = document.createElement("span");
+  const name = document.createElement("span");
+  name.className = "font-medium nz-code";
+  name.textContent = file.name;
+  const meta = document.createElement("span");
+  meta.className = "nz-dim";
+  meta.textContent = file.title;
+  text.append(name, meta);
+  label.append(input, text);
+  return label;
+}
+
+/** Asks where the chosen backup goes. */
+function chooseBackup(root: HTMLElement, focus = true): void {
+  const chosen = chosenKey(root);
+  if (!chosen) return;
+  const title = root.querySelector<HTMLElement>("[data-restore-title]");
+  if (title) title.textContent = chosen.dataset.title || "The backup";
+  const name = root.querySelector<HTMLElement>("[data-restore-chosen]");
+  if (name) name.textContent = chosen.value;
+  // The database the file was dumped from, or the schedule's, or the service's own.
+  const database = root.querySelector<HTMLInputElement>("[data-restore-database]");
+  if (database) {
+    const source =
+      chosen.dataset.database || root.dataset.fillDatabase || root.dataset.defaultDatabase || "";
+    database.value = source;
+    database.placeholder = source || "every database in the backup";
+    showRestoreTarget(root);
+  }
+  showRestoreWhere(root);
+  restoreStep(root, "confirm");
+  if (!focus) return;
+  (
+    root.querySelector<HTMLInputElement>("[data-restore-where]:checked") ??
+    root.querySelector<HTMLInputElement>("#nz-restore-confirm")
+  )?.focus();
 }
 
 /** Whether the backup goes into a new database (spec 53.4) rather than over this one. */
@@ -514,30 +643,23 @@ async function findBackups(form: HTMLFormElement): Promise<void> {
     const empty = root.querySelector<HTMLElement>("[data-restore-empty]");
     const next = root.querySelector<HTMLButtonElement>("[data-restore-next]");
     for (const item of list?.querySelectorAll(".nz-choice") ?? []) item.remove();
+    const now = new Date();
+    const zone =
+      document.querySelector<HTMLElement>("[data-backups-panel]")?.dataset.timeZone ?? "UTC";
     // The backup Restore was pressed on, or the newest.
     const wanted = answer.files.some((file) => file.key === root.dataset.fillKey)
       ? root.dataset.fillKey
       : answer.files[0]?.key;
     for (const file of answer.files) {
-      const label = document.createElement("label");
-      label.className = "nz-choice";
-      const input = document.createElement("input");
-      input.type = "radio";
-      input.name = "restoreKey";
-      input.value = file.key;
-      input.dataset.name = file.name;
-      input.dataset.database = file.database ?? "";
-      input.checked = file.key === wanted;
-      const text = document.createElement("span");
-      const name = document.createElement("span");
-      name.className = "font-medium nz-code";
-      name.textContent = file.name;
-      const meta = document.createElement("span");
-      meta.className = "nz-dim";
-      meta.textContent = `${sizeText(file.sizeBytes)} · ${new Date(file.modifiedAt).toLocaleString()}`;
-      text.append(name, meta);
-      label.append(input, text);
-      list?.append(label);
+      list?.append(
+        fileChoice({
+          key: file.key,
+          name: file.name,
+          title: `${calendarTime(new Date(file.modifiedAt), now, zone)} · ${sizeText(file.sizeBytes)}`,
+          database: file.database ?? "",
+          checked: file.key === wanted,
+        }),
+      );
     }
     if (empty) empty.hidden = answer.files.length > 0;
     if (next) next.disabled = answer.files.length === 0;
@@ -668,33 +790,18 @@ export function initBackups(): void {
       // One of the backups shown is chosen: a search still under way doesn't lead back to them.
       search += 1;
       readyToFind(root.querySelector<HTMLElement>("[data-restore-find-button]"));
-      const name = root.querySelector<HTMLElement>("[data-restore-chosen]");
-      if (name) name.textContent = chosen.value;
-      // The database the file was dumped from, or the schedule's, or the service's own.
-      const database = root.querySelector<HTMLInputElement>("[data-restore-database]");
-      if (database) {
-        const source =
-          chosen.dataset.database ||
-          root.dataset.fillDatabase ||
-          root.dataset.defaultDatabase ||
-          "";
-        database.value = source;
-        database.placeholder = source || "every database in the backup";
-        showRestoreTarget(root);
-      }
-      showRestoreWhere(root);
-      restoreStep(root, "confirm");
-      (
-        root.querySelector<HTMLInputElement>("[data-restore-where]:checked") ??
-        root.querySelector<HTMLInputElement>("#nz-restore-confirm")
-      )?.focus();
+      chooseBackup(root);
       return;
     }
     const back = target?.closest<HTMLElement>("[data-restore-back]");
     if (back) {
       event.preventDefault();
       const root = restoreRoot();
-      if (root) restoreStep(root, "files");
+      const find = root?.querySelector<HTMLFormElement>("[data-restore-find]");
+      if (!root || !find) return;
+      restoreStep(root, "files");
+      // Opened from one backup, the others weren't looked for yet.
+      if (root.querySelectorAll('[name="restoreKey"]').length < 2) void findBackups(find);
     }
   });
 

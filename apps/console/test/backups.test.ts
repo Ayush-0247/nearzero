@@ -28,7 +28,7 @@ describe("a restore test in one line (spec 53.2)", () => {
       testLine({ ...run, status: "succeeded", note: "12 tables, 48.0 MB" }, "2 days ago"),
     ).toEqual({ text: "Restore tested 2 days ago", detail: "12 tables, 48.0 MB" });
     expect(testLine({ ...run, status: "cancelled", error: "No room." }, "today")).toEqual({
-      text: "Restore not tested today",
+      text: "Restore test skipped today",
       detail: "No room.",
     });
   });

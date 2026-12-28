@@ -1,11 +1,14 @@
 ---
 import type { ServiceView } from "../../lib/data/index.ts";
-import { canvasDetail, isDatabase, serviceKindName, serviceStatus } from "../../lib/projects.ts";
+import { frameworkLogo } from "../../lib/framework-logos.ts";
+import { appFramework, isDatabase, serviceKindName, serviceStatus } from "../../lib/projects.ts";
+import ServiceLogo from "../ui/ServiceLogo.astro";
 import StatusPill from "../ui/StatusPill.astro";
 
 /**
- * A service card on the canvas (spec 5.2, 21.10): a 12px kind glyph and the name, a hairline,
- * then the type with the status as coloured text, and Framework (apps) or Runtime (the rest).
+ * A service card on the canvas (spec 5.2, 21.10): a 12px kind glyph (an app's
+ * framework logo when it is known) and the name, a hairline,
+ * then the type with the status as coloured text (66.15).
  * Databases get the sky-blue border.
  */
 interface Props {
@@ -15,7 +18,7 @@ interface Props {
 
 const { service, href } = Astro.props;
 const status = serviceStatus(service);
-const detail = canvasDetail(service);
+const framework = appFramework(service);
 const glyph = isDatabase(service) ? "database" : service.kind === "compose" ? "compose" : "app";
 ---
 
@@ -23,7 +26,9 @@ const glyph = isDatabase(service) ? "database" : service.kind === "compose" ? "c
   <div class="nz-node-head">
     <span class="nz-node-glyph" aria-hidden="true">
       {
-        glyph === "app" ? (
+        frameworkLogo(framework) ? (
+          <ServiceLogo kind={service.kind} framework={framework} size={12} />
+        ) : glyph === "app" ? (
           <svg viewBox="0 0 12 12" width="12" height="12">
             <rect x="2" y="2.5" width="8" height="7" rx="1" fill="none" stroke="currentColor" />
             <path d="M6 2.5v7" stroke="currentColor" />
@@ -45,12 +50,8 @@ const glyph = isDatabase(service) ? "database" : service.kind === "compose" ? "c
   </div>
   <div class="nz-node-rows">
     <div class="nz-node-row">
-      <span class="nz-node-kind">{serviceKindName(service.kind)}</span>
+      <span class="nz-node-kind">{serviceKindName(service.kind)}{framework && <span class="nz-visually-hidden">, {framework}</span>}</span>
       <StatusPill status={status.pill} label={status.label} kind="text" data-service-status={service.id} data-service-was={service.status} />
-    </div>
-    <div class="nz-node-row nz-dim">
-      <span>{detail.label}</span>
-      <span class="nz-truncate" title={detail.value}>{detail.value}</span>
     </div>
   </div>
 </div>

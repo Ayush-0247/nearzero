@@ -72,9 +72,17 @@ function reset(root: HTMLElement): void {
   for (const list of root.querySelectorAll<HTMLElement>("[data-2fa-codes]")) list.replaceChildren();
   const qr = root.querySelector<HTMLImageElement>("[data-2fa-qr]");
   qr?.removeAttribute("src");
-  const confirm = root.querySelector<HTMLElement>("[data-2fa-disable-confirm]");
-  if (confirm) confirm.hidden = true;
+  askTurnOff(root, false);
   step(root, "password");
+}
+
+/** Turning it off asks first, in place of the choices, so the dialog shows one question at a time. */
+function askTurnOff(root: HTMLElement, ask: boolean): void {
+  const confirm = root.querySelector<HTMLElement>("[data-2fa-disable-confirm]");
+  const choices = root.querySelector<HTMLElement>("[data-2fa-choices]");
+  if (!confirm || !choices) return;
+  confirm.hidden = !ask;
+  choices.hidden = ask;
 }
 
 /** One answer at a time; the button is usable again once the answer or a refusal is back. */
@@ -168,10 +176,10 @@ async function manageAction(button: HTMLElement): Promise<void> {
       showCodes(root, answer.backupCodes);
       step(root, "codes");
       root.dataset.refreshOnClose = "true";
-      showToast("Backup codes regenerated successfully", { tone: "success" });
+      showToast("You have new backup codes", { tone: "success" });
     } else if (button.matches("[data-2fa-disable]")) {
       await callApi("POST", "/me/two-factor/disable", { password });
-      showToast("2FA disabled successfully", { tone: "success" });
+      showToast("Two-factor sign-in is off", { tone: "success" });
       root.closest("dialog")?.close();
       await refreshPage();
     }
@@ -203,14 +211,14 @@ export function initTwoFactor(): void {
       download(root);
       return;
     }
-    const confirm = root.querySelector<HTMLElement>("[data-2fa-disable-confirm]");
-    if (target?.closest("[data-2fa-disable-ask]") && confirm) {
-      confirm.hidden = false;
-      confirm.querySelector<HTMLElement>("[data-2fa-disable]")?.focus();
+    if (target?.closest("[data-2fa-disable-ask]")) {
+      askTurnOff(root, true);
+      root.querySelector<HTMLElement>("[data-2fa-disable-cancel]")?.focus();
       return;
     }
-    if (target?.closest("[data-2fa-disable-cancel]") && confirm) {
-      confirm.hidden = true;
+    if (target?.closest("[data-2fa-disable-cancel]")) {
+      askTurnOff(root, false);
+      root.querySelector<HTMLElement>("[data-2fa-disable-ask]")?.focus();
       return;
     }
     const action = target?.closest<HTMLElement>("[data-2fa-regenerate], [data-2fa-disable]");

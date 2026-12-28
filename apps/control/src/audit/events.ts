@@ -411,6 +411,11 @@ export const AUDIT_LINES: Record<string, Line> = {
     (d, t) => `Opened ${t ?? "a database"} to the internet${d.port ? ` on port ${d.port}` : ""}`,
   ],
   "service.made-private": ["Database closed to the internet", verb("Closed public access to")],
+  "service.options-approved": [
+    "Server access approved",
+    (d, t) =>
+      `Approved ${t ?? "a service"} to use the server's own parts: ${list(d.options).join(", ")}`,
+  ],
   "service.webhook-created": ["Deploy webhook made", verb("Made a deploy webhook for")],
   "service.webhook-replaced": ["Deploy webhook replaced", verb("Replaced the deploy webhook of")],
   "service.previews-changed": ["Preview settings changed", verb("Changed the previews of")],

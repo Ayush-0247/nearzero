@@ -20,6 +20,7 @@ import { registerProjectObjects } from "../src/projects/objects.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
 import { copyAppSettings } from "../src/service-runtime/app-settings.ts";
 import { checkMountsOnSave } from "../src/service-runtime/host-mounts.ts";
+import { ASK_AN_ADMIN } from "../src/service-runtime/server-options.ts";
 import { runnerTeardown } from "../src/service-runtime/teardown.ts";
 import { storeUpload } from "../src/sources/uploads.ts";
 import { FakeRunner } from "./support/fake-runner.ts";
@@ -326,17 +327,25 @@ describe("application bind mounts on the Nearzero host (30b R2-07, B1-02, spec 2
     ).toEqual([]);
   }, 180_000);
 
-  test("elsewhere they are allowed, with Compose's warning", () => {
+  test("elsewhere saving them is allowed, with Compose's warning and who has to deploy them", () => {
     const binds = [
       { ...SOCKET, id: "a" },
       { ...ETC, id: "b" },
     ] as const;
-    expect(
-      checkMountsOnSave({ onHost: false, isAdmin: false, before: [], after: [...binds] }),
-    ).toEqual([
+    const warnings = [
       "Warning: The mount at /var/run/docker.sock is /var/run/docker.sock, which holds the Docker socket: control of every container on the server.",
       "Warning: The mount at /host-etc is the server's folder /etc, outside the service's own volumes.",
-    ]);
+    ];
+    expect(
+      checkMountsOnSave({ onHost: false, isAdmin: true, before: [], after: [...binds] }),
+    ).toEqual(warnings);
+    expect(
+      checkMountsOnSave({ onHost: false, isAdmin: false, before: [], after: [...binds] }),
+    ).toEqual([...warnings, ASK_AN_ADMIN]);
+    // Saved before: nothing new to ask about.
+    expect(
+      checkMountsOnSave({ onHost: false, isAdmin: false, before: [...binds], after: [...binds] }),
+    ).toEqual(warnings);
     expect(() =>
       checkMountsOnSave({ onHost: true, isAdmin: false, before: [], after: [...binds] }),
     ).toThrow("Docker socket");

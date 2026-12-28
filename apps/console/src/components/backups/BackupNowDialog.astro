@@ -9,7 +9,7 @@ import Switch from "../ui/Switch.astro";
 /**
  * Back up now, without a schedule (spec 59.5): where to, and which database or volume. The file
  * goes to the folder "manual" and stays until somebody deletes it there. client/backups.ts starts
- * it and the Backups tab lists it under One-time backups.
+ * it and the Backups tab lists it with the others.
  */
 interface Props {
   panel: BackupsPanelView;
@@ -35,7 +35,7 @@ const volumes = (panel.volumes?.volumes ?? []).map((volume, index) => ({
     <FormError />
     <Field id="nz-backup-now-destination" name="destinationId" label="Destination" as="select" options={destinations} />
     {
-      database && kind !== "libsql" && (
+      database && kind !== "libsql" && kind !== "redis" && (
         <Field
           id="nz-backup-now-database"
           name="database"

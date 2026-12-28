@@ -4,11 +4,12 @@ import { readFile } from "../git-providers/reads.ts";
 import { type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
+import { actorApprovesOptions } from "../service-runtime/server-options.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { NEEDS_ADDRESS_NOTE, type StackAddress, stackAddress } from "./address.ts";
 import { NO_COMPOSE_FILE, stackVariables } from "./deploy.ts";
-import { hostDecision } from "./host-policy.ts";
+import { askedOptions, optionKeys, optionsDecision } from "./host-policy.ts";
 import { composeInventory, parseComposeFile } from "./model.ts";
 import { missingMessage, planStack, savedInventory, saveInventory, webService } from "./plan.ts";
 import type { RouteForLabels } from "./render.ts";
@@ -118,7 +119,14 @@ export interface PreviewView {
   message: string | null;
   source: string;
   files: { name: string; title: string; description: string; content: string }[];
-  warnings: { kind: string; label: string; service: string | null; message: string }[];
+  warnings: {
+    kind: string;
+    label: string;
+    service: string | null;
+    message: string;
+    /** Whether this one is why the deploy is refused for this person. */
+    refused: boolean;
+  }[];
   refused: boolean;
   refusal: string | null;
   problems: string[];
@@ -220,12 +228,14 @@ export async function previewStack(
     };
   }
   const plan = planned.plan;
-  const decision = await hostDecision(services.db, {
+  const decision = await optionsDecision(services.db, {
     serviceId: row.id,
+    workspaceId: actor.workspace.id,
     onHost,
+    fromRepository: source.type !== "raw",
     findings: plan.findings,
     personId: actor.personId,
-    isAdmin: actor.isInstanceAdmin,
+    mayApprove: actorApprovesOptions(actor, onHost),
   });
   const problems = [
     ...(plan.missing.length > 0 ? [missingMessage(plan.missing)] : []),
@@ -256,11 +266,12 @@ export async function previewStack(
         content: additionsFromDeploy ?? plan.additions.text,
       },
     ],
-    warnings: plan.findings.map(({ kind, label, service, message }) => ({
-      kind,
-      label,
-      service,
-      message,
+    warnings: plan.findings.map((finding) => ({
+      kind: finding.kind,
+      label: finding.label,
+      service: finding.service,
+      message: finding.message,
+      refused: !decision.allowed && decision.unapproved.includes(finding),
     })),
     refused: !decision.allowed,
     refusal: decision.allowed ? null : decision.message,
@@ -276,10 +287,54 @@ export async function previewStack(
 }
 
 /**
- * Before a deploy is queued (spec 07 7.3, 24 G3): a stack with no file is refused, and on the
- * Nearzero host a pasted file with privileged options is refused for anyone but instance
- * administrators (unless an administrator deployed exactly those options before). A
- * repository's file is checked when the deploy has fetched it.
+ * What a stack's last deploy ran, as the keys its approval is compared by on a server that isn't
+ * the Nearzero host. For the first start after the update that asks for approvals (spec 65.3).
+ */
+export async function runningOptionKeys(
+  services: ControlServices,
+  row: ServiceRow,
+): Promise<string[]> {
+  const source = composeSourceOf(row.settings);
+  const last = await services.db
+    .selectFrom("compose_stack")
+    .select("compose_file")
+    .where("service_id", "=", row.id)
+    .executeTakeFirst();
+  const parsed = last?.compose_file ? parseComposeFile(last.compose_file) : null;
+  if (!source || !last?.compose_file || !parsed?.ok) return [];
+  const variables = await stackVariables(services, row.id);
+  const inventory = composeInventory(parsed.model, row.app_name);
+  const { address } = await currentRoutes(
+    services,
+    row.id,
+    new Map(inventory.services.map((item) => [item.name, item.port])),
+    webService(inventory.services)?.name ?? null,
+  );
+  // A deploy checks the file without its address first, then with it.
+  const findings = [null, address].flatMap((known) => {
+    const planned = planStack({
+      file: last.compose_file as string,
+      source,
+      appName: row.app_name,
+      serviceId: row.id,
+      deploymentId: null,
+      variables: variables.ok ? variables.variables : [],
+      routes: [],
+      address: known,
+      onHost: false,
+    });
+    return planned.ok ? planned.plan.findings : [];
+  });
+  return optionKeys(
+    askedOptions(findings, { onHost: false, fromRepository: source.type !== "raw" }),
+  );
+}
+
+/**
+ * Before a deploy is queued (spec 07 7.3, 24 G3, 65.3): a stack with no file is refused, and a
+ * pasted file with options that reach the server is refused for anyone who can't approve them
+ * (unless somebody who can deployed exactly those before). A repository's file is checked when
+ * the deploy has fetched it.
  */
 export async function composeDeployPrecheck(
   services: ControlServices,
@@ -288,7 +343,8 @@ export async function composeDeployPrecheck(
 ): Promise<void> {
   const source = composeSourceOf(row.settings);
   if (!source) throw new AppError("conflict", NO_COMPOSE_FILE);
-  if (row.server_id !== null || source.type !== "raw" || actor.isInstanceAdmin) return;
+  const onHost = row.server_id === null;
+  if (source.type !== "raw" || actorApprovesOptions(actor, onHost)) return;
   const variables = await stackVariables(services, row.id);
   const planned = planStack({
     file: source.composeFile,
@@ -298,15 +354,17 @@ export async function composeDeployPrecheck(
     deploymentId: null,
     variables: variables.ok ? variables.variables : [],
     routes: [],
-    onHost: true,
+    onHost,
   });
   if (!planned.ok) return;
-  const decision = await hostDecision(services.db, {
+  const decision = await optionsDecision(services.db, {
     serviceId: row.id,
-    onHost: true,
+    workspaceId: actor.workspace.id,
+    onHost,
+    fromRepository: false,
     findings: planned.plan.findings,
     personId: actor.personId,
-    isAdmin: false,
+    mayApprove: false,
   });
   if (!decision.allowed) throw new AppError("forbidden", decision.message);
 }

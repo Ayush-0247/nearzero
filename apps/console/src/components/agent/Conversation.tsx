@@ -8,6 +8,7 @@ import {
   questionFolds,
   shortReason,
 } from "../../lib/agent/folding.ts";
+import { repositoryList } from "../../lib/agent/repositories.ts";
 import { foldSteps, type StepGroup, visibleSteps } from "../../lib/agent/step-groups.ts";
 import {
   copyTextOf,
@@ -25,6 +26,7 @@ import { Icon, useAgent, useNow, useStore, workspacePath } from "./context.tsx";
 import { FormSlot } from "./forms.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Expand, useHeightChange } from "./motion.tsx";
+import { Repositories } from "./Repositories.tsx";
 
 /**
  * The conversation (spec 19.4, 19.6, 35.2): questions on the right in rounded bubbles with their
@@ -366,7 +368,8 @@ const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
 const StepRun = memo(function StepRun({ group }: { group: StepGroup }) {
   const [all, setAll] = useState(false);
   const { hidden, shown } = visibleSteps(group.steps, all);
-  return (
+  const repositories = useMemo(() => repositoryList(group.steps), [group.steps]);
+  const list = (
     <ol className="nz-steplist" aria-label="Steps">
       {hidden > 0 && (
         <li className="nz-steplist-more">
@@ -382,6 +385,13 @@ const StepRun = memo(function StepRun({ group }: { group: StepGroup }) {
         <StepRow key={step.key} step={step} />
       ))}
     </ol>
+  );
+  if (!repositories) return list;
+  return (
+    <>
+      {list}
+      <Repositories list={repositories} />
+    </>
   );
 });
 
@@ -406,8 +416,8 @@ function AgentMark() {
 
 /**
  * The Agent's own line (spec 35.2, 62.6), as in the website's demo. While it works, it is the
- * answer's last line, under the newest step: its mark pulsing, what it is doing, three dots, the
- * time it has taken and how to stop it. Waiting for an answer, the mark rests and the timer
+ * answer's last line, under the newest step: its mark pulsing, what it is doing, three dots and the
+ * time it has taken. Waiting for an answer, the mark rests and the timer
  * stops. Done, it leads the answer: the mark and the turn's footer, "Worked for 1m 26s · 5 steps".
  */
 function WorkLine({ turn, working }: { turn: TurnModel; working: boolean }) {
@@ -448,7 +458,6 @@ function WorkLine({ turn, working }: { turn: TurnModel; working: boolean }) {
         </span>
       )}
       {elapsed && <span className="nz-status-time">{elapsed}</span>}
-      {!waiting && turn.state === "working" && <span className="nz-status-esc">esc to stop</span>}
     </div>
   );
 }

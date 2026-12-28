@@ -43,6 +43,12 @@ import {
   pickerStyle,
   showsSearch,
 } from "../src/lib/agent/picker.ts";
+import {
+  nameParts,
+  readRecords,
+  repositoryList,
+  searchRepositories,
+} from "../src/lib/agent/repositories.ts";
 import { reconnectDelay, SseParser } from "../src/lib/agent/sse.ts";
 import {
   foldSteps,
@@ -732,17 +738,27 @@ describe("the variables form (spec 19.8)", () => {
     expect(importEnvFile(rows, "just words", "notes.txt")).toBeNull();
   });
 
-  test("a pasted env file fills, adds and reports skipped lines by number only", () => {
+  test("a pasted env file fills, adds and says what was left out, never a value", () => {
     const rows = initialRows(["DATABASE_URL"]);
     const outcome = pasteEnv(rows, "DATABASE_URL=postgres://x\nNEW_ONE=1\nnot a line\n# note\n");
     expect(outcome?.rows.map((row) => [row.name, row.value])).toEqual([
       ["DATABASE_URL", "postgres://x"],
       ["NEW_ONE", "1"],
     ]);
-    expect(outcome?.report).toBe(
-      "Filled 1 value and added 1 variable from the paste. Skipped line 3: not one-line NAME=value. Comments were skipped.",
+    expect(outcome?.report).toBe("Filled 1 value and added 1 variable from the paste.");
+    expect(outcome?.leftOut).toBe("Line 3 was left out: it isn't NAME=value.");
+    // A value over several lines is called by its name: that is what has to be put in by hand.
+    const key = pasteEnv(
+      rows,
+      'DATABASE_URL=postgres://x\nPRIVATE_KEY="-----BEGIN KEY-----\nMARKER\n-----END KEY-----"\nMODE=1\n',
     );
-    expect(outcome?.report).not.toContain("not a line");
+    expect(key?.rows.map((row) => row.name)).toEqual(["DATABASE_URL", "MODE"]);
+    expect(key?.leftOut).toBe(
+      "PRIVATE_KEY was left out: its value goes over several lines. Put it on one line with \\n.",
+    );
+    expect(pasteEnv(rows, "DATABASE_URL=a\nMODE=1")?.leftOut).toBeNull();
+    const again = pasteEnv(key?.rows ?? [], "DATABASE_URL=postgres://x\nMODE=1");
+    expect(again?.report).toBe("No new values in the paste.");
     expect(pasteEnv(rows, "just a value")).toBeNull();
   });
 
@@ -795,8 +811,44 @@ describe("pickers (spec 19.8)", () => {
     expect(pickerStyle(options.slice(0, 2))).toBe("buttons");
     expect(pickerStyle(options.slice(0, 8))).toBe("buttons");
     expect(pickerStyle(options)).toBe("dropdown");
+    // Repositories are a dropdown however few there are; the card's own actions aren't one (66.3).
+    expect(pickerStyle([{ value: "acme/web", label: "acme/web" }], "repository")).toBe("dropdown");
+    expect(pickerStyle([{ value: "accounts", label: "Connect" }], "repository")).toBe("buttons");
     expect(showsSearch(options.slice(0, 6))).toBe(false);
     expect(showsSearch(options.slice(0, 7))).toBe(true);
+  });
+
+  test("repositories of several accounts are one list, the newest first, once each (66.3)", () => {
+    const row = (name: string, account: string, updatedAt: string | null) => ({
+      name,
+      account,
+      private: false,
+      updatedAt,
+    });
+    const first = readRecords({
+      kind: "repositories",
+      rows: [row("acme/web", "One", "2026-01-01T00:00:00Z"), row("acme/old", "One", null)],
+      more: false,
+    });
+    const second = readRecords({
+      kind: "repositories",
+      rows: [
+        row("acme/api", "Two", "2026-02-01T00:00:00Z"),
+        row("acme/web", "One", "2026-01-01T00:00:00Z"),
+      ],
+      more: true,
+    });
+    const list = repositoryList([{ records: first }, {}, { records: second }]);
+    expect(list?.rows.map((item) => item.name)).toEqual(["acme/api", "acme/web", "acme/old"]);
+    expect(list?.accounts).toEqual(["One", "Two"]);
+    expect(list?.more).toBe(true);
+    expect(searchRepositories(list?.rows ?? [], "two api").map((item) => item.name)).toEqual([
+      "acme/api",
+    ]);
+    expect(repositoryList([{}, { records: null }])).toBeNull();
+    expect(readRecords({ kind: "else", rows: [row("a", "b", null)] })).toBeNull();
+    expect(readRecords(undefined)).toBeNull();
+    expect(nameParts("group/team/web")).toEqual({ owner: "group/team/", own: "web" });
   });
 
   test("Connect options are links to console paths only", () => {

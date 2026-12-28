@@ -132,8 +132,9 @@ export interface BackupsPanelView {
     note: string | null;
   } | null;
   recentRestores: BackupRunView[];
-  /** Backups made without a schedule, newest first (spec 59.5). */
-  oneTimeBackups: BackupRunView[];
+  /** The newest backups still at their destination, those going on, and failed ones made by hand. */
+  backups: BackupRunView[];
+  moreBackups: boolean;
   /** The name offered for a new database made from a backup (spec 53.4); null: not offered. */
   newDatabaseName: string | null;
   can: { manage: boolean; restore: boolean; addDestination: boolean };

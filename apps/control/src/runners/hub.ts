@@ -25,6 +25,7 @@ import {
   STREAMING_COMMANDS,
   VERSION,
 } from "@nearzero/shared";
+import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
 import type { Logger } from "../log.ts";
 import { RanLately, type RestartContainer, readContainers } from "./ran.ts";
@@ -676,6 +677,29 @@ export class RunnerHub {
   }
 
   /**
+   * Takes a container Nearzero stops out of what ran, before it is stopped: the server, or
+   * Nearzero with it, may go down before the next report. Starting it again beside the one that
+   * took its place would have two databases write to the same files.
+   */
+  async #noteStopped(connection: Connection, id: string): Promise<void> {
+    try {
+      await this.#db
+        .updateTable("runner")
+        .set({
+          ran: sql`coalesce((select jsonb_agg(item) from jsonb_array_elements(ran) item
+            where item->>'id' is distinct from ${id}), '[]'::jsonb)`,
+        })
+        .where("id", "=", connection.identity.runnerId)
+        .execute();
+    } catch (error) {
+      this.#log.warn("couldn't note a container as stopped", {
+        target: connection.target,
+        error,
+      });
+    }
+  }
+
+  /**
    * The server's runner connects from another boot than last time: it restarted, and what ran
    * before is looked after (spec 46.7).
    */
@@ -700,8 +724,10 @@ export class RunnerHub {
       if (!last || last.boot_id === hello.bootId) return;
       // The first time, there is no boot to compare with.
       if (last.boot_id) {
+        // What is known here comes first: a report may still be on its way to the row.
+        const ran = this.#ran.known(connection.target) ?? readContainers(last.ran);
         this.#ran.forget(connection.target);
-        await this.#hooks.onRestarted?.(connection.target, readContainers(last.ran));
+        await this.#hooks.onRestarted?.(connection.target, ran);
       }
       await this.#db
         .updateTable("runner")
@@ -1168,6 +1194,10 @@ export class RunnerHub {
   ): Promise<unknown> {
     // Work sent while the runner is replaced waits for the new one (spec 32.25).
     if (!options.throughHold) await this.#waitWhileHeld(target, kind, options.signal);
+    if (kind === "container.stop" || kind === "container.kill") {
+      const connected = this.#served(target);
+      if (connected) await this.#noteStopped(connected, (params as { id: string }).id);
+    }
     // Nothing to wait for: sent at once, while the runner that was just asked about is there.
     if (this.#returning.has(target)) await this.#waitWhileReturning(target, options.signal);
     // Once the hub stopped nothing more reaches a runner, a clean-up of a job it cut off neither.

@@ -230,12 +230,12 @@ describe("projects, environments, services and variables, end to end", () => {
     );
   }, 120_000);
 
-  const externalPort = async (): Promise<string> =>
-    (await page
-      .locator(".nz-fact", { hasText: "External port" })
-      .locator("span")
-      .last()
-      .textContent()) ?? "";
+  /** The port in the public URL on the Overview; "Private" without one (66.13). */
+  const externalPort = async (): Promise<string> => {
+    const url = page.locator('[data-conn-url="public"]');
+    if ((await url.count()) === 0) return "Private";
+    return /:(\d+)(?:\/|$)/.exec((await url.first().textContent())?.trim() ?? "")?.[1] ?? "";
+  };
   let database = "";
   let developmentPort = "";
   let developmentPassword = "";
@@ -749,26 +749,24 @@ describe("projects, environments, services and variables, end to end", () => {
           );
           expect(await summary.textContent()).not.toContain(placed.server.address);
           // Running: the container's name with no strip behind it. An app's is in the Source ⓘ
-          // (spec 21.14), shown on a click; a database's is a fact of its own.
+          // (spec 21.14), shown on a click; a database's is under Settings (66.15).
           await db`UPDATE service SET status = 'running' WHERE id = ${service.id}`;
           await view.reload();
-          let container = summary
-            .locator(".nz-fact", { hasText: "Container" })
-            .locator("span")
-            .nth(1);
           if (service === app.service) {
             // Domain, Status, Server, Last deploy and Source.
             expect(await summary.locator(".nz-hero-facts > .nz-hero-fact").count()).toBe(5);
             const source = summary.locator(".nz-fact--source");
             await source.locator("[data-infotip-button]").click();
             await source.locator("[data-infotip-bubble]").waitFor({ state: "visible" });
-            container = source.locator("[data-container-fact] .nz-infotip-value");
+            const container = source.locator("[data-container-fact] .nz-infotip-value");
             expect(await container.isVisible()).toBe(true);
+            expect((await container.textContent())?.trim()).toBe(service.appName);
+            expect(
+              await container.evaluate((element) => getComputedStyle(element).backgroundColor),
+            ).toBe("rgba(0, 0, 0, 0)");
+          } else {
+            expect(await summary.locator(".nz-fact", { hasText: "Container" }).count()).toBe(0);
           }
-          expect((await container.textContent())?.trim()).toBe(service.appName);
-          expect(
-            await container.evaluate((element) => getComputedStyle(element).backgroundColor),
-          ).toBe("rgba(0, 0, 0, 0)");
           expect(await summary.textContent()).not.toContain(placed.server.address);
           const kind = service === app.service ? "app" : "database";
           await summary.screenshot({ path: resolve(shots, `${kind}-summary-1280-${theme}.png`) });

@@ -84,6 +84,7 @@ export function Home({ composer }: { composer: ReactNode }) {
             type="button"
             className="nz-starter"
             data-starter
+            title={STARTER_NOTES[index]}
             disabled={readOnly}
             onClick={() => {
               if (starter.send) void store.send(starter.text);
@@ -95,9 +96,6 @@ export function Home({ composer }: { composer: ReactNode }) {
             </span>
             <span className="nz-starter-body">
               <span className="nz-starter-text">{starter.label}</span>
-              {STARTER_NOTES[index] && (
-                <span className="nz-starter-note">{STARTER_NOTES[index]}</span>
-              )}
             </span>
             <span className="nz-starter-go" aria-hidden="true">
               <Icon name="arrow-right" size={14} />

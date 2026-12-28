@@ -114,17 +114,6 @@ const strict = state ? (state.view?.published?.strict ?? state.strict) : null;
             </div>
           </li>
         </ul>
-        <div class="nz-fw-source">
-          <span class="nz-with-tip">
-            <span>Visitors are recognized by {state.source.kind === "connection" ? "their connection" : state.source.kind === "cloudflare" ? "Cloudflare" : "your proxy"}</span>
-            <InfoTip
-              label="About recognizing visitors"
-              size={12}
-              text="Limits and blocked addresses count by the visitor's address. If visitors reach this server through Cloudflare or another proxy, choose it, or everyone counts as one visitor."
-            />
-          </span>
-          <Button variant="outline" href={page.href("settings")} aria-label="Change how visitors are recognized">Change</Button>
-        </div>
       </section>
     </div>
   )}

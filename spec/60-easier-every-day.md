@@ -55,7 +55,7 @@ Members lists only what the viewer may do. `can` on each member says it.
 
 ## 60.7 Owners read every chat
 
-- A workspace's owner reads every Agent chat in it, shared or not. The list on the Agent page has them under "Everyone else's sessions", newest message first, and loads more on scrolling. A refresh keeps the older ones that are shown, and the next ones follow the last one's time, also when that chat is gone by then.
+- A workspace's owner reads every Agent chat in it, shared or not. The list on the Agent page has them one person at a time ([61](61-calmer-settings.md) 61.1), newest message first. A refresh keeps the older ones that are shown, and the next ones follow the last one's time, also when that chat is gone by then.
 - Only the person who started a chat writes in it, renames it, shares it or deletes it.
 - What an owner reads of someone else's chat is redacted by the same rules as a shared one ([19](19-agent.md) 19.5).
 - Stopping sharing a chat tells its author the truth: "Only you and this workspace's owners can see this session now". Admins and members read shared chats only, as before.

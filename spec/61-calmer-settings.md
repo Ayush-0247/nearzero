@@ -4,10 +4,9 @@ The owner's requests after using 1.4.13, screen by screen: whose chats are liste
 
 ## 61.1 Whose sessions
 
-- Under **+ New session** a switch says whose chats are listed: **Yours** and **Everyone else** for an owner ([60](60-easier-every-day.md) 60.7), **Yours** and **Shared** for someone a chat was shared with ([19](19-agent.md) 19.5). Without anyone else's chats there is no switch.
-- In the second list each row has the chat's name and, under it, the name of the person whose chat it is.
-- A chat opened by its address opens the list it is in. Starting a new one shows Yours.
-- An ⓘ beside the switch says to an owner that others' chats are read only.
+- Under **+ New session** a dropdown says whose chats are listed: **Your sessions** first, then everyone else whose chats the person may read, by name. An owner has everyone with a chat ([60](60-easier-every-day.md) 60.7), others whoever shared one ([19](19-agent.md) 19.5). Without anyone else's chats there is no dropdown.
+- It lists one person's chats at a time, newest message first, 50 and then **Show more**.
+- A chat opened by its address opens the list it is in. Starting a new one shows Your sessions.
 
 ## 61.2 Switchers in the title bar
 

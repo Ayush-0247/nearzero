@@ -5,6 +5,7 @@ import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addBackupDatabase } from "../test-support/backup-database.ts";
 import { type FakeRunner, fakeHostKey } from "../test-support/fake-runner.ts";
+import { rowAction } from "../test-support/menus.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -184,14 +185,16 @@ describe("storage and one-time backups through the console (spec 59)", () => {
     ]);
     expect(await now.locator("[name=database]").inputValue()).toBe("postgres");
     await now.getByRole("button", { name: "Back up now", exact: true }).click();
-    await toast("Backup started. Follow it under One-time backups.");
-    const row = page.locator("[data-once-row]").first();
+    await toast("Backup started. It shows under Backups.");
+    const row = page.locator("[data-backup-row]").first();
     await row.waitFor();
     await page.evaluate(() => {
       (window as unknown as { nzMarker: number }).nzMarker = 42;
     });
-    await row.locator(".nz-pill", { hasText: "Succeeded" }).waitFor({ timeout: 30_000 });
-    expect(await row.locator("[data-once-when]").textContent()).toBe("just now · 2.0 KB");
+    // Restore comes once the backup is there; its pill only ever says something is not right.
+    await row.getByRole("button", { name: /^Restore the backup of/ }).waitFor({ timeout: 30_000 });
+    expect(await row.locator("[data-backup-state]").isVisible()).toBe(false);
+    expect(await row.locator("[data-backup-size]").textContent()).toBe("2.0 KB");
     expect(await page.evaluate(() => (window as unknown as { nzMarker?: number }).nzMarker)).toBe(
       42,
     );
@@ -202,9 +205,15 @@ describe("storage and one-time backups through the console (spec 59)", () => {
       hostKey: runner.hostKey,
     });
     await shot("one-time");
-    // Restore opens on that very file, with nothing to look for.
-    await row.getByRole("button", { name: "Restore", exact: true }).click();
+    // Restore opens on that very backup, ready to go: nothing to look for (66.9).
+    await row.getByRole("button", { name: /^Restore the backup of/ }).click();
     const restore = page.locator("#nz-restore");
+    await restore.locator("[data-restore-chosen]").waitFor();
+    expect(await restore.locator("[data-restore-title]").textContent()).toContain("2.0 KB");
+    expect(await restore.locator("[data-restore-chosen]").textContent()).toBe(key ?? "");
+    expect(await restore.getByLabel("Into a new database").isChecked()).toBe(true);
+    // Another one can still be picked, from the same folder.
+    await restore.getByRole("button", { name: "Choose another" }).click();
     const file = restore.locator('input[name="restoreKey"]');
     await file.first().waitFor();
     expect(
@@ -214,8 +223,8 @@ describe("storage and one-time backups through the console (spec 59)", () => {
     ).toEqual([[key ?? "", true]]);
     expect(await restore.locator("#nz-restore-folder").inputValue()).toBe("manual");
     await page.keyboard.press("Escape");
-    // The head's Restore starts in the same folder, while there is no schedule.
-    await page.getByRole("button", { name: "Restore…" }).click();
+    // Looking for older ones starts in the same folder, while there is no schedule.
+    await page.getByRole("button", { name: "Find older backups" }).click();
     expect(await restore.locator("#nz-restore-folder").inputValue()).toBe("manual");
     expect(await file.count()).toBe(0);
     await page.keyboard.press("Escape");
@@ -307,7 +316,7 @@ describe("storage and one-time backups through the console (spec 59)", () => {
   test("editing keeps the kind and the saved password, until the server's key changes", async () => {
     const row = page.locator("[data-destination-row]", { hasText: "SFTP server" });
     sent.length = 0;
-    await row.getByRole("button", { name: "Edit" }).click();
+    await rowAction(row, "Edit");
     expect(await dialog().locator("#nz-destination-provider").isDisabled()).toBe(true);
     expect(await dialog().locator("[data-destination-known-key]").textContent()).toMatch(
       /^ED25519 SHA256:/,
@@ -322,7 +331,7 @@ describe("storage and one-time backups through the console (spec 59)", () => {
     // The server was set up again: its new key is shown as a change, and the saved password
     // doesn't go to it unasked.
     runner.hostKey = fakeHostKey(9);
-    await row.getByRole("button", { name: "Edit" }).click();
+    await rowAction(row, "Edit");
     await dialog().getByRole("button", { name: "Check again" }).click();
     const step = dialog().locator("[data-destination-key-step]");
     await step.waitFor();
@@ -338,7 +347,7 @@ describe("storage and one-time backups through the console (spec 59)", () => {
       () => !document.querySelector("#nz-destination")?.hasAttribute("open"),
     );
     // An address nobody checked shows its own key first.
-    await row.getByRole("button", { name: "Edit" }).click();
+    await rowAction(row, "Edit");
     await dialog().locator("#nz-destination-port").fill("23");
     expect(await dialog().locator("[data-destination-known]").isVisible()).toBe(false);
     await dialog().getByRole("button", { name: "Test connection" }).click();
@@ -380,11 +389,7 @@ describe("storage and one-time backups through the console (spec 59)", () => {
         .sort(),
     ).toEqual(["SFTP server", "Second copy"]);
     // A saved schedule has one destination of its own.
-    await rows
-      .first()
-      .getByRole("button", { name: /More for/ })
-      .click();
-    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await rowAction(rows.first(), "Edit");
     expect(await form.locator("#nz-schedule-destination").isVisible()).toBe(true);
     expect(await boxes.nth(0).isVisible()).toBe(false);
     await form.getByRole("button", { name: "Save schedule" }).click();

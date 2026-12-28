@@ -4,6 +4,7 @@ import type {
   AttachmentKind,
   FormRequest,
   StatusKind,
+  StepRecords,
   StepState,
   TurnState,
 } from "@nearzero/shared/browser";
@@ -40,6 +41,10 @@ export interface SessionView {
   state: "idle" | "working" | "waiting";
   /** How its last answer ended (62.6); null while one runs. */
   outcome: "finished" | "failed" | "stopped" | "permission" | null;
+  /** The last answer or question the Agent has for its author (62.6): "turn" or "turn/form". */
+  news: string | null;
+  /** Its author hasn't seen that yet; false in other people's chats. */
+  unread: boolean;
   liveTurnId: string | null;
   lastMessageAt: string | null;
   createdAt: string;
@@ -47,15 +52,14 @@ export interface SessionView {
   hiddenNotice?: string | null;
 }
 
-/** Whose sessions the list shows: the viewer's own, or other people's (spec 61.1). */
-export type SessionSide = "mine" | "others";
-
 export interface SessionList {
   sessions: SessionView[];
   /** Other people's chats: the shared ones, or every one for an owner (spec 60.7). */
   shared: SessionView[];
   /** There are more of them than these. */
   moreShared: boolean;
+  /** Everyone else whose chats the viewer may read, by name (spec 61.1). */
+  people: { id: string; name: string }[];
   everyChat: boolean;
   limit: number;
 }
@@ -144,6 +148,8 @@ export interface StepPart {
   reason: string | null;
   result: string | null;
   resultTruncated: boolean;
+  /** What it found, drawn as a table under the steps (66.3). */
+  records?: StepRecords | null;
   durationMs: number | null;
 }
 

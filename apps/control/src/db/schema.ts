@@ -325,6 +325,8 @@ export interface InstallStateTable {
   session_idle_hours: Generated<number>;
   /** Whether new services may go on the machine Nearzero runs on (spec 58). */
   host_deploys: Generated<boolean>;
+  /** When what already ran was written down as approved on other servers (spec 65.3). */
+  server_options_kept_at: ColumnType<Date | null, Date | undefined, Date>;
 }
 
 export interface MembershipTable {

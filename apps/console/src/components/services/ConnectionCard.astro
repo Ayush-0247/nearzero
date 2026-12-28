@@ -8,7 +8,7 @@ import InfoTip from "../ui/InfoTip.astro";
 
 /**
  * A database's Connection card (spec 08 8.2, 21.10), from GET …/connection: the public URL ("From
- * anywhere") with its firewall hint and Make private / Make public, and the internal URL ("From
+ * anywhere") with Make private / Make public right beside it, and the internal URL ("From
  * apps on this server"), each label at the left and the masked URL with small eye and copy
  * icon buttons at the right. A private one that was deployed also has "From your computer", closed
  * until it is asked for: the SSH command and the URL that works while it runs (spec 65.2). Then
@@ -45,28 +45,32 @@ const confirm = isPublic
         <div class="nz-conn-rows">
           <div class="nz-conn-row">
             <div class="nz-conn-label">
-              <span class="font-medium">Public URL</span>
-              <span class="nz-dim">{connection.public.label}</span>
+              <span class="nz-conn-name font-medium">
+                Public URL
+                {(connection.public.url || !isPublic) && (
+                  <InfoTip label="About the public URL" text={connection.public.hint} size={12} />
+                )}
+              </span>
             </div>
             <div class="nz-conn-value">
-              {connection.public.url ? (
-                <span class="nz-conn-url">
-                  <code class="nz-url-text" data-conn-url="public">{connection.public.url}</code>
-                  {canReveal && (
-                    <>
-                      <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
-                      <Button variant="icon" icon="copy" label="Copy public URL" data-conn-copy="public" />
-                    </>
-                  )}
-                </span>
-              ) : (
-                <span class="nz-dim">{isPublic ? "Not reachable yet" : "Private"}</span>
-              )}
-              <span class="nz-conn-hint">
-                <span class="nz-dim">{connection.public.hint}</span>
+              <span class="nz-conn-url">
+                {connection.public.url ? (
+                  <>
+                    <code class="nz-url-text" data-conn-url="public">{connection.public.url}</code>
+                    {canReveal && (
+                      <>
+                        <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+                        <Button variant="icon" icon="copy" label="Copy public URL" data-conn-copy="public" />
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <span class="nz-dim">{isPublic ? "Not reachable yet" : "Private"}</span>
+                )}
                 {service.can.configure && (
                   <Button
                     variant="outline"
+                    class="nz-conn-visibility"
                     data-service-action={isPublic ? "make-private" : "make-public"}
                     data-service-id={service.id}
                     data-confirm-text={confirm}
@@ -76,12 +80,15 @@ const confirm = isPublic
                   </Button>
                 )}
               </span>
+              {isPublic && !connection.public.url && <span class="nz-dim">{connection.public.hint}</span>}
             </div>
           </div>
           <div class="nz-conn-row">
             <div class="nz-conn-label">
-              <span class="font-medium">Internal URL</span>
-              <span class="nz-dim">{connection.internal.label}</span>
+              <span class="nz-conn-name font-medium">
+                Internal URL
+                <InfoTip label="About the internal URL" text={`${connection.internal.label}.`} size={12} />
+              </span>
             </div>
             <div class="nz-conn-value">
               <span class="nz-conn-url">
@@ -106,7 +113,6 @@ const confirm = isPublic
                     size={12}
                   />
                 </span>
-                <span class="nz-dim">Through SSH</span>
               </div>
               <details class="nz-collapsible nz-conn-steps" id={`nz-conn-steps-${service.id}`} data-conn-steps>
                 <summary>

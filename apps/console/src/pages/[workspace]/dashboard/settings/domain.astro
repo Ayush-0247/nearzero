@@ -9,6 +9,8 @@ import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import InfoTip from "../../../../components/ui/InfoTip.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -74,17 +76,19 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
                 {view.state !== "ready" && (
                   <Button variant="outline" data-console-domain-check>Check again</Button>
                 )}
-                <Button
-                  variant="outline"
-                  aria-controls="nz-console-domain-edit"
-                  aria-expanded="false"
-                  data-console-domain-edit
-                >
-                  Change
-                </Button>
-                {canRemove && (
-                  <Button variant="ghost" data-dialog-open="nz-console-domain-remove">Remove</Button>
-                )}
+                <RowMenu id="nz-console-domain-menu" label="Actions for this address">
+                  <MenuItem
+                    icon="edit"
+                    aria-controls="nz-console-domain-edit"
+                    aria-expanded="false"
+                    data-console-domain-edit
+                  >
+                    Change
+                  </MenuItem>
+                  {canRemove && (
+                    <MenuItem icon="trash" danger data-dialog-open="nz-console-domain-remove">Remove</MenuItem>
+                  )}
+                </RowMenu>
               </div>
             )}
           </CardHead>
@@ -240,16 +244,17 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
             title="Automatic hostnames for apps"
             id="nz-addr-apps"
             text={about.platformDomain
-              ? "Every app gets an address under this domain, so it opens before it has a domain of its own."
-              : "Off. Apps have only the domains you give them."}
-          />
+              ? "Every app gets an address under this domain, so it opens before it has a domain of its own. The domain was set when Nearzero was installed."
+              : "With a domain set when Nearzero is installed, every app gets an address of its own."}
+          >
+            {!about.platformDomain && <StatusPill slot="status" status="idle" label="Off" />}
+          </CardHead>
           {about.platformDomain && (
             <div class="nz-addr-host">
               <span class="nz-url">
                 <span class="nz-url-text nz-code" title={about.platformDomain}>{about.platformDomain}</span>
                 <CopyButton text={about.platformDomain} what="domain" />
               </span>
-              <span class="nz-dim">Set when Nearzero was installed</span>
             </div>
           )}
         </section>

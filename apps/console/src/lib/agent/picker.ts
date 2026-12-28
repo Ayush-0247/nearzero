@@ -1,6 +1,6 @@
 /**
- * Pickers in the chat (spec 19.8): up to 8 options show as buttons; more than 8, and every
- * repository or branch list, show as an in-chat dropdown, with a search box from 7 options,
+ * Pickers in the chat (spec 19.8, 66.3): up to 8 options show as buttons; more than 8, and every
+ * list of repositories, show as an in-chat dropdown, with a search box from 7 options,
  * arrow keys and Enter. The card that gives Nearzero access to a repository is actions, so it is
  * always buttons (C3-02).
  */
@@ -23,9 +23,17 @@ export function optionHref(option: PickerOption): string | null {
 export const BUTTONS_MAX = 8;
 export const SEARCH_FROM = 7;
 
-/** The same for every question (spec 62.1): the choices are on screen while there are few. */
-export function pickerStyle(options: readonly PickerOption[]): "buttons" | "dropdown" {
-  return options.length > BUTTONS_MAX ? "dropdown" : "buttons";
+/**
+ * The same for every question (spec 62.1): the choices are on screen while there are few. Only
+ * repositories are always a dropdown, however few there are (66.3): their names hold a "/", which
+ * the card's own actions ("Use a connected account") don't.
+ */
+export function pickerStyle(
+  options: readonly PickerOption[],
+  purpose?: string,
+): "buttons" | "dropdown" {
+  const repositories = purpose === "repository" && options.some((item) => item.value.includes("/"));
+  return repositories || options.length > BUTTONS_MAX ? "dropdown" : "buttons";
 }
 
 export function showsSearch(options: readonly PickerOption[]): boolean {

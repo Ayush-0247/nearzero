@@ -11,6 +11,8 @@ import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Glide from "../../../../components/ui/Glide.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
+import RowMenu from "../../../../components/ui/RowMenu.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
@@ -76,7 +78,7 @@ const can = list?.can ?? { create: false, update: false, delete: false };
                   <th scope="col" role="columnheader">Name</th>
                   <th scope="col" role="columnheader" class="nz-col-optional">Type</th>
                   <th scope="col" role="columnheader">Events</th>
-                  <th scope="col" role="columnheader" class="nz-col-actions">Actions</th>
+                  <th scope="col" role="columnheader" class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
@@ -111,22 +113,25 @@ const can = list?.can ?? { create: false, update: false, delete: false };
                       <Glide text={channel.eventsText} />
                     </td>
                     <td role="cell" class="nz-cell-actions">
-                      <div class="nz-backup-actions">
-                        {can.update && (
-                          <Button variant="ghost" data-channel-open="edit" data-channel={JSON.stringify(channel)}>
-                            Edit
-                          </Button>
-                        )}
-                        {can.delete && (
-                          <Button
-                            variant="ghost"
-                            data-dialog-open="nz-channel-delete"
-                            data-dialog-fill={JSON.stringify({ id: channel.id, title: deleteChannelText(channel.name) })}
-                          >
-                            Delete
-                          </Button>
-                        )}
-                      </div>
+                      {(can.update || can.delete) && (
+                        <RowMenu id={`nz-channel-menu-${channel.id}`} label={`Actions for ${channel.name}`}>
+                          {can.update && (
+                            <MenuItem icon="edit" data-channel-open="edit" data-channel={JSON.stringify(channel)}>
+                              Edit
+                            </MenuItem>
+                          )}
+                          {can.delete && (
+                            <MenuItem
+                              icon="trash"
+                              danger
+                              data-dialog-open="nz-channel-delete"
+                              data-dialog-fill={JSON.stringify({ id: channel.id, title: deleteChannelText(channel.name) })}
+                            >
+                              Delete
+                            </MenuItem>
+                          )}
+                        </RowMenu>
+                      )}
                     </td>
                   </tr>
                 ))}

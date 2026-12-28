@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { rowAction } from "../test-support/menus.ts";
 import { type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -231,12 +232,15 @@ describe("people and access, end to end", () => {
     expect(await tree.getByLabel("storefront").isChecked()).toBe(true);
     await dialog.getByRole("button", { name: "Save policy" }).click();
     expect(await toast(page, "Policy created")).toContain("Policy created");
-    const card = page.locator(".nz-policy-card", { hasText: "Developers" });
+    const card = page.locator("[data-policy-row]", { hasText: "Developers" });
     await card.waitFor();
-    expect(await card.textContent()).toContain("Create projects");
+    // Closed, a row says who has it; what it allows is inside (66.15).
+    expect(await card.getByText("Create projects").isVisible()).toBe(false);
+    expect(await card.textContent()).toContain("Nobody yet");
+    await card.locator("summary").click();
+    await card.getByText("Create projects").waitFor();
     expect(await card.textContent()).toContain("All servers");
     expect(await card.textContent()).toContain("1 project, 1 environment");
-    expect(await card.textContent()).toContain("Not given to anyone yet.");
 
     await page.getByRole("tab", { name: /People/ }).click();
     const row = page.locator("tr", { hasText: MEMBER.email });
@@ -259,8 +263,8 @@ describe("people and access, end to end", () => {
       .waitFor();
     await page.getByRole("tab", { name: /Roles and access/ }).click();
     expect(
-      await page.locator(".nz-policy-card", { hasText: "Developers" }).textContent(),
-    ).toContain("Given to Sam Rivera");
+      await page.locator("[data-policy-row]", { hasText: "Developers" }).textContent(),
+    ).toContain("Sam Rivera");
   }, 60_000);
 
   test("the member sees only what a member should", async () => {
@@ -340,7 +344,7 @@ describe("people and access, end to end", () => {
 
     // Someone has it, so it stays.
     await page.goto(`${membersUrl}?tab=roles`);
-    await role.getByRole("button", { name: "Delete Viewer" }).click();
+    await rowAction(role, "Delete");
     const remove = page.locator("#nz-role-delete");
     await remove.getByRole("button", { name: "Delete role" }).click();
     await remove.getByText("1 person has this role. Give them another role first.").waitFor();
@@ -350,7 +354,7 @@ describe("people and access, end to end", () => {
     await theirs.goto(`${stack.consoleUrl}/acme/dashboard`);
     await theirs.waitForURL(/\/dashboard\/agent$/);
     await page.goto(`${membersUrl}?tab=roles`);
-    await role.getByRole("button", { name: "Delete Viewer" }).click();
+    await rowAction(role, "Delete");
     await remove.getByRole("button", { name: "Delete role" }).click();
     await toast(page, "Role deleted");
     await role.waitFor({ state: "detached" });
@@ -395,7 +399,7 @@ describe("people and access, end to end", () => {
     // Nothing given: the result says so, and the list offers it.
     const first = await add(null, []);
     expect(first.said).toContain("Nothing given yet");
-    await row.getByRole("button", { name: "Give access" }).click();
+    await rowAction(row, "Give access");
     const access = page.locator("#nz-member-access");
     await access.locator("[data-access-body]").waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
@@ -559,6 +563,7 @@ describe("people and access, end to end", () => {
     expect(await card.locator(".nz-code").textContent()).toBe("sk-…cdef");
     expect(await page.content()).not.toContain("0123456789abcdef");
     // Another provider's key would replace it: the form says so before saving.
+    await card.getByText("Use another key").click();
     await page.locator("#nz-model-provider").selectOption("openai");
     await card.getByRole("button", { name: "Switch" }).waitFor();
     expect(await card.locator("[data-model-replace]").textContent()).toContain(
@@ -566,7 +571,7 @@ describe("people and access, end to end", () => {
     );
     // Check on the saved key keeps the new one being typed, and the provider it is for.
     await page.locator("#nz-key-input-model").fill("sk-proj-typed-but-not-saved");
-    await card.getByRole("button", { name: "Check" }).click();
+    await rowAction(card, "Check");
     await toast(page, "couldn't be reached");
     await page.waitForFunction(
       () => document.querySelector("[data-key-check]")?.getAttribute("aria-disabled") !== "true",
@@ -587,9 +592,9 @@ describe("people and access, end to end", () => {
     await db.close();
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/api-keys`);
     expect(await page.locator("#nz-agent-model").inputValue()).toBe("google/gemini-4-neon");
-    const remove = card.getByRole("button", { name: "Remove" });
-    await remove.click();
-    await card.getByRole("button", { name: "Confirm remove" }).click();
+    // Remove asks for a second click, with the menu still open.
+    await rowAction(card, "Remove");
+    await page.getByRole("menuitem", { name: "Confirm remove" }).click();
     await toast(page, "Key removed");
     await card.getByText("Not set up").waitFor();
 
@@ -688,7 +693,7 @@ describe("people and access, end to end", () => {
     const manage = page.locator("#nz-2fa-manage");
     await manage.locator("#nz-2fa-manage-password").fill(OWNER.password);
     await manage.getByRole("button", { name: "Continue" }).click();
-    await manage.getByRole("button", { name: "Regenerate backup codes" }).click();
+    await manage.getByRole("button", { name: "Get new codes" }).click();
     await manage.locator('[data-2fa-step="codes"]').waitFor({ state: "visible" });
     const fresh2 = (await manage.locator('[data-2fa-step="codes"] li').allTextContents()).map(
       (code) => code.trim(),

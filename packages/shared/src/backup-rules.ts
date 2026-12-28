@@ -896,15 +896,24 @@ export function backupPrefix(
   return folder === "" ? `${top}/` : `${top}/${folder}/`;
 }
 
-export type BackupFileKind = "postgres" | "mysql" | "mariadb" | "mongodb" | "libsql" | "volume";
+export type BackupFileKind =
+  | "postgres"
+  | "mysql"
+  | "mariadb"
+  | "mongodb"
+  | "redis"
+  | "libsql"
+  | "volume";
 
 /**
- * A file's extension: a gzipped dump (`.sql.gz`), a MongoDB archive (`.archive.gz`), or a gzipped
- * tar archive (`.tar.gz`: volumes, and libSQL with namespaces, whose data folder is archived).
+ * A file's extension: a gzipped dump (`.sql.gz`), a MongoDB archive (`.archive.gz`), a Redis
+ * snapshot (`.rdb.gz`), or a gzipped tar archive (`.tar.gz`: volumes, and libSQL with namespaces,
+ * whose data folder is archived).
  */
 export function backupExtension(kind: BackupFileKind, archive = false): string {
   if (kind === "volume" || (kind === "libsql" && archive)) return ".tar.gz";
   if (kind === "mongodb") return ".archive.gz";
+  if (kind === "redis") return ".rdb.gz";
   return ".sql.gz";
 }
 
@@ -927,7 +936,7 @@ export function backupFileName(
 }
 
 const STAMP = "\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}";
-const FILE_NAME = new RegExp(`^(${STAMP})(\\.sql\\.gz|\\.archive\\.gz|\\.tar\\.gz)$`);
+const FILE_NAME = new RegExp(`^(${STAMP})(\\.sql\\.gz|\\.archive\\.gz|\\.rdb\\.gz|\\.tar\\.gz)$`);
 /** 1.0's volume backups named after their volume (G3-20). */
 const VOLUME_FILE_NAME = new RegExp(`^([A-Za-z0-9][A-Za-z0-9_.-]*?)-(${STAMP})\\.tar\\.gz$`);
 /**
@@ -946,6 +955,9 @@ function extensionsOf(kind: BackupFileKind): { current: string[]; legacy: string
       return { current: [".archive.gz"], legacy: [".bson.gz"] };
     case "libsql":
       return { current: [".sql.gz", ".tar.gz"], legacy: [".sql.gz"] };
+    // Until 1.4.14 a Redis was backed up as a copy of its data volume; those files restore too.
+    case "redis":
+      return { current: [".rdb.gz", ".tar.gz"], legacy: [".tar"] };
     default:
       return { current: [".sql.gz"], legacy: [".sql.gz"] };
   }
@@ -1008,7 +1020,7 @@ export function isBackupFileName(name: string, kind?: BackupFileKind): boolean {
   const parts = nameParts(name);
   if (!parts) return false;
   if (kind === undefined) return true;
-  if (parts.volume !== null && kind !== "volume") return false;
+  if (parts.volume !== null && kind !== "volume" && kind !== "redis") return false;
   const allowed = extensionsOf(kind);
   return (parts.legacy ? allowed.legacy : allowed.current).includes(parts.extension);
 }
@@ -1120,7 +1132,14 @@ export function restoreTestFound(
 ): string {
   const size = formatBytes(bytes);
   if (items === null) return size;
-  const word = kind === "volume" ? "file" : serviceKind === "mongodb" ? "collection" : "table";
+  const word =
+    kind === "volume"
+      ? "file"
+      : serviceKind === "mongodb"
+        ? "collection"
+        : serviceKind === "redis"
+          ? "key"
+          : "table";
   return `${items.toLocaleString("en-US")} ${word}${items === 1 ? "" : "s"}, ${size}`;
 }
 
@@ -1149,7 +1168,7 @@ export const BACKUP_MESSAGES = {
   scheduleDeleted: "Backup schedule deleted. Backups already made stay.",
   deleteScheduleText: "Backups already made stay where they are.",
   /** Back up now, without a schedule (spec 59.5). */
-  onceStarted: "Backup started. Follow it under One-time backups.",
+  onceStarted: "Backup started. It shows under Backups.",
   onceRunning:
     "A one-time backup to that destination is already running. Start another when it has finished.",
   restoreDatabaseWarning: "The restore overwrites the data in this database. It can't be undone.",
@@ -1177,6 +1196,7 @@ export const BACKUP_MESSAGES = {
   volumeFolderTaken:
     "Another backup schedule of this service already backs up this volume to this folder on this destination. Pick another folder, or change that schedule.",
   notRunning: "The database isn't running. Deploy or start it, then try again.",
+  notDeployed: "This database was never deployed. Deploy it, then restore the backup.",
   uploadedNothing: "The backup produced an empty file, so nothing was uploaded. The run failed.",
   noVolumes: "No named volumes found. Add a volume mount on the Advanced tab to back it up.",
   noComposeVolumes:

@@ -3,10 +3,10 @@ import { AppError } from "@nearzero/shared";
 import type { ColumnType } from "kysely";
 import { isSocketPath } from "../compose-runtime/privileged.ts";
 import type { Db } from "../db/database.ts";
+import type { WorkspaceActor } from "../http/actor.ts";
 import type { SecretBox } from "../security/secret-box.ts";
 import { secretsContext } from "../services/records.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
-import { isInstanceAdmin } from "../workspaces/workspaces.ts";
 import {
   type AppMount,
   type AppSecrets,
@@ -14,6 +14,14 @@ import {
   type AppSource,
   readAppSettings,
 } from "./app-settings.ts";
+import {
+  ASK_AN_ADMIN,
+  actorApprovesOptions,
+  folderKey,
+  isDataFolder,
+  isTimeFile,
+  mayApproveOptions,
+} from "./server-options.ts";
 
 /**
  * The Nearzero host runs the control plane itself, so what reaches past a service's own
@@ -29,8 +37,11 @@ import {
  *   commands, every mount, the variables (names and values after references are filled in), the
  *   published ports and the service port. Anyone else's deploy, and pushes and webhooks, may run
  *   the same again, and any change needs an administrator first. Routes change without a deploy,
- *   so hostnames of such an app are for administrators too (hostRouteRefusal). Elsewhere bind
- *   mounts are allowed, with the same warnings Compose gives.
+ *   so hostnames of such an app are for administrators too (hostRouteRefusal).
+ *
+ * On other servers a workspace's owners and administrators approve bind mounts in the same way
+ * (spec 65.3), and a folder that only holds data stays approved while the app changes
+ * (server-options.ts).
  */
 
 export interface HostApprovalTable {
@@ -214,11 +225,6 @@ export async function savedAppDefinition(
   };
 }
 
-/** The warnings an application's bind mounts get where they are allowed. */
-export function appMountWarnings(settings: AppSettings): string[] {
-  return bindMounts(settings).map((mount) => mountMessage(mount).message);
-}
-
 function mountMessage(mount: BindMount): { kind: MountFinding["kind"]; message: string } {
   if (isSocketPath(mount.hostPath)) {
     return {
@@ -232,23 +238,37 @@ function mountMessage(mount: BindMount): { kind: MountFinding["kind"]; message: 
   };
 }
 
-/** An application's bind mounts, each with its approval key. */
-export function appMountFindings(definition: AppDefinition): MountFinding[] {
+/** An application's bind mounts that need an approval on this server, each with its key. */
+export function appMountFindings(definition: AppDefinition, onHost: boolean): MountFinding[] {
   const fingerprint = appDefinitionFingerprint(definition);
-  return bindMounts(definition.settings).map((mount) => ({
-    ...mountMessage(mount),
-    key: `bind:${mount.hostPath}:${mount.containerPath}:${mount.readOnly ? "ro" : "rw"}@${fingerprint}`,
-  }));
+  return bindMounts(definition.settings)
+    .filter((mount) => onHost || !isTimeFile(mount.hostPath, mount.readOnly))
+    .map((mount) => ({
+      ...mountMessage(mount),
+      key:
+        !onHost && isDataFolder(mount.hostPath)
+          ? folderKey(`mount:${mount.containerPath}`, mount.hostPath, mount.readOnly)
+          : `bind:${mount.hostPath}:${mount.containerPath}:${mount.readOnly ? "ro" : "rw"}@${fingerprint}`,
+    }));
 }
 
-export function hostMountRefusal(findings: readonly MountFinding[]): string {
-  const kinds = [
+function mountedKinds(findings: readonly MountFinding[]): string {
+  return [
     ...new Set(
       findings.map((finding) =>
         finding.kind === "docker-socket" ? "the Docker socket" : "server folders",
       ),
     ),
   ].join(" and ");
+}
+
+/** The refusal on any server but the Nearzero host. */
+export function serverMountRefusal(findings: readonly MountFinding[]): string {
+  return `This application mounts ${mountedKinds(findings)}, and that reaches past its own container. ${ASK_AN_ADMIN}`;
+}
+
+export function hostMountRefusal(findings: readonly MountFinding[]): string {
+  const kinds = mountedKinds(findings);
   return `This application mounts ${kinds} of the Nearzero host itself. On the Nearzero host only Nearzero administrators can deploy bind mounts. Use a volume instead, or deploy the application to another server.`;
 }
 
@@ -265,35 +285,40 @@ export type MountDecision =
   | { allowed: true; approve: boolean; findings: MountFinding[] }
   | { allowed: false; message: string; unapproved: MountFinding[]; findings: MountFinding[] };
 
-/** Whether this application's bind mounts may run on the host for this person (null: no person). */
-export async function hostMountDecision(
+/** Whether this application's bind mounts may run on this server for this person (null: none). */
+export async function mountDecision(
   db: Db,
   input: {
     serviceId: string;
+    workspaceId: string;
+    onHost: boolean;
     definition: AppDefinition;
     personId: string | null;
-    isAdmin?: boolean;
+    /** Whether their deploy approves, when the caller knows (server-options.ts). */
+    mayApprove?: boolean;
   },
 ): Promise<MountDecision> {
-  const findings = appMountFindings(input.definition);
+  const findings = appMountFindings(input.definition, input.onHost);
   if (findings.length === 0) return { allowed: true, approve: false, findings };
-  const admin =
-    input.isAdmin ?? (input.personId ? await isInstanceAdmin(db, input.personId) : false);
-  if (admin) return { allowed: true, approve: true, findings };
+  if (input.mayApprove ?? (await mayApproveOptions(db, input))) {
+    return { allowed: true, approve: true, findings };
+  }
   const approved = await approvedKeys(db, input.serviceId);
   const unapproved = findings.filter((finding) => !approved.has(finding.key));
   if (unapproved.length === 0) return { allowed: true, approve: false, findings };
-  return { allowed: false, message: hostMountRefusal(unapproved), unapproved, findings };
+  const message = input.onHost ? hostMountRefusal(unapproved) : serverMountRefusal(unapproved);
+  return { allowed: false, message, unapproved, findings };
 }
 
-/** Records the bind mounts an instance administrator deployed on the host. */
+/** Records the bind mounts an approver deployed. Answers whether any of them is new. */
 export async function recordMountApproval(
   db: Db,
   serviceId: string,
   findings: readonly MountFinding[],
   personId: string | null,
-): Promise<void> {
+): Promise<boolean> {
   const keys = [...new Set(findings.map((finding) => finding.key))].sort();
+  const before = await approvedKeys(db, serviceId);
   await db
     .insertInto("host_approval")
     .values({ service_id: serviceId, approved_keys: keys, approved_by: personId })
@@ -305,15 +330,17 @@ export async function recordMountApproval(
       }),
     )
     .execute();
+  return keys.some((key) => !before.has(key));
 }
 
 /**
  * Saving mounts (spec 06 6.8): on the host, a bind mount that is new or changed is refused for
  * anyone but instance administrators; mounts already saved may stay as they are. Elsewhere it
- * is allowed and the answer warns about it.
+ * is allowed, and the answer warns about it and says who has to deploy it (spec 65.3).
  */
 export function checkMountsOnSave(input: {
   onHost: boolean;
+  /** Whether this person's deploy approves bind mounts on this server. */
   isAdmin: boolean;
   before: readonly AppMount[];
   after: readonly AppMount[];
@@ -338,17 +365,24 @@ export function checkMountsOnSave(input: {
     return [];
   }
   if (input.onHost) return [];
-  return binds.map((mount) => `Warning: ${mountMessage(mount).message}`);
+  const warned = binds.filter((mount) => !isTimeFile(mount.hostPath, mount.readOnly));
+  const isNew = warned.some(
+    (mount) => !kept.has(`${mount.hostPath}\u0000${mount.containerPath}\u0000${mount.readOnly}`),
+  );
+  return [
+    ...warned.map((mount) => `Warning: ${mountMessage(mount).message}`),
+    ...(isNew && !input.isAdmin ? [ASK_AN_ADMIN] : []),
+  ];
 }
 
 /**
- * Before a deploy or Reload of a service on the host is queued: the workspace must still be
- * allowed there (B1-07), and an application's bind mounts must be approved for this person. The
+ * Before a deploy or Reload is queued: on the host the workspace must still be allowed there
+ * (B1-07), and on every server an application's bind mounts must be approved for this person. The
  * pipeline checks the same again for every deploy, pushes and webhooks included.
  */
 export async function hostDeployPrecheck(
   services: { db: Db; secrets: SecretBox },
-  actor: { isInstanceAdmin: boolean; personId: string; workspace: { id: string } },
+  actor: Pick<WorkspaceActor, "isInstanceAdmin" | "personId" | "role" | "workspace">,
   row: {
     id: string;
     kind: string;
@@ -357,20 +391,22 @@ export async function hostDeployPrecheck(
   },
 ): Promise<void> {
   const { db } = services;
-  if (row.server_id !== null) return;
-  if (!actor.isInstanceAdmin && !(await workspaceMayUseHost(db, actor.workspace.id))) {
+  const onHost = row.server_id === null;
+  if (onHost && !actor.isInstanceAdmin && !(await workspaceMayUseHost(db, actor.workspace.id))) {
     throw new AppError("forbidden", HOST_WITHDRAWN);
   }
-  if (row.kind !== "application" || actor.isInstanceAdmin) return;
+  if (row.kind !== "application" || actorApprovesOptions(actor, onHost)) return;
   if (bindMounts(readAppSettings(row.settings)).length === 0) return;
   const definition = await savedAppDefinition(db, services.secrets, row.id, row.settings);
   // Variables that can't be resolved fail the deploy itself, with their names.
   if (!definition.runtime.ok || !definition.build.ok) return;
-  const decision = await hostMountDecision(db, {
+  const decision = await mountDecision(db, {
     serviceId: row.id,
+    workspaceId: actor.workspace.id,
+    onHost,
     definition,
     personId: actor.personId,
-    isAdmin: actor.isInstanceAdmin,
+    mayApprove: false,
   });
   if (!decision.allowed) throw new AppError("forbidden", decision.message);
 }

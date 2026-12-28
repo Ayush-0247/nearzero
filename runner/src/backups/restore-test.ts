@@ -21,6 +21,7 @@ import {
   countStep,
   type DatabaseTarget,
   databaseSecrets,
+  type LoadedFormat,
   libsqlExchangeStep,
   loadStep,
   measured,
@@ -41,6 +42,7 @@ import {
 } from "./helpers.ts";
 import { countNamespacesStep, listObjects, loadLibsqlDump } from "./libsql.ts";
 import { downloadStep, remoteStatStep, statSize } from "./rclone.ts";
+import { fetchSnapshotStep, testRedisCommand } from "./redis.ts";
 import { watchedSpace, watchSpaceStep } from "./volume-steps.ts";
 import {
   BackupStepError,
@@ -84,6 +86,8 @@ const START_MS = 5 * 60_000;
 
 /** The test couldn't be made: says nothing about the backup. */
 class NotTested extends Error {}
+/** The test's database ended while it was starting. */
+class DidntStart extends NotTested {}
 /** The backup can't be restored. */
 class Failed extends Error {}
 
@@ -278,7 +282,7 @@ async function waitUntilReady(
     if (helpers.signal.aborted) throw new Error("The test was stopped.");
     const details = await helpers.docker.findContainer(id);
     if (!details?.State.Running) {
-      throw new NotTested(
+      throw new DidntStart(
         `The test's database didn't start (exit code ${details?.State.ExitCode ?? "none"}). The log shows what it said.`,
       );
     }
@@ -409,6 +413,7 @@ export async function notItsFault(
   id: string,
   disk: Disk,
   memoryBytes: number,
+  { readsAtStart = false }: { readsAtStart?: boolean } = {},
 ): Promise<string | null> {
   // The database's own last lines were just printed, so what it said of the disk is known too.
   if (disk.full || (disk.lowest !== null && disk.lowest < DISK_FLOOR)) {
@@ -418,6 +423,8 @@ export async function notItsFault(
   const outOfMemory = `The test's database ran out of the ${formatBytes(memoryBytes)} of memory it may use.`;
   if (details?.State.OOMKilled) return outOfMemory;
   if (!details?.State.Running) {
+    // Redis ends by itself when the file it starts from can't be read; killed is something else.
+    if (readsAtStart && details && details.State.ExitCode < 128) return null;
     return "The test's database stopped while the backup was loading. The log shows what it said.";
   }
   // One of its processes may have been stopped while the database itself went on.
@@ -535,8 +542,10 @@ export async function testDatabase(
         );
       }
       if (
-        (format === "tar" && params.kind !== "libsql") ||
-        (format === "pgdump" && params.kind !== "postgres")
+        (format === "tar" && params.kind !== "libsql" && params.kind !== "redis") ||
+        (format === "pgdump" && params.kind !== "postgres") ||
+        (format === "rdb" && params.kind !== "redis") ||
+        (params.kind === "redis" && format !== "rdb" && format !== "tar")
       ) {
         throw new Failed("The backup file isn't a dump this database can load.");
       }
@@ -580,17 +589,33 @@ async function loadAndCount(
     if (format === "tar") {
       await steps(helpers, [unpackFromBucketStep(image, name, params.destination, params.key)]);
     }
+    // Redis reads a snapshot when it starts, so that is its load.
+    if (format === "rdb") {
+      await steps(helpers, [fetchSnapshotStep(image, params.destination, params.key, name, null)]);
+    }
     helpers.out("→ Starting a second database for the test\n");
-    const command = testCommand(params.kind, format, await imageCommandOf(docker, target.image));
+    const redis = params.kind === "redis";
+    const command = redis
+      ? testRedisCommand(params.mountPath)
+      : testCommand(params.kind, format, await imageCommandOf(docker, target.image));
     id = await docker.createContainer(
       name,
       testContainerConfig(params.runId, target.image, params, command),
     );
     await docker.startContainer(id);
-    await waitUntilReady(helpers, id, params, () => libsqlAnswers(helpers, image, target, scratch));
+    try {
+      await waitUntilReady(helpers, id, params, () =>
+        libsqlAnswers(helpers, image, target, scratch),
+      );
+    } catch (error) {
+      // Redis reads the backup as it starts, so one that ends there didn't load it.
+      if (!redis || !(error instanceof DidntStart)) throw error;
+      throw new LoadStopped(DIDNT_LOAD);
+    }
     helpers.out("✓ Starting a second database for the test\n");
-    if (format === "tar" && command !== null) return await countNamespaces(helpers, image, target);
-    if (format !== "tar") {
+    if (format === "tar" && !redis && command !== null)
+      return await countNamespaces(helpers, image, target);
+    if (format !== "tar" && format !== "rdb") {
       if (params.kind === "postgres") {
         const { destination, key } = params;
         await bringRoles(
@@ -612,7 +637,9 @@ async function loadAndCount(
     if (id) {
       await showOutput(helpers, id);
       if (error instanceof LoadStopped) {
-        const reason = await notItsFault(helpers, id, disk, params.memoryBytes);
+        const reason = await notItsFault(helpers, id, disk, params.memoryBytes, {
+          readsAtStart: params.kind === "redis",
+        });
         throw reason ? new NotTested(reason) : new Failed(error.message);
       }
     }
@@ -648,7 +675,7 @@ async function load(
   image: string,
   target: DatabaseTarget,
   params: ParsedCommandParams<"restore.test-database">,
-  format: Exclude<BackupFormat, "tar">,
+  format: LoadedFormat,
   scratch: string,
 ): Promise<void> {
   try {

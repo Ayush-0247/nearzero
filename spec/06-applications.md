@@ -114,7 +114,7 @@ New console screens for what the Agent can already do.
 
 **Ports**: list and add/remove port mappings: container port, published port (1 to 65535, unique on the server; ports Nearzero itself uses are refused), protocol TCP or UDP. Published ports are not needed for web traffic, which goes through hostnames; the tab says so.
 
-**Mounts**: list and add/remove: named volume (name, container path), bind mount (host path, container path), or file mount (container path and content, up to 1 MB: "A file mount can hold up to 1 MB."; content is treated as a secret and never shown to the Agent; a move from 0.1.x names every file mount over the limit in its report, 31d G4-16). Removing a volume mount asks whether to keep the volume's data.
+**Mounts**: list and add/remove: named volume (name, container path), bind mount (host path, container path), or file mount (container path and content, up to 1 MB: "A file mount can hold up to 1 MB."; content is treated as a secret and never shown to the Agent; a move from 0.1.x names every file mount over the limit in its report, 31d G4-16). Removing a volume mount asks whether to keep the volume's data. A bind mount needs an administrator's deploy first ([65-closed-by-default.md](65-closed-by-default.md) 65.3).
 
 Changes apply on the next deploy, which the page offers to start.
 
