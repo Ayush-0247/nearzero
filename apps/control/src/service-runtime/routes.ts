@@ -17,6 +17,7 @@ import {
   portsRequestSchema,
   publicPortHint,
   runtimeLogsQuerySchema,
+  sshTunnelCommand,
   TERMINAL_NEEDS_WEBSOCKET,
   UPLOAD_MAX_BYTES,
   UPLOAD_TOO_LARGE,
@@ -33,6 +34,7 @@ import { replacementNote } from "../deploys/health-watch.ts";
 import { keptVersions } from "../deploys/kept-versions.ts";
 import { startServiceDeploy } from "../deploys/routes.ts";
 import { lastEventId, pipeHubStream, sseResponse } from "../deploys/streaming.ts";
+import { hostAddress } from "../domains/addresses.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { check, readBody } from "../http/validate.ts";
@@ -102,14 +104,25 @@ function intQuery(c: Context<AppEnv>, name: string, fallback: number, min: numbe
   return value;
 }
 
-async function serverAddress(services: ControlServices, row: ServiceRow): Promise<string | null> {
-  if (row.server_id === null) return services.runners.hostPublicIPv4;
+/** Where a service's server is reached: its address, and how Nearzero signs in to it over SSH. */
+async function serverReach(
+  services: ControlServices,
+  row: ServiceRow,
+): Promise<{ address: string | null; sshPort: number; user: string }> {
+  // Nearzero never signs in to its own host, so how a person does isn't known: SSH's defaults.
+  if (row.server_id === null) {
+    return { address: await hostAddress(services), sshPort: 22, user: "root" };
+  }
   const server = await services.db
     .selectFrom("server")
-    .select("address")
+    .select(["address", "port", "ssh_user"])
     .where("id", "=", row.server_id)
     .executeTakeFirst();
-  return server?.address ?? null;
+  return {
+    address: server?.address ?? null,
+    sshPort: server?.port ?? 22,
+    user: server?.ssh_user ?? "root",
+  };
 }
 
 export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
@@ -447,7 +460,7 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/services/:serviceId/connection", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const row = await serviceForAction(services, actor, c.req.param("serviceId"), "service.see");
-    return c.json({ connection: await connectionView(row, false) });
+    return c.json({ connection: await connectionView(row, false, actor) });
   });
 
   app.post("/services/:serviceId/connection/reveal", async (c) => {
@@ -511,7 +524,7 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
     const updated = await serviceForAction(services, actor, row.id, "service.see");
     return c.json({
       publicPort: port,
-      connection: await connectionView(updated, false),
+      connection: await connectionView(updated, false, actor),
       deployment: restart?.deployment ?? null,
       message: input.public
         ? `Public on port ${port}.${restart ? " The database restarts in the background." : ""}`
@@ -581,18 +594,18 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
     };
   }
 
-  async function connectionView(row: ServiceRow, reveal: boolean, actor?: WorkspaceActor) {
+  async function connectionView(row: ServiceRow, reveal: boolean, actor: WorkspaceActor) {
     if (!isDatabaseKind(row.kind))
       throw new AppError("conflict", "Only databases have connection details.");
     const kind = row.kind as DatabaseKind;
     const settings = readDatabaseSettings(kind, row.settings, row.app_name);
     let password = "";
-    if (reveal && actor) {
+    if (reveal) {
       const credentials = await revealCredentials(services, actor, row.id);
       password = credentials.password;
     }
     const running = row.status === "running";
-    const address = await serverAddress(services, row);
+    const { address, sshPort, user } = await serverReach(services, row);
     const base = {
       kind,
       user: kind === "redis" ? "default" : settings.user,
@@ -605,6 +618,12 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
       return reveal ? databaseConnectionUrl(input) : maskedConnectionUrl(input);
     };
     const publicPort = row.public_port;
+    const localPort = publicPort === null ? row.local_port : null;
+    // How to sign in to the server is for people who may see it (spec 65.2).
+    const seesServer =
+      row.server_id === null
+        ? actor.access.can("host.use")
+        : actor.access.can("server.see", { kind: "server", id: row.server_id });
     return {
       running,
       notice: running ? null : CONNECTION_NOT_RUNNING,
@@ -630,6 +649,14 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
               ? publicPortHint(publicPort)
               : unknownAddressHint(publicPort),
       },
+      laptop:
+        localPort !== null && address && seesServer
+          ? {
+              port: localPort,
+              command: sshTunnelCommand({ user, address, sshPort, port: localPort }),
+              url: build("localhost", localPort, "public"),
+            }
+          : null,
       server: row.server_id === null ? HOST_TARGET : row.server_id,
     };
   }

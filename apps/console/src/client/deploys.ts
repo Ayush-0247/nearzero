@@ -299,7 +299,9 @@ async function run(opener: HTMLElement): Promise<void> {
       showToast(answer.message || (action === "make-public" ? "Made public" : "Made private"), {
         tone: "success",
       });
-      await refreshPage();
+      // A server's window stays open and reads its list again (client/server-services.ts).
+      if (opener.dataset.stay === "true") document.dispatchEvent(new Event("nz:service-changed"));
+      else await refreshPage();
     } catch (error) {
       showToast(asApiError(error).message, { tone: "error", persist: true });
     }

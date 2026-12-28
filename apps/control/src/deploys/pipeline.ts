@@ -66,6 +66,7 @@ import {
   reasonOf,
   type ServerOps,
 } from "../service-runtime/server-ops.ts";
+import { allocateLocalPort } from "../services/placement.ts";
 import { copiesOf, loadService, secretsContext } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
@@ -256,6 +257,7 @@ export async function portConflicts(
       "kind",
       "settings",
       "public_port",
+      "local_port",
       "app_name",
     ])
     .where("id", "!=", service.id);
@@ -267,6 +269,7 @@ export async function portConflicts(
   for (const other of others) {
     const taken: { port: number; protocol: string }[] = [];
     if (other.public_port !== null) taken.push({ port: other.public_port, protocol: "tcp" });
+    if (other.local_port !== null) taken.push({ port: other.local_port, protocol: "tcp" });
     if (other.kind === "application") {
       for (const port of readAppSettings(other.settings).ports) {
         taken.push({ port: port.publishedPort, protocol: port.protocol });
@@ -1570,7 +1573,46 @@ async function deployApplication(
   return { status: "active", containerName, image };
 }
 
+/** Saves the port a private database gets on its server's own address; null when none is free. */
+async function takeLocalPort(
+  db: Db,
+  service: FullService,
+  not: ReadonlySet<number>,
+): Promise<number | null> {
+  return await db.transaction().execute(async (trx) => {
+    await trx
+      .updateTable("service")
+      .set({ local_port: null })
+      .where("id", "=", service.id)
+      .execute();
+    const port = await allocateLocalPort(trx, service.server_id, not);
+    if (port !== null) await saveLocalPort(trx, service.id, port);
+    return port;
+  });
+}
+
+async function saveLocalPort(db: Db, serviceId: string, port: number | null): Promise<void> {
+  await db.updateTable("service").set({ local_port: port }).where("id", "=", serviceId).execute();
+}
+
+/** How often another port is tried for a private database before it starts without one. */
+const LOCAL_PORT_TRIES = 3;
+const PORT_HELD = /address already in use|port is already allocated/i;
+
+/**
+ * A database's deploy. A private one also listens on a port of the server's own address (spec
+ * 65.2), saved only for the container that runs: a deploy that fails leaves the one before.
+ */
 async function deployDatabase(ctx: PipelineContext, service: FullService): Promise<DeployOutcome> {
+  try {
+    return await runDatabase(ctx, service);
+  } catch (error) {
+    await saveLocalPort(db(ctx), service.id, service.local_port).catch(() => {});
+    throw error;
+  }
+}
+
+async function runDatabase(ctx: PipelineContext, service: FullService): Promise<DeployOutcome> {
   const { services, deployment, log, ops } = ctx;
   const kind = service.kind as DatabaseKind;
   const settings = readDatabaseSettings(kind, service.settings, service.app_name);
@@ -1633,8 +1675,7 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
 
   const containerName = `${service.app_name}-${deployment.id.slice(0, 8)}`;
   log.line(`Starting ${containerName}`);
-  let containerId: string;
-  try {
+  const start = async (localPort: number | null): Promise<string> => {
     const created = (await ops.command("container.create", {
       name: containerName,
       image: pulled.image,
@@ -1652,13 +1693,49 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
       ports:
         service.public_port !== null
           ? [{ containerPort: settings.port, hostPort: service.public_port, protocol: "tcp" }]
-          : [],
+          : localPort !== null
+            ? [
+                {
+                  containerPort: settings.port,
+                  hostPort: localPort,
+                  protocol: "tcp",
+                  hostIp: "127.0.0.1",
+                },
+              ]
+            : [],
       files: spec.files,
       stopTimeoutSeconds: 30,
       ...(spec.command ? { command: spec.command } : {}),
     })) as { id: string };
-    containerId = created.id;
-    await ops.command("container.start", { id: containerId }, 120_000);
+    await ops.command("container.start", { id: created.id }, 120_000);
+    return created.id;
+  };
+  let containerId: string;
+  const held = new Set<number>();
+  try {
+    let localPort =
+      service.public_port === null
+        ? (service.local_port ?? (await takeLocalPort(db(ctx), service, held)))
+        : null;
+    for (;;) {
+      try {
+        containerId = await start(localPort);
+        break;
+      } catch (error) {
+        // Something else on the server holds the port. It is only there for connecting from a
+        // laptop, so the database never fails for it.
+        if (localPort === null || !PORT_HELD.test((error as Error).message)) throw error;
+        await removeLeftovers({ ...ctx, ops: putBack }, service.id);
+        held.add(localPort);
+        const next =
+          held.size < LOCAL_PORT_TRIES ? await takeLocalPort(db(ctx), service, held) : null;
+        if (next === null) await saveLocalPort(db(ctx), service.id, null);
+        log.line(
+          `Port ${localPort} on the server's own address is in use, so ${next === null ? "the database starts without one" : `it gets port ${next}`}.`,
+        );
+        localPort = next;
+      }
+    }
   } catch (error) {
     await removeLeftovers({ ...ctx, ops: putBack }, service.id).catch(() => {});
     await restoreOld();
@@ -1730,6 +1807,10 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
   // The new database serves: from here the deploy finishes, a cancel or not, and an old container
   // that can't be removed is a warning, not a failed deploy (32.29a).
   const finish = ops.uncancellable();
+  // A public one has no port on the server's own address any more.
+  if (service.public_port !== null && service.local_port !== null) {
+    await saveLocalPort(db(ctx), service.id, null).catch(() => {});
+  }
   await removeOldVersion(finish, log, old, 30);
   const where = ops.target === HOST_TARGET ? "the Nearzero host" : "its server";
   log.line(

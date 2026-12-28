@@ -344,7 +344,7 @@ export const createDatabase = defineCapability({
       .boolean()
       .default(false)
       .describe(
-        "Whether anyone on the internet with the password can reach it. Only true when the person asks for a public database or to connect from outside the server; apps on the same server never need it.",
+        "Whether anyone on the internet with the password can reach it. Only true when the person asks for a public database, or something on another server or service has to connect; apps on the same server never need it. A database tool on the person's own computer doesn't either: \"From your computer\" on the database's page gives an SSH command for that.",
       ),
     password: z.string().optional().describe("Never pass this: passwords are always generated."),
   }),
@@ -393,7 +393,7 @@ export const createDatabase = defineCapability({
           : {
               note:
                 created.service.publicPortNote ??
-                "Private: only apps on the same server reach it. Make public on its page opens it.",
+                'Private: apps on the same server reach it. Once it runs, "From your computer" on its page connects a person\'s own computer through SSH, and Make public opens it to the internet.',
             },
         password:
           "Generated and stored by Nearzero. The person sees it and the full connection URLs on the database's page.",

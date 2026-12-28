@@ -551,3 +551,107 @@ describe("a Compose service that goes down (spec 5.2)", () => {
     expect(problems).toEqual([]);
   }, 180_000);
 });
+
+describe("a database and who can reach it (spec 65.2)", () => {
+  test("the Security tab lists an open one, Make private closes it, and it connects through SSH", async () => {
+    await service("Ledger", "postgres", [""]);
+    const db = new SQL(stack.env.DATABASE_URL as string);
+    await db`update service set public_port = 20001 where id = ${services.Ledger}`;
+    await db.close();
+    await server.runner.sendState();
+    const { context, page } = await newPage("light", 1440);
+    try {
+      await open(page, `/${workspace}/dashboard/servers?server=${server.id}`);
+      const dialog = page.locator("#nz-server-details[open]");
+      await dialog.waitFor();
+      await dialog.getByRole("tab", { name: "Security" }).click();
+      const group = dialog.locator("[data-sd-open-group]");
+      await group.waitFor({ state: "visible" });
+      expect(await group.locator(".nz-sd-service-name").allTextContents()).toEqual(["Ledger"]);
+      expect(await group.locator(".nz-small").allTextContents()).toEqual([
+        "Port 20001, Postgres in Storefront / development",
+      ]);
+      for (const theme of ["light", "dark", "dusk"] as const) {
+        await page.evaluate((name) => {
+          document.documentElement.dataset.theme = name;
+          document.documentElement.dataset.tone = name === "light" ? "light" : "dark";
+        }, theme);
+        await page.screenshot({ path: `${SHOTS}/open-databases-${theme}-1440.png` });
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${SHOTS}/open-databases-dusk-390.png` });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await group.getByRole("button", { name: "Make Ledger private" }).click();
+      const ask = page.locator("#nz-confirm-action");
+      await ask.waitFor({ state: "visible" });
+      expect(await ask.textContent()).toContain(
+        "Make Ledger private? Its public port closes and it restarts in the background.",
+      );
+      await ask.getByRole("button", { name: "Make private" }).click();
+      // The window stays where it is, and the heading goes with the last open one.
+      await group.waitFor({ state: "hidden" });
+      expect(await dialog.isVisible()).toBe(true);
+      expect(await same(page)).toBe(true);
+    } finally {
+      await context.close();
+    }
+
+    // Its deploy gave it a port on the server's own address.
+    const view = async () =>
+      (
+        await api.call<{ connection: { laptop: { port: number; command: string } | null } }>(
+          "GET",
+          `/services/${services.Ledger}/connection`,
+        )
+      ).connection.laptop;
+    for (let i = 0; i < 300 && !(await view()); i++) await Bun.sleep(100);
+    const laptop = await view();
+    expect(laptop?.command).toMatch(/^ssh -N -L \d+:127\.0\.0\.1:\d+ \S+@\S+$/);
+    const at = servicePath(
+      workspace,
+      environment.project,
+      environment.id,
+      services.Ledger as string,
+    );
+    for (const [theme, width] of [
+      ["light", 1440],
+      ["dark", 390],
+      ["dusk", 1440],
+      ["light", 390],
+    ] as const) {
+      const shown = await newPage(theme, width);
+      try {
+        await open(shown.page, at);
+        const card = shown.page.locator("[data-connection]");
+        const steps = card.locator("[data-conn-steps]");
+        // Closed until it is asked for.
+        expect(await steps.getAttribute("open")).toBeNull();
+        expect(await card.locator("[data-conn-command]").isVisible()).toBe(false);
+        await card.scrollIntoViewIfNeeded();
+        await shown.page.screenshot({ path: `${SHOTS}/laptop-closed-${theme}-${width}.png` });
+        await steps.getByText("Show the steps").click();
+        expect(await card.locator("[data-conn-command]").textContent()).toBe(laptop?.command ?? "");
+        const url = card.locator('[data-conn-url="laptop"]');
+        expect(await url.textContent()).toBe(
+          `postgresql://postgres:••••••••@localhost:${laptop?.port}/postgres`,
+        );
+        await steps.getByRole("button", { name: "Show password" }).click();
+        await url.filter({ hasNotText: "•" }).waitFor();
+        expect(await url.textContent()).toMatch(
+          new RegExp(`^postgresql://postgres:[A-Za-z0-9]{24}@localhost:${laptop?.port}/postgres$`),
+        );
+        await steps.getByRole("button", { name: "Hide password" }).click();
+        await url.filter({ hasText: "•" }).waitFor();
+        await card.screenshot({ path: `${SHOTS}/laptop-open-${theme}-${width}.png` });
+        // Nothing runs out of the page.
+        expect(
+          await shown.page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+        ).toBe(true);
+      } finally {
+        await shown.context.close();
+      }
+    }
+  }, 180_000);
+});

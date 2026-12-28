@@ -222,8 +222,16 @@ describe("a member given only Norwood sees and uses only Norwood (32.11)", () =>
         environment: { id: expect.any(String), name: "development" },
         status: "idle",
         live: null,
+        publicPort: null,
+        canConfigure: true,
       },
     ]);
+    // An open database says its port, so the Security tab can list it (spec 65.2).
+    const web = listed.body.services[0].id as string;
+    const opened = await owner.post(`/services/${web}/public`, { public: true });
+    const open = await owner.get(`/servers/${norwood}/services`);
+    expect(open.body.services[0].publicPort).toBe(opened.body.publicPort);
+    await owner.post(`/services/${web}/public`, { public: false });
     expect((await owner.get("/servers/host/services")).body.services).toEqual([]);
     const theirs = await asMember("get", `/servers/${norwood}/services`);
     expect(theirs.body.services.map((service: { name: string }) => service.name)).toEqual(["web"]);

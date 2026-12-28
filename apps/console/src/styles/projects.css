@@ -1044,6 +1044,35 @@
     gap: 8px;
   }
 
+  .nz-conn-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .nz-conn-steps > summary {
+    width: fit-content;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+
+  .nz-conn-steps > summary > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .nz-conn-steps ol {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-left: 1.1rem;
+    list-style: decimal;
+  }
+
+  .nz-conn-steps li .nz-conn-url {
+    margin-top: 5px;
+  }
+
   .nz-conn-creds {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

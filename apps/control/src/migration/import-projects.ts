@@ -820,7 +820,7 @@ async function importService(run: ImportRun, record: BundleRecord<"services">): 
     const query = run.db
       .selectFrom("service")
       .select("id")
-      .where("public_port", "=", port)
+      .where((eb) => eb.or([eb("public_port", "=", port), eb("local_port", "=", port)]))
       .where("server_id", "=", serverId);
     // 29.5 "Public ports": the exact port, even outside the range 1.0 picks new ones from; the
     // import never picks another. One taken by another 1.0 service here leaves it private.

@@ -23,6 +23,7 @@ import {
   rollbackTitle,
   shortDigest,
   splitWatchPaths,
+  sshTunnelCommand,
 } from "../src/deploys.ts";
 
 describe("connection URLs (spec 8.2)", () => {
@@ -91,6 +92,14 @@ describe("connection URLs (spec 8.2)", () => {
   test("masked URLs hide only the password", () => {
     expect(maskedConnectionUrl({ ...base, kind: "redis", user: null, port: 6379 })).toBe(
       "redis://default:••••••••@db-abc123:6379",
+    );
+  });
+
+  test("the SSH command to a private database, with the server's SSH port when it isn't 22 (65.2)", () => {
+    const tunnel = { user: "ubuntu", address: "203.0.113.7", sshPort: 22, port: 29999 };
+    expect(sshTunnelCommand(tunnel)).toBe("ssh -N -L 29999:127.0.0.1:29999 ubuntu@203.0.113.7");
+    expect(sshTunnelCommand({ ...tunnel, sshPort: 2222 })).toBe(
+      "ssh -N -L 29999:127.0.0.1:29999 -p 2222 ubuntu@203.0.113.7",
     );
   });
 });

@@ -204,6 +204,13 @@ const { domainsHref } = Astro.props;
             <div class="nz-log" role="log" aria-label="Update now output" tabindex="0" data-updates-log></div>
           </details>
         </section>
+        <section class="nz-sd-group" aria-labelledby="nz-sd-open-title" data-sd-open-group hidden>
+          <span class="nz-with-tip">
+            <h3 class="nz-sd-group-title" id="nz-sd-open-title">Databases open to the internet</h3>
+            <InfoTip label="About databases open to the internet" size={12} text="Anyone with the password can connect to these from anywhere. After Make private, apps on this server still connect." />
+          </span>
+          <ul class="nz-sd-services" data-sd-open></ul>
+        </section>
         <div class="nz-sd-panel-head">
           <div class="min-w-0">
             <span class="nz-with-tip">

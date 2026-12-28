@@ -34,7 +34,7 @@ export interface FakeContainer {
   startedAt: string;
   restartCount: number;
   output: string;
-  ports: { containerPort: number; hostPort: number; protocol: string }[];
+  ports: { containerPort: number; hostPort: number; protocol: string; hostIp?: string }[];
   files: { path: string }[];
   /** What `docker ps` shows as its status, like "Up 2 hours (unhealthy)" (sendState). */
   statusText?: string;
@@ -54,6 +54,8 @@ export class FakeRunner {
   readonly routes = new Map<string, unknown>();
   /** Images whose containers exit right after they start, with this output. */
   readonly crashing = new Map<string, string>();
+  /** Ports something outside Nearzero holds on the server: Docker refuses to start on one. */
+  readonly heldPorts = new Set<number>();
   /** Images whose containers run to their end at once, as a migration does (exit code 0). */
   readonly ending = new Set<string>();
   /** Answer the prune as a runner from before spec 36 does: drop `containers`. */
@@ -635,6 +637,12 @@ export class FakeRunner {
       }
       case "container.start": {
         const container = this.#container(String(params.id));
+        const held = container.ports.find((port) => this.heldPorts.has(port.hostPort));
+        if (held) {
+          throw new Error(
+            `failed to set up container networking: driver failed programming external connectivity on endpoint ${container.name}: Bind for ${held.hostIp ?? "0.0.0.0"}:${held.hostPort} failed: port is already allocated`,
+          );
+        }
         const crash =
           this.crashing.get(container.image) ??
           this.crashing.get(this.origins.get(container.image) ?? "");

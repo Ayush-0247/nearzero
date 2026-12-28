@@ -100,18 +100,49 @@ export async function allocatePublicPort(
   placement: Placement,
   range: { first: number; last: number } = PUBLIC_PORT_RANGE,
 ): Promise<number | null> {
+  const taken = await takenPorts(db, placement);
+  for (let port = range.first; port <= range.last; port++) {
+    if (!taken.has(port)) return port;
+  }
+  return null;
+}
+
+/**
+ * A port on the server's own address for a private database (spec 65.2), or null when none is
+ * free. From the end of the range, so public ports go on from its start. `not`: ports something
+ * else on the server turned out to hold. Run inside the transaction that saves it.
+ */
+export async function allocateLocalPort(
+  db: Db,
+  placement: Placement,
+  not: ReadonlySet<number> = new Set(),
+  range: { first: number; last: number } = PUBLIC_PORT_RANGE,
+): Promise<number | null> {
+  const taken = await takenPorts(db, placement);
+  for (let port = range.last; port >= range.first; port--) {
+    if (!taken.has(port) && !not.has(port)) return port;
+  }
+  return null;
+}
+
+/**
+ * The TCP ports services hold on a server: databases' public and local ports, and the ports apps
+ * and Compose files publish (B1-29). Locks the server's ports until the transaction ends.
+ */
+async function takenPorts(db: Db, placement: Placement): Promise<Set<number>> {
   const key = placement ?? HOST_SERVER_ID;
   await sql`select pg_advisory_xact_lock(hashtext('public-port'), hashtext(${key}))`.execute(db);
-  let query = db.selectFrom("service").select(["kind", "app_name", "settings", "public_port"]);
+  let query = db
+    .selectFrom("service")
+    .select(["kind", "app_name", "settings", "public_port", "local_port"]);
   query =
     placement === null
       ? query.where("server_id", "is", null)
       : query.where("server_id", "=", placement);
-  // Every port published on the server counts: databases' public ports, and the TCP ports apps
-  // and Compose files publish (B1-29), so a new database never clashes with them.
   const taken = new Set<number>();
   for (const row of await query.execute()) {
     if (row.public_port !== null) taken.add(row.public_port);
+    if (row.local_port !== null) taken.add(row.local_port);
     if (row.kind === "application") {
       for (const port of readAppSettings(row.settings).ports) {
         if (port.protocol === "tcp") taken.add(port.publishedPort);
@@ -122,8 +153,5 @@ export async function allocatePublicPort(
       }
     }
   }
-  for (let port = range.first; port <= range.last; port++) {
-    if (!taken.has(port)) return port;
-  }
-  return null;
+  return taken;
 }

@@ -175,7 +175,8 @@ export async function switchWorkspace(
         const port = await publicPortThere(trx, item, notes);
         await trx
           .updateTable("service")
-          .set({ server_id: item.toServerId, ...port, updated_at: now })
+          // Its deploy there gives it a port on that server's own address (spec 65.2).
+          .set({ server_id: item.toServerId, ...port, local_port: null, updated_at: now })
           .where("id", "=", item.serviceId)
           .execute();
       }

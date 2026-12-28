@@ -467,6 +467,23 @@ export function publicPortHint(port: number): string {
 
 export const PRIVATE_DATABASE_HINT = "Not reachable from outside this server.";
 
+export interface SshTunnel {
+  user: string;
+  address: string;
+  sshPort: number;
+  /** The database's port on the server's own address, and the one it gets on the laptop. */
+  port: number;
+}
+
+/**
+ * The command that brings a private database to the person's own computer (spec 65.2): the same
+ * port number on both sides, so several can be open at once and none takes a local database's.
+ */
+export function sshTunnelCommand(input: SshTunnel): string {
+  const where = input.sshPort === 22 ? "" : ` -p ${input.sshPort}`;
+  return `ssh -N -L ${input.port}:127.0.0.1:${input.port}${where} ${input.user}@${input.address}`;
+}
+
 export function unknownAddressHint(port: number): string {
   return `Port ${port} on this database's server. The server's public address isn't known here: use its IP with port ${port}.`;
 }

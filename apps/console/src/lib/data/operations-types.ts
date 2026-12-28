@@ -192,6 +192,8 @@ export interface DatabaseConnection {
     label: string;
     hint: string;
   };
+  /** From a person's own computer through SSH, for a private database (spec 65.2). */
+  laptop: { port: number; command: string; url: string } | null;
   server: string;
 }
 

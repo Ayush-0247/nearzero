@@ -38,12 +38,17 @@ async function reveal(card: HTMLElement): Promise<Revealed> {
   return revealed;
 }
 
+function urlFor(connection: DatabaseConnection, scope: string | undefined): string {
+  if (scope === "public") return connection.public.url ?? "";
+  if (scope === "laptop") return connection.laptop?.url ?? "";
+  return connection.internal.url;
+}
+
 function paint(card: HTMLElement, shown: Revealed | null): void {
   for (const element of card.querySelectorAll<HTMLElement>("[data-conn-url]")) {
     if (!masked.has(element)) masked.set(element, element.textContent ?? "");
-    const scope = element.dataset.connUrl as "public" | "internal";
     element.textContent = shown
-      ? ((scope === "public" ? shown.connection.public.url : shown.connection.internal.url) ?? "")
+      ? urlFor(shown.connection, element.dataset.connUrl)
       : (masked.get(element) ?? "");
   }
   for (const element of card.querySelectorAll<HTMLElement>("[data-conn-secret]")) {
@@ -89,9 +94,7 @@ async function copy(card: HTMLElement, what: string): Promise<void> {
       ? shown.credentials.password
       : what === "rootPassword"
         ? (shown.credentials.rootPassword ?? "")
-        : what === "public"
-          ? (shown.connection.public.url ?? "")
-          : shown.connection.internal.url;
+        : urlFor(shown.connection, what);
   const ok = await copyText(text, browserCopyEnvironment());
   showToast(ok ? COPIED_MESSAGE : COPY_REFUSED_MESSAGE, { tone: ok ? "success" : "error" });
 }

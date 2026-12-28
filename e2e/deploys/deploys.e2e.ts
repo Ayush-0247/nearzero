@@ -928,9 +928,24 @@ describe("deploying to a server through its runner", () => {
       `docker run --rm --pull never --network nearzero-edge ${psqlImage} psql '${connection.internal.url}' -tAc 'select 40 + 2'`,
     );
     expect(inside.trim()).toBe("42");
-    // Nobody opened it, so the server listens on no port for it (spec 65.1).
+    // Nobody opened it (spec 65.1): the server listens for it on its own address only, where an SSH
+    // tunnel ends (65.2), and refuses the same port on every other address.
     const published = `docker ps --filter label=dev.nearzero.service=${ids.db} --format '{{.Ports}}'`;
-    expect(await HOST.must(published)).not.toContain("->");
+    const localPort = connection.laptop.port as number;
+    expect(await HOST.must(published)).toContain(`127.0.0.1:${localPort}->5432/tcp`);
+    expect(await HOST.must(published)).not.toMatch(/0\.0\.0\.0:|\[::\]:/);
+    expect(connection.laptop.command).toContain(`-L ${localPort}:127.0.0.1:${localPort}`);
+    const tunnelled = await HOST.must(
+      `docker run --rm --pull never --network host ${psqlImage} psql '${connection.laptop.url.replace("@localhost:", "@127.0.0.1:")}' -tAc 'select 41'`,
+    );
+    expect(tunnelled.trim()).toBe("41");
+    const bridge = (
+      await HOST.must("docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'")
+    ).trim();
+    const refused = await HOST.exec(
+      `docker run --rm --pull never --network host ${psqlImage} pg_isready -h ${bridge} -p ${localPort} -t 5`,
+    );
+    expect(refused.code).not.toBe(0);
     const opened = await owner.post(`/services/${ids.db}/public`, { public: true });
     const publicPort = opened.body.publicPort as number;
     await eventually(

@@ -15,6 +15,10 @@ export interface ServerServiceView {
   environment: { id: string; name: string };
   status: ServiceStatus;
   live: ServiceLive | null;
+  /** A database anyone with its password reaches from anywhere, for the Security tab (65.2). */
+  publicPort: number | null;
+  /** Whether the person may change it: "Make private" is theirs. */
+  canConfigure: boolean;
 }
 
 /**
@@ -49,5 +53,7 @@ export async function serverServices(
     environment: { id: row.environment_id, name: row.environment_name },
     status: row.status,
     live: live.get(row.id) ?? null,
+    publicPort: row.public_port,
+    canConfigure: actor.access.can("service.configure", serviceTarget(row)),
   }));
 }

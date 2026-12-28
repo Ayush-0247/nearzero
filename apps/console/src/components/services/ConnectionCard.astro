@@ -3,12 +3,16 @@ import { DATABASE_DEFAULTS, type DatabaseKind } from "@nearzero/shared/browser";
 import { MASK } from "../../lib/connection.ts";
 import type { DatabaseConnection, ServiceDetail } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
 
 /**
  * A database's Connection card (spec 08 8.2, 21.10), from GET …/connection: the public URL ("From
  * anywhere") with its firewall hint and Make private / Make public, and the internal URL ("From
  * apps on this server"), each label at the left and the masked URL with small eye and copy
- * icon buttons at the right; then User, Password and Database in three columns. The password
+ * icon buttons at the right. A private one that was deployed also has "From your computer", closed
+ * until it is asked for: the SSH command and the URL that works while it runs (spec 65.2). Then
+ * User, Password and Database in three columns. The password
  * comes from POST …/connection/reveal only when asked for (client/connection.ts). Make public /
  * Make private confirm first, then the API restarts a deployed database in the background and the
  * card shows the new state.
@@ -91,6 +95,48 @@ const confirm = isPublic
               </span>
             </div>
           </div>
+          {connection.laptop && (
+            <div class="nz-conn-row">
+              <div class="nz-conn-label">
+                <span class="nz-conn-name font-medium">
+                  From your computer
+                  <InfoTip
+                    label="About connecting from your computer"
+                    text={`For a database tool on your computer. The connection goes through SSH, so no port is open to the internet. You need SSH access to the server.${connection.server === "host" ? " If you sign in as another user, put it in place of root." : ""}`}
+                    size={12}
+                  />
+                </span>
+                <span class="nz-dim">Through SSH</span>
+              </div>
+              <details class="nz-collapsible nz-conn-steps" id={`nz-conn-steps-${service.id}`} data-conn-steps>
+                <summary>
+                  <span>Show the steps</span>
+                  <Icon name="chevron-down" />
+                </summary>
+                <ol>
+                  <li>
+                    <span>Run this on your computer and keep it open:</span>
+                    <span class="nz-conn-url">
+                      <code class="nz-url-text" data-conn-command>{connection.laptop.command}</code>
+                      <Button variant="icon" icon="copy" label="Copy SSH command" data-copy={connection.laptop.command} />
+                    </span>
+                  </li>
+                  <li>
+                    <span>Connect your database tool to:</span>
+                    <span class="nz-conn-url">
+                      <code class="nz-url-text" data-conn-url="laptop">{connection.laptop.url}</code>
+                      {canReveal && (
+                        <>
+                          <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+                          <Button variant="icon" icon="copy" label="Copy URL for your computer" data-conn-copy="laptop" />
+                        </>
+                      )}
+                    </span>
+                  </li>
+                </ol>
+              </details>
+            </div>
+          )}
         </div>
 
         <div class="nz-conn-creds">

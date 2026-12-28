@@ -1556,7 +1556,10 @@ describe("databases (spec 8.1, 8.2)", () => {
     const container = runner.serviceContainers(id)[0];
     expect(container?.env.POSTGRES_PASSWORD).toBe("p@ss:word#1");
     expect(created.service.publicPort).toBeNull();
-    expect(container?.ports).toEqual([]);
+    // On the server's own address only, for connecting through SSH (65.2).
+    expect(container?.ports).toEqual([
+      { containerPort: 5432, hostPort: 29999, protocol: "tcp", hostIp: "127.0.0.1" },
+    ]);
     expect(runner.volumes.has(`${created.service.appName}-data`)).toBe(true);
     const masked = (await owner.get(`/services/${id}/connection`)).body.connection;
     expect(masked.internal.url).toBe(
@@ -1572,10 +1575,110 @@ describe("databases (spec 8.1, 8.2)", () => {
     expect(opened.body.connection.public.enabled).toBe(true);
     expect(opened.body.connection.public.port).toBe(opened.body.publicPort);
     await runJobs();
-    expect(runner.serviceContainers(id)[0]?.ports[0]?.hostPort).toBe(opened.body.publicPort);
+    // Public: the public port only.
+    expect(runner.serviceContainers(id)[0]?.ports).toEqual([
+      { containerPort: 5432, hostPort: opened.body.publicPort, protocol: "tcp" },
+    ]);
+    expect((await owner.get(`/services/${id}/connection`)).body.connection.laptop).toBeNull();
     await owner.post(`/services/${id}/public`, { public: false });
     await runJobs();
+    expect(runner.serviceContainers(id)[0]?.ports).toMatchObject([
+      { containerPort: 5432, hostIp: "127.0.0.1" },
+    ]);
+  });
+});
+
+describe("a private database from a person's own computer (spec 65.2)", () => {
+  async function database(name: string, settings: Record<string, unknown> = {}) {
+    const { environments } = await makeProject(owner, name);
+    const created = await makeService(owner, environments.development as string, {
+      kind: "postgres",
+      name,
+      settings: { password: "p@ss:word#1", ...settings },
+    });
+    return created.service.id as string;
+  }
+  const localPort = (id: string) => runner.serviceContainers(id)[0]?.ports[0]?.hostPort;
+  beforeEach(() => {
+    h.services.runners.hostPublicIPv4 = "203.0.113.10";
+    runner.heldPorts.clear();
+  });
+  const connection = async (id: string, who = owner) =>
+    (await who.get(`/services/${id}/connection`)).body.connection;
+
+  test("the command and the URL appear once it is deployed, and the port stays the same", async () => {
+    const id = await database("orders");
+    expect((await connection(id)).laptop).toBeNull();
+    // The address an administrator corrected wins over the one the install found.
+    await h.test.db
+      .insertInto("address_setting")
+      .values({ key: "public_ipv4", value: "203.0.113.77" })
+      .execute();
+    await deploy(id);
+    await runJobs();
+    const port = localPort(id) as number;
+    const shown = (await connection(id)).laptop;
+    expect(shown.port).toBe(port);
+    expect(shown.command).toBe(`ssh -N -L ${port}:127.0.0.1:${port} root@203.0.113.77`);
+    expect(shown.url).toBe(`postgresql://postgres:••••••••@localhost:${port}/postgres`);
+    const revealed = await owner.post(`/services/${id}/connection/reveal`, {});
+    expect(revealed.body.connection.laptop.url).toBe(
+      `postgresql://postgres:p%40ss%3Aword%231@localhost:${port}/postgres`,
+    );
+    await deploy(id);
+    await runJobs();
+    expect(localPort(id)).toBe(port);
+  });
+
+  test("two databases on one server never share a port", async () => {
+    const first = await database("one");
+    const second = await database("two");
+    await deploy(first);
+    await deploy(second);
+    await runJobs();
+    expect(localPort(first)).not.toBe(localPort(second));
+  });
+
+  test("a port something else on the server holds is passed over, and never fails the deploy", async () => {
+    runner.heldPorts.add(29999).add(29998);
+    const id = await database("held");
+    const started = await deploy(id);
+    await runJobs();
+    expect((await deployment(started.id)).status).toBe("active");
+    expect(localPort(id)).toBe(29997);
+    expect((await connection(id)).laptop.port).toBe(29997);
+
+    runner.heldPorts.add(29997).add(29996).add(29995).add(29994);
+    const again = await deploy(id);
+    await runJobs();
+    expect((await deployment(again.id)).status).toBe("active");
+    expect(runner.serviceContainers(id)).toHaveLength(1);
     expect(runner.serviceContainers(id)[0]?.ports).toEqual([]);
+    expect((await connection(id)).laptop).toBeNull();
+  });
+
+  test("a deploy that fails keeps the port of the database that still runs", async () => {
+    const id = await database("kept");
+    await deploy(id);
+    await runJobs();
+    const port = localPort(id);
+    const image = runner.serviceContainers(id)[0]?.image as string;
+    runner.crashing.set(runner.origins.get(image) ?? image, "out of memory");
+    const failed = await deploy(id);
+    await runJobs();
+    expect((await deployment(failed.id)).status).toBe("failed");
+    expect((await connection(id)).laptop.port).toBe(port);
+  });
+
+  test("a member who may not see the server gets no SSH command", async () => {
+    const id = await database("shared");
+    await deploy(id);
+    await runJobs();
+    expect((await connection(id)).laptop.command).toContain("root@203.0.113.10");
+    const member = await addMember(h, owner, "mia@example.com", { scope: { serviceIds: [id] } });
+    const seen = await connection(id, member);
+    expect(seen.internal.url).toContain("postgresql://");
+    expect(seen.laptop).toBeNull();
   });
 });
 

@@ -304,8 +304,11 @@ describe("the Agent's databases are private unless the person asks (65.1)", () =
     const first = await send(browser, "add a postgres called closed to shop");
     await waitClosed(a.db, first.turn.id);
     const told = JSON.stringify(a.model.turns.at(-1)?.body.messages);
-    expect(told).toContain("Private: only apps on the same server reach it.");
-    const second = await send(browser, "and one called open that I can reach from my laptop");
+    expect(told).toContain("Private: apps on the same server reach it.");
+    const second = await send(
+      browser,
+      "and one called open that anyone with the password can reach",
+    );
     await waitClosed(a.db, second.turn.id);
     const rows = await a.db.selectFrom("service").select(["name", "public_port"]).execute();
     expect(rows.find((row) => row.name === "closed")?.public_port).toBeNull();

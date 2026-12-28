@@ -573,6 +573,8 @@ export interface ServiceTable {
   secrets_sealed: string | null;
   public_port: number | null;
   public_port_note: string | null;
+  /** A private database's port on the server's own address (1023, spec 65.2). */
+  local_port: ColumnType<number | null, number | null | undefined, number | null>;
   deleting_run_id: string | null;
   /** The move of its project to another workspace that holds it (1015, spec 55.5). */
   moving_id: ColumnType<string | null, string | null | undefined, string | null>;

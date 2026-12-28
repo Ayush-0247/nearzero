@@ -1231,6 +1231,14 @@ export function initServerDialog(): void {
     void openServer(detail.serverId, { server: detail.server ?? null });
   });
 
+  // Make private on the Security tab: what is open is read again (spec 65.2).
+  document.addEventListener("nz:service-changed", () => {
+    const root = dialog();
+    const open = session;
+    if (!root || !open) return;
+    void loadServerServices(root, open.serverId, () => session?.serverId === open.serverId);
+  });
+
   // The open server's live state: its header, Overview and Setup tab follow; its app addresses
   // and checks are read again when it moves between needing setup and set up.
   document.addEventListener("nz:server-state", (event) => {

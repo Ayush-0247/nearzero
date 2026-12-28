@@ -580,6 +580,7 @@
     margin-top: 8px;
   }
 
+  .nz-deploy-live summary .nz-subtitle,
   .nz-build-panel .nz-subtitle {
     display: inline-flex;
     align-items: center;

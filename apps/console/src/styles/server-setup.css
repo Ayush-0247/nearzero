@@ -149,6 +149,24 @@
     min-width: 0;
   }
 
+  /* A database open to the internet: its name opens it, Make private stands beside it. */
+  .nz-sd-open {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-right: 8px;
+  }
+
+  .nz-sd-open > .nz-sd-service {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nz-sd-open > .nz-btn {
+    flex: none;
+  }
+
   .nz-sd-service > .nz-pill {
     flex: none;
   }
