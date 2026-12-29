@@ -30,7 +30,7 @@ import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.t
  *
  * The control plane runs in this process on 127.0.0.1:4180 with its job worker; the runner,
  * compiled for linux, runs inside the host. The deploy engine starts Postgres, MySQL, MariaDB,
- * MongoDB and libSQL there; for each, a backup runs, its data is deleted, and a restore brings
+ * MongoDB, Redis and libSQL there; for each, a backup runs, its data is deleted, and a restore brings
  * it back. Keep 2 after three runs leaves two files. An nginx app's volume is backed up, a file
  * is deleted inside it, and an in-place restore brings it back with the app running. Every
  * file is also checked in MinIO directly, outside Nearzero. NZ1_E2E_KEEP=1 keeps the host.
@@ -471,6 +471,63 @@ describe("backups to MinIO through the runner", () => {
     expect((await mongo("print(db.items.countDocuments())")).trim()).toBe("0");
     await restore(db.id, "mongo", done.file?.key as string);
     expect((await mongo("print(db.items.countDocuments())")).trim()).toBe("3");
+  }, 1_200_000);
+
+  test("Redis: a snapshot, over the live database and into a new one; a damaged file changes nothing", async () => {
+    const db = await createDatabase("redis", "cache");
+    const redis = async (serviceId: string, password: string, command: string) =>
+      (
+        await HOST.must(
+          `docker exec -e REDISCLI_AUTH=${password} ${await containerOf(serviceId)} redis-cli ${command}`,
+        )
+      ).trim();
+    const cache = (command: string) => redis(db.id, db.password, command);
+    await cache("mset item:1 ten item:2 twenty item:3 thirty");
+    await cache("rpush queue first second");
+    const schedule = await scheduleFor(db.id);
+    const done = await backupNow(schedule.id, "redis");
+    const key = done.file?.key as string;
+    expect(key.endsWith(".rdb.gz")).toBe(true);
+    expect(await cache("dbsize")).toBe("4");
+
+    await cache("flushall");
+    await cache("set after yes");
+    // Half a file: refused, and the database has what it had.
+    const cut = "2026-01-01T00-00-00.rdb.gz";
+    await HOST.must("mkdir -p /tmp/nz-legacy");
+    await HOST.must(`printf 'REDIS0012 half a file' | gzip > /tmp/nz-legacy/cut.rdb.gz`);
+    await putInBucket("cut.rdb.gz", `${schedule.prefix.replace(/\/$/, "")}/${cut}`);
+    const refused = await owner.post(`/services/${db.id}/restores`, {
+      destinationId,
+      key: `${schedule.prefix.replace(/\/$/, "")}/${cut}`,
+      confirm: "cache",
+    });
+    expect(refused.status).toBe(202);
+    expect((await waitRun(refused.body.run.id, "redis-cut")).status).toBe("failed");
+    expect(await cache("get after")).toBe("yes");
+
+    const copied = await owner.post(`/services/${db.id}/restores`, {
+      destinationId,
+      key,
+      newName: "cache-copy",
+    });
+    if (copied.status !== 202) throw new Error(JSON.stringify(copied.body));
+    expect((await waitRun(copied.body.run.id, "redis-new")).status).toBe("succeeded");
+    const copy = copied.body.newService.id as string;
+    const secrets = (await owner.post(`/services/${copy}/connection/reveal`, {})).body.connection;
+    expect(await redis(copy, secrets.password, "get item:2")).toBe("twenty");
+    expect(await cache("dbsize")).toBe("1");
+
+    await restore(db.id, "cache", key);
+    expect(await cache("dbsize")).toBe("4");
+    expect(await cache("lrange queue 0 -1")).toBe("first\nsecond");
+    // It is still there after the database starts again.
+    await HOST.must(`docker restart ${await containerOf(db.id)}`);
+    await eventually(
+      "Redis to answer after a restart",
+      async () => (await cache("get item:3").catch(() => "")) === "thirty",
+      60_000,
+    );
   }, 1_200_000);
 
   test("libSQL: back up, drop the table, restore", async () => {
