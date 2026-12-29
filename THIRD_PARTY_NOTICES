@@ -108,7 +108,7 @@ ultrahtml                                 1.7.0    MIT           console-server
 unpdf                                     2.1.0    MIT           control
 unstorage                                 1.17.6   MIT           console-server
 xtend                                     4.0.2    MIT           control
-yaml                                      2.9.1    ISC           control
+yaml                                      2.9.1    ISC           control, runner
 zod                                       4.6.7    MIT           control, console-server, browser, runner
 
 
@@ -3465,7 +3465,7 @@ THE SOFTWARE.
 ----------------------------------------------------------------------------------------------------
 yaml 2.9.1
 License: ISC
-Ships in: control
+Ships in: control, runner
 Source: https://github.com/eemeli/yaml
 ----------------------------------------------------------------------------------------------------
 
