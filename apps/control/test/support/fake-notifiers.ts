@@ -1,6 +1,6 @@
 /**
  * Local stand-ins for notification providers (spec 15.2): one HTTP server that records every
- * request (Slack, Telegram, Discord, Lark, Teams, Resend, Gotify, ntfy, Mattermost, Pushover and
+ * request (Slack, Telegram, Discord, Lark, Teams, Google Chat, Resend, Gotify, ntfy, Mattermost, Pushover and
  * custom webhooks all post to it), and a small SMTP server that accepts mail. Tests never reach
  * a real service.
  */

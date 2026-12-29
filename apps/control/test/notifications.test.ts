@@ -117,6 +117,8 @@ function fieldsFor(type: ChannelType): Record<string, unknown> {
       return { webhookUrl: `${base}/lark/${SECRET}` };
     case "teams":
       return { webhookUrl: `${base}/teams/${SECRET}` };
+    case "google-chat":
+      return { webhookUrl: `${base}/google-chat/messages?key=chat-key&token=${SECRET}` };
     case "email":
       return {
         host: "127.0.0.1",
@@ -168,13 +170,14 @@ async function addChannel(
   return reply.body.channel as { id: string; name: string };
 }
 
-describe("the 12 channel types, each against a local fake (spec 15.2)", () => {
+describe("the 13 channel types, each against a local fake (spec 15.2)", () => {
   const TYPES: ChannelType[] = [
     "slack",
     "telegram",
     "discord",
     "lark",
     "teams",
+    "google-chat",
     "email",
     "resend",
     "gotify",
@@ -237,6 +240,10 @@ describe("the 12 channel types, each against a local fake (spec 15.2)", () => {
           expect(json.type).toBe("message");
           expect(json.attachments[0].contentType).toBe("application/vnd.microsoft.card.adaptive");
           expect(json.attachments[0].content.body[0].text).toBe("Test notification from Nearzero");
+          break;
+        case "google-chat":
+          expect(request.path).toBe("/google-chat/messages");
+          expect(json.text).toStartWith("*Test notification from Nearzero*\n");
           break;
         case "resend":
           expect(request.path).toBe("/resend/emails");
@@ -726,13 +733,14 @@ describe("each channel's own format (R3-38, spec 15.3)", () => {
     );
     await addChannel("telegram", events, "Telegram");
     await addChannel("lark", events, "Lark");
+    await addChannel("google-chat", events, "Google Chat");
     await addChannel("ntfy", events, "ntfy");
     await addWith("mattermost", { webhookUrl: `${base}/mattermost/${SECRET}` }, events);
     await addChannel("email", events, "Email");
     await addChannel("webhook", events, "Webhook");
     const id = await failedDeployment({ service_kind: "postgres", finished_at: FINISHED });
     await emitDeployEvent(h.test.db, silentLogger, id);
-    expect((await dispatchNotifications(h.services, silentLogger)).sent).toBe(8);
+    expect((await dispatchNotifications(h.services, silentLogger)).sent).toBe(9);
     const slug = (await h.test.db.selectFrom("workspace").select("slug").executeTakeFirstOrThrow())
       .slug;
     const logUrl = `${CONSOLE_URL}/${slug}/dashboard/deployments/${id}`;
@@ -794,6 +802,13 @@ describe("each channel's own format (R3-38, spec 15.3)", () => {
       text: { tag: "plain_text", content: "View Build Details" },
       url: logUrl,
     });
+
+    // Google Chat: its own bold and link syntax, with the log linked once.
+    const googleChat = only("/google-chat/messages");
+    expect(googleChat.text).toStartWith("*Deploy failed: web*\n");
+    expect(googleChat.text).toContain(`*Time:* ${WHEN}`);
+    expect(googleChat.text).toEndWith(`\n\n<${logUrl}|Open the log>`);
+    expect(googleChat.text.split(logUrl)).toHaveLength(2);
 
     // ntfy: a "Build details" action button.
     const ntfy = only("/ntfy");
@@ -1307,6 +1322,44 @@ describe("a send connects to the address it checked (C1-07, spec 23.9)", () => {
       ),
     );
     expect(lark).toBe("Lark refused it: param invalid: incoming webhook access token invalid");
+  });
+
+  test("Google Chat's own answer is quoted without the address's key and token", async () => {
+    const fake = rebinding();
+    fake.answer(
+      Response.json({ error: { code: 400, message: `Bad token ${SECRET}` } }, { status: 400 }),
+    );
+    const chat = await reason(() =>
+      deliver(
+        fake.transport,
+        "google-chat",
+        {},
+        {
+          webhookUrl: `https://chat.googleapis.com/v1/spaces/AAA/messages?key=chat-key&token=${SECRET}`,
+        },
+        message,
+        { allowInternal: false },
+      ),
+    );
+    expect(chat).toStartWith("Google Chat answered 400: ");
+    expect(chat).toContain("Bad token …");
+    expect(chat).not.toContain(SECRET);
+  });
+
+  test("a name can't notify a whole Google Chat space", async () => {
+    const fake = rebinding();
+    fake.answer(Response.json({}));
+    await deliver(
+      fake.transport,
+      "google-chat",
+      {},
+      { webhookUrl: "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t" },
+      { ...message, title: "Deployed <users/all>" },
+      { allowInternal: false },
+    );
+    const body = String(fake.sent[0]?.init.body);
+    expect(body).toContain("Deployed");
+    expect(body).not.toContain("<users/all>");
   });
 
   test("email goes to the checked address, with the server's name kept for TLS", async () => {

@@ -85,7 +85,7 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 - A preview address for each open pull request, once you turn previews on
 - Build logs, live app logs, a terminal in the browser and request analytics
 - Scheduled tasks, with a log of every run
-- Alerts to Slack, Discord, Telegram, Microsoft Teams, email, your own webhook and six more
+- Alerts to Slack, Discord, Telegram, Microsoft Teams, email, your own webhook and seven more
 - A public status page for the services you pick
 - Projects that move to another workspace with their data, like a finished app that goes to its client
 - Roles and access policies, single sign on (OpenID Connect and SAML), SCIM and two factor sign in

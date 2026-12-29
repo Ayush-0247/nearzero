@@ -21,15 +21,16 @@ import {
 
 /** Channel fields and their checks (spec 15.2), events in words (15.1, 15.3). */
 
-describe("the 12 channel types", () => {
+describe("the 13 channel types", () => {
   test("each has its label and fields", () => {
-    expect(CHANNEL_TYPES).toHaveLength(12);
+    expect(CHANNEL_TYPES).toHaveLength(13);
     expect(CHANNEL_TYPES.map((type) => CHANNEL_TYPE_INFO[type].label)).toEqual([
       "Slack",
       "Telegram",
       "Discord",
       "Lark",
       "Microsoft Teams",
+      "Google Chat",
       "Email (SMTP)",
       "Resend",
       "Gotify",

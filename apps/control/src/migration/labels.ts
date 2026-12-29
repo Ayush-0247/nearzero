@@ -184,6 +184,8 @@ export const CHANNEL_FIELDS: Record<ChannelType, Record<string, string>> = {
   webhook: { URL: "url", Headers: "headers" },
   lark: { "Webhook URL": "webhookUrl" },
   teams: { "Webhook URL": "webhookUrl" },
+  // Newer than 0.1.x, so no bundle names it.
+  "google-chat": {},
 };
 
 /** 29a.6.12: "Nearzero backup" has no 1.0 event (spec 27). */

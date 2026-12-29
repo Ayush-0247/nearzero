@@ -117,6 +117,7 @@ const QUOTED_HOSTS = [
   "discordapp.com",
   "open.larksuite.com",
   "open.feishu.cn",
+  "chat.googleapis.com",
 ];
 
 function quotable(url: string, fixed: boolean): boolean {
@@ -168,6 +169,13 @@ function hostOf(url: string): string {
   }
 }
 
+/** A webhook address's query values: Google Chat's key and token, which an answer may repeat. */
+function queryValues(value: string): string[] {
+  return /^https?:/i.test(value) && URL.canParse(value)
+    ? [...new URL(value).searchParams.values()]
+    : [];
+}
+
 /** Removes every secret value from a reason before anyone sees it. */
 function scrub(reason: string, secrets: Fields): string {
   let out = reason;
@@ -175,7 +183,8 @@ function scrub(reason: string, secrets: Fields): string {
     const items = Array.isArray(value)
       ? value.map((item) => (typeof item === "string" ? item : (item as { value: string }).value))
       : [typeof value === "string" ? value : ""];
-    for (const item of items) if (item && item.length >= 4) out = out.split(item).join("…");
+    for (const item of items.flatMap((text) => [text, ...queryValues(text)]))
+      if (item && item.length >= 4) out = out.split(item).join("…");
   }
   return out;
 }
@@ -523,6 +532,30 @@ function teamsCard(message: NotificationMessage) {
   };
 }
 
+/**
+ * Text for a Google Chat message. Chat has no escape for "<", and "<users/all>" in a service or
+ * branch name would notify the whole space, so a zero-width space after it keeps it plain text.
+ */
+function googleChatText(value: string): string {
+  return value.replaceAll("<", "<\u200b");
+}
+
+/**
+ * Google Chat's own text formatting (its "Format messages" docs): *bold* for the title and the
+ * facts' labels, and <address|label> for the link and a deploy's log.
+ */
+function googleChatBody(message: NotificationMessage) {
+  const lines = [`*${googleChatText(message.title)}*`, googleChatText(message.summary)];
+  if (message.facts.length > 0) lines.push("");
+  for (const fact of message.facts) lines.push(`*${fact.label}:* ${googleChatText(fact.value)}`);
+  const links = message.link ? [message.link] : [];
+  if (isDeployMessage(message) && message.logUrl && message.logUrl !== message.link?.url)
+    links.push({ label: "Deployment logs", url: message.logUrl });
+  if (links.length > 0) lines.push("");
+  for (const link of links) lines.push(`<${link.url}|${link.label}>`);
+  return { text: lines.join("\n") };
+}
+
 const NTFY_TAGS = {
   success: "white_check_mark",
   failure: "x",
@@ -666,6 +699,16 @@ export async function deliver(
           str(secrets, "webhookUrl"),
           json(teamsCard(message)),
           JSON_HEADERS,
+          typed,
+        );
+        return;
+      case "google-chat":
+        await post(
+          transport,
+          provider,
+          str(secrets, "webhookUrl"),
+          json(googleChatBody(message)),
+          { "content-type": "application/json; charset=UTF-8" },
           typed,
         );
         return;
