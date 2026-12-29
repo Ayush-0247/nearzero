@@ -1,5 +1,5 @@
 /**
- * Notification channels and events (spec 15): the 12 channel types with their fields, the checks
+ * Notification channels and events (spec 15): the 13 channel types with their fields, the checks
  * each field gets (in the spec's words), which fields are secrets, and the events a channel can
  * subscribe to. Pure and browser-safe: the console renders its forms from these definitions and
  * the control plane checks with the same ones.
@@ -13,6 +13,7 @@ export const CHANNEL_TYPES = [
   "discord",
   "lark",
   "teams",
+  "google-chat",
   "email",
   "resend",
   "gotify",
@@ -152,6 +153,10 @@ export const CHANNEL_TYPE_INFO: Record<ChannelType, ChannelTypeInfo> = {
   teams: {
     label: "Microsoft Teams",
     fields: [webhookUrl("https://….webhook.office.com/…")],
+  },
+  "google-chat": {
+    label: "Google Chat",
+    fields: [webhookUrl("https://chat.googleapis.com/v1/spaces/…")],
   },
   email: {
     label: "Email (SMTP)",

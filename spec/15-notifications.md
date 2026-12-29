@@ -9,7 +9,7 @@ Settings → **Notifications** (50.13; "Channels" until 1.4.7), for people who c
 - **Add notification** (create rights), Edit (update rights), Delete (delete rights: "Delete X? It stops getting notifications. This can't be undone.").
 - Empty: "To send notifications, add at least one channel."
 
-## 15.2 Channel types (12)
+## 15.2 Channel types (13)
 
 | Type | Fields |
 | --- | --- |
@@ -18,6 +18,7 @@ Settings → **Notifications** (50.13; "Channels" until 1.4.7), for people who c
 | Discord | Webhook URL, Decoration (on by default) |
 | Lark | Webhook URL |
 | Microsoft Teams | Webhook URL |
+| Google Chat | Webhook URL |
 | Email (SMTP) | SMTP server, port (1 to 65535), user name, password, From address, To addresses (at least one, each valid) |
 | Resend | API key, From address, To addresses |
 | Gotify | Server URL, App token, Priority (1 to 10, default 5), Decoration |
@@ -26,7 +27,7 @@ Settings → **Notifications** (50.13; "Channels" until 1.4.7), for people who c
 | Pushover | User key, API token, Priority (−2 to 2, default 0); priority 2 adds Retry (at least 30 seconds) and Expire (1 to 10,800 seconds) |
 | Custom webhook | URL (POST, JSON body as in 15.4), Headers (rows) |
 
-Provider webhook URLs (Slack, Discord, Lark, Teams, Mattermost) are secrets; a custom webhook's URL is shown and its headers are secret. Email over SMTP uses TLS from the start on port 465 and STARTTLS when offered on other ports. Retries wait 15 seconds, 1 minute, then 4 minutes.
+Provider webhook URLs (Slack, Discord, Lark, Teams, Google Chat, Mattermost) are secrets; a custom webhook's URL is shown and its headers are secret. Email over SMTP uses TLS from the start on port 465 and STARTTLS when offered on other ports. Retries wait 15 seconds, 1 minute, then 4 minutes.
 
 - **Addresses are called exactly as typed** (31c G3-17): a custom webhook saved as "https://example.com/hook/" is shown with its slash and posted to "https://example.com/hook/", moved channels included. Only Gotify's and ntfy's server addresses, which Nearzero adds paths to, lose a trailing "/".
 - **Redirects aren't followed**, as they could lead to an address nobody checked (23.9). One is reported as such (31c G3-18): "Test failed: <host> answered with a redirect (301); use the final address", and the same reason in "Last delivery failed: …".
