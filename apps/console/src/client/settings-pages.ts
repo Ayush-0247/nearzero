@@ -4,6 +4,7 @@ import {
   dependencyNotice,
   needsProductionPhrase,
   productionPhraseMatches,
+  switchesOnText,
   unsavedText,
 } from "../lib/agent-policy-rules.ts";
 import {
@@ -139,6 +140,16 @@ function syncProduction(form: HTMLFormElement): void {
   const next = readSwitches(form);
   const phrase = form.querySelector<HTMLElement>("[data-production-phrase]");
   if (phrase) phrase.hidden = !needsProductionPhrase(saved, next);
+  // Each row says how many of its switches are on, also while it is closed.
+  for (const row of form.querySelectorAll<HTMLElement>("[data-agent-group]")) {
+    const switches = [...row.querySelectorAll<HTMLInputElement>("[data-agent-policy]")];
+    const count = row.querySelector<HTMLElement>("[data-agent-on]");
+    if (count)
+      count.textContent = switchesOnText(
+        switches.filter((input) => input.checked).length,
+        switches.length,
+      );
+  }
   const changed = changedSwitches(saved, next);
   const unchanged = Object.keys(changed).length === 0;
   const pending = form.querySelector<HTMLElement>("[data-agent-unsaved]");
@@ -154,9 +165,10 @@ function syncProduction(form: HTMLFormElement): void {
   if (save) save.disabled = unchanged;
 }
 
-/** The phrase is asked for on Production, also when Save was pressed with another group on show. */
-function showProductionGroup(): void {
-  document.getElementById("nz-agent-groups-tab-production")?.click();
+/** The phrase is asked for on Production's row, also when Save was pressed with it closed. */
+function openProduction(form: HTMLFormElement): void {
+  const row = form.querySelector<HTMLDetailsElement>('[data-agent-group="production"]');
+  if (row) row.open = true;
 }
 
 async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
@@ -169,7 +181,7 @@ async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
     const input = form.querySelector<HTMLInputElement>('[name="productionConfirmation"]');
     const value = input?.value ?? "";
     if (!productionPhraseMatches(value)) {
-      showProductionGroup();
+      openProduction(form);
       clearErrors(form);
       const slot = input?.closest("[data-field]")?.querySelector<HTMLElement>("[data-field-error]");
       if (input && slot) {
@@ -192,7 +204,7 @@ async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
     await refreshPage();
   } catch (error) {
     const problem = asApiError(error);
-    if (problem.field("productionConfirmation")) showProductionGroup();
+    if (problem.field("productionConfirmation")) openProduction(form);
     showErrors(form, problem);
   } finally {
     form.removeAttribute("data-busy");

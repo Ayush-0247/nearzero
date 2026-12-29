@@ -244,7 +244,7 @@ describe("connecting Gitea and importing a repository", () => {
     expect(await list.isVisible()).toBe(false);
     await branch.fill("main");
     await page.keyboard.press("Escape");
-    // "Overview" at the page's left edge, not over the form in the middle.
+    // The back arrow at the page's left edge, not over the form in the middle.
     const [back, form] = await Promise.all([
       page.locator(".nz-newapp-top a").first().boundingBox(),
       branch.boundingBox(),

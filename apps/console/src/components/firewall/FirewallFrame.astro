@@ -11,6 +11,7 @@ import {
   STRICT_DURATIONS,
 } from "../../lib/firewall.ts";
 import type { FirewallPage } from "../../lib/firewall-page.ts";
+import { PAGE_TEXTS } from "../../lib/page-texts.ts";
 import { dashboardPath, FIREWALL_SECTIONS } from "../../lib/routes.ts";
 import { relativeTime, sentenceTime } from "../../lib/time.ts";
 import NoAccessShell from "../settings/NoAccessShell.astro";
@@ -123,11 +124,11 @@ const canManageServers =
 
 {
   !page.allowed ? (
-    <NoAccessShell ctx={ctx} title="Firewall" active="firewall" />
+    <NoAccessShell ctx={ctx} title="Firewall" text={PAGE_TEXTS.firewall} active="firewall" />
   ) : (
     <AppShell ctx={ctx} title="Firewall" active="firewall">
       <div class="nz-fill nz-fw" data-fw-page data-fw-sample={page.sample ? "" : undefined}>
-        <PageHead title="Firewall" class="nz-fw-title">
+        <PageHead title="Firewall" text={PAGE_TEXTS.firewall} class="nz-fw-title">
           {server && state && (
             <form class="nz-fw-server-pick" method="get" action={sectionPath} data-filter-form>
               <label class="nz-fw-server-label" for="nz-fw-server">Server</label>
@@ -167,8 +168,8 @@ const canManageServers =
         </PageHead>
         {server && state ? (
           <>
-            <div class="nz-fw-head">
-              <LinkTabs label="Firewall sections" items={tabs} class="nz-fw-tabs" />
+            <div class="nz-tabline nz-fw-head">
+              <LinkTabs label="Firewall sections" items={tabs} />
               {status ? (
                 <p class="nz-fw-live" data-state={live}>
                   <span class="nz-fw-live-dot" aria-hidden="true"></span>

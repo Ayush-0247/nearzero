@@ -240,7 +240,7 @@
   }
 
   /* The content column. List and settings pages are built from strips (.nz-strip); everything
-     else sits in .nz-body with 12px padding. */
+     else sits in .nz-body, 20px in from the page's edges, as its heading and tabs are. */
   .nz-page {
     display: flex;
     flex-direction: column;
@@ -252,95 +252,108 @@
   .nz-body {
     flex: 1;
     min-width: 0;
-    padding: 12px;
+    padding: 20px var(--nz-page-inset);
   }
 
   .nz-body--flush {
     padding: 0;
   }
 
-  /* ---------- Strips (spec 21.10): title, toolbar, footer ---------- */
-  .nz-strip {
+  /* ---------- A page's heading (spec 67.1) ---------- */
+  /* The title with its actions across from it, a line on what the page is for, then the page's
+     parts as tabs over a hairline that runs the width of the page. */
+  .nz-pagehead {
+    min-width: 0;
+    padding: 20px var(--nz-page-inset) 0;
+  }
+
+  .nz-pagehead-line {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    min-height: 28px;
+  }
+
+  .nz-pagehead-name {
+    display: flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--nz-line);
-    background: var(--nz-panel);
   }
 
-  .nz-strip--title {
-    justify-content: space-between;
-  }
-
-  .nz-strip--title > :first-child {
+  .nz-pagehead-name > .nz-title {
+    flex: 0 1 auto;
     min-width: 0;
-  }
-
-  .nz-strip--title .nz-title {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* A project's Overview and Services: a 12px title in a 48px strip. */
-  .nz-strip--small {
-    min-height: 48px;
+  /* The ⓘ and a label beside the title sit close to it and never shrink. */
+  .nz-pagehead-name > :not(.nz-title) {
+    flex: none;
   }
 
-  /* Service pages: a 48px title strip. */
-  .nz-strip--service {
-    min-height: 48px;
+  /* The back arrow is on the title's line, its point level with the page's left edge. */
+  .nz-pagehead-name > .nz-back {
+    margin: 0 -4px 0 -8px;
   }
 
-  /* Settings: 65px strips with 20px by 16px padding. */
-  .nz-strip--settings {
-    min-height: 65px;
-    padding: 20px 16px;
-  }
-
-  /* The settings menu's own heading is 16px in every theme. */
-  .nz-title.nz-title--menu,
-  :root[data-theme="dusk"] .nz-title.nz-title--menu {
-    font-size: 16px;
-    line-height: 24px;
-    font-weight: 600;
-    letter-spacing: -0.4px;
-  }
-
-  /* The line is the title's; the tabs or the search under it draw no second one (spec 51.5). */
-  .nz-strip--tabs {
-    justify-content: space-between;
-    flex-wrap: wrap;
-  }
-
-  .nz-strip--tabs,
-  .nz-toolbar.nz-strip {
-    padding-bottom: 0;
-    border-bottom: 0;
-  }
-
-  /* The footer strip: "N total" and Previous / Next, pinned to the bottom of the window. */
-  .nz-strip--foot {
-    position: sticky;
-    bottom: 0;
-    z-index: 4;
-    justify-content: space-between;
-    margin-top: auto;
-    border-top: 1px solid var(--nz-line);
-    border-bottom: 0;
-    background: var(--nz-strip);
-    color: var(--nz-text);
+  .nz-pagehead-text {
+    max-width: 44rem;
+    margin-top: 2px;
+    color: var(--nz-text-dim);
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
   }
 
   .nz-page-actions {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 8px;
-    flex: none;
+  }
+
+  /* The page's parts (spec 67.2). What belongs to all of them (the firewall's state) is at the
+     right of the same line. */
+  .nz-tabline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+    margin: 14px var(--nz-page-inset) 0;
+    background: linear-gradient(var(--nz-line), var(--nz-line)) bottom / 100% 1px no-repeat;
+  }
+
+  .nz-tabline > .nz-tabs {
+    flex: 0 1 auto;
+    background: none;
+  }
+
+  /* ---------- A page's toolbar, when it is above the page's body ---------- */
+  .nz-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px var(--nz-page-inset);
+  }
+
+  .nz-toolbar.nz-strip {
+    padding: 20px var(--nz-page-inset) 0;
+  }
+
+  /* The settings menu's own heading is 16px in every theme, level with the page's. */
+  .nz-title.nz-title--menu,
+  :root[data-theme="dusk"] .nz-title.nz-title--menu {
+    font-size: 16px;
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.4px;
   }
 
   /* ---------- Primary navigation ---------- */
@@ -827,7 +840,7 @@
     white-space: nowrap;
   }
 
-  /* The toolbar strip: a search field that grows to fill the row, filters on the right. */
+  /* The toolbar strip: a small search at the left, filters at the right (spec 67.3). */
   .nz-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -840,8 +853,10 @@
   }
 
   .nz-toolbar-search {
-    flex: 1 1 16rem;
+    flex: 0 1 var(--nz-search-width);
+    width: var(--nz-search-width);
     min-width: 0;
+    margin-right: auto;
   }
 
   .nz-toolbar-filter {
@@ -854,26 +869,6 @@
     width: 60px;
   }
 
-  /* Servers: the tabs at the left of the toolbar strip, search and status at the right. */
-  .nz-servers-filter {
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
-    margin-left: auto;
-  }
-
-  .nz-servers-filter .nz-toolbar-search {
-    flex: 0 1 220px;
-  }
-
-  /* A toolbar that holds tabs and action buttons wraps buttons onto their own line. */
-  .nz-toolbar--tabs {
-    justify-content: space-between;
-  }
-
-  .nz-toolbar--tabs > .nz-tabs {
-    flex: 1 1 auto;
-  }
-
   /* ---------- A project's own menu, and its row of tabs below 1024px ---------- */
   .nz-subnav {
     display: none;
@@ -884,14 +879,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 36px;
-    padding: 8px;
-    border-bottom: 1px solid var(--nz-line);
+    padding: 20px 12px 6px;
   }
 
+  /* Level with the page's heading beside it. */
   .nz-column-title {
     font-size: 14px;
-    line-height: 20px;
+    line-height: 28px;
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -926,7 +920,9 @@
   }
 
   .nz-settings-heading {
+    flex: none;
     margin: 0;
+    padding: 20px 16px 6px;
   }
 
   .nz-settings-links {
@@ -957,7 +953,9 @@
   }
 
   /* In Dusk the settings menu's current entry is neutral, not blue. */
-  :root[data-theme="dusk"] .nz-settings-links .nz-nav-item[aria-current="page"] {
+  :root[data-theme="dusk"]
+    :is(.nz-settings-links, .nz-subnav-links)
+    .nz-nav-item[aria-current="page"] {
     background: var(--nz-hover);
     color: var(--nz-text);
   }
@@ -970,12 +968,21 @@
   }
 
   /* Every settings page fills its column the same way, so no block is narrower than the next
-     (spec 51.8); on very wide screens it stops where lines get too long to follow. */
+     (spec 51.8); on very wide screens it stops where lines get too long to follow, and so do the
+     heading's actions and the tabs' line. */
   .nz-settings-body {
     flex: 1;
     min-width: 0;
-    max-width: calc(1400px + 64px);
-    padding: 32px;
+    max-width: calc(1400px + 2 * var(--nz-page-inset));
+    padding: 20px var(--nz-page-inset) 32px;
+  }
+
+  .nz-settings-main > :is(.nz-pagehead, .nz-tabline) {
+    max-width: calc(1400px + 2 * var(--nz-page-inset));
+  }
+
+  .nz-settings-main > .nz-tabline {
+    max-width: 1400px;
   }
 
   /* A page with nothing in it yet (Backups, Notifications) has its words and button in the
@@ -984,38 +991,13 @@
     display: grid;
     align-content: center;
     max-width: none;
-    min-height: calc(100dvh - var(--nz-header-h) - 65px);
+    min-height: calc(100dvh - var(--nz-header-h) - 68px);
     padding-bottom: calc(32px + 12dvh);
   }
 
-  /* The page's title lines up with its body, 32px in, and what is at its right with the body's
-     right edge, also where a very wide screen is wider than the body gets. */
-  .nz-settings-main > .nz-strip--settings {
-    padding: 20px max(32px, calc(100% - 1400px - 32px)) 20px 32px;
-  }
-
-  /* A button in the title strip (Add Notification) is 26px against the title's 24px line: it
-     keeps the strip at 65px (48px on phones), level with the Settings strip beside it. */
-  .nz-settings-main > .nz-strip--settings > .nz-btn {
-    margin-block: -1px;
-  }
-
-  /* A page in parts has its switcher at the title's right (spec 61.2), 32px against the title's
-     24px line. Where the two don't fit side by side the switcher goes under the title. */
-  .nz-settings-main > .nz-strip--title:has(> .nz-tabs) {
-    flex-wrap: wrap;
-    row-gap: 16px;
-  }
-
-  .nz-settings-main > .nz-strip--title > .nz-tabs.nz-segmented {
-    flex: none;
-    margin-block: -4px;
-    align-self: center;
-  }
-
-  .nz-strip--title > .nz-segmented > .nz-tab {
-    justify-content: center;
-    white-space: nowrap;
+  /* Someone who may not see the parts has no tabs, and no line where they would be. */
+  .nz-settings-views:not(:has(*)) {
+    display: none;
   }
 
   .nz-section {
@@ -1085,11 +1067,28 @@
   }
 
   /* A project's menu becomes one strip of tabs above the content. */
+  /* A project's menu, in the row that Settings' menu becomes here. */
   .nz-subnav {
-    display: flex;
-    padding: 8px 12px;
+    display: block;
     border-bottom: 1px solid var(--nz-line);
     background: var(--nz-panel);
+  }
+
+  .nz-subnav-links {
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    padding: 8px 12px;
+    scrollbar-width: none;
+  }
+
+  .nz-subnav-links::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nz-subnav-links .nz-nav-item {
+    flex: none;
+    white-space: nowrap;
   }
 
   .nz-settings {
@@ -1105,7 +1104,7 @@
     border-bottom: 1px solid var(--nz-line);
   }
 
-  .nz-settings-nav > .nz-strip {
+  .nz-settings-nav > .nz-settings-heading {
     display: none;
   }
 
@@ -1132,14 +1131,6 @@
   .nz-settings-links .nz-nav-item {
     flex: none;
     white-space: nowrap;
-  }
-
-  .nz-settings-body {
-    padding: 16px;
-  }
-
-  .nz-settings-main > .nz-strip--settings {
-    padding: 16px;
   }
 }
 
@@ -1176,16 +1167,6 @@
     display: none;
   }
 
-  .nz-strip--settings {
-    min-height: 0;
-    padding: 16px;
-  }
-
-  /* A settings or Profile page's title strip is 48px on phones (54px with Dusk's serif). */
-  .nz-settings-main > .nz-strip--settings {
-    padding: 12px 16px;
-  }
-
   /* List pages: the search gets its own row and the filters share the next. */
   .nz-toolbar.nz-strip {
     flex-wrap: wrap;
@@ -1198,24 +1179,6 @@
   .nz-toolbar-filter {
     flex: 1 1 0;
     width: auto;
-  }
-
-  .nz-toolbar--tabs > .nz-tabs {
-    flex: 1 1 100%;
-  }
-
-  .nz-servers-filter {
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-  }
-
-  /* A service page: its tabs take the whole row. */
-  .nz-service-bar > .nz-service-tabs {
-    flex: 1 1 100%;
-  }
-
-  .nz-servers-filter .nz-toolbar-search {
-    flex: 1 1 100%;
   }
 
   /* Phone tables drop less important columns instead of scrolling sideways. */

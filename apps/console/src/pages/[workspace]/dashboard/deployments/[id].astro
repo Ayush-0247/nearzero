@@ -8,6 +8,7 @@ import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
 import Menu from "../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../components/ui/MenuItem.astro";
+import PageHead from "../../../../components/ui/PageHead.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import Time from "../../../../components/ui/Time.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
@@ -122,14 +123,13 @@ function triggerLabel(trigger: string): string {
       </div>
     ) : (
       <div class="nz-fill nz-deployment-page" data-deployment-detail={deployment.id} data-deploy-watch={open ? "" : undefined}>
-        <div class="nz-strip nz-strip--service nz-service-head">
-          <div class="nz-service-title">
-            <a href={list} class="nz-back" aria-label="Back to deployments" title="Back to deployments">
-              <Icon name="chevron-left" />
-            </a>
-            <h1 class="nz-title nz-title--service" title={deployment.service.name}>{deployment.service.name}</h1>
-          </div>
-          <div class="nz-service-actions">
+        <PageHead
+          title={deployment.service.name}
+          text={`One deploy to ${deployment.environment.name}: how it went, what it ran and its log.`}
+          back={{ href: list, label: "Back to deployments" }}
+          class="nz-service-head"
+          actionsClass="nz-service-actions"
+        >
             {serviceHref && <Button variant="outline" href={serviceHref}>{openLabel}</Button>}
             {(deployment.can.redeploy || deployment.can.rollback || deployment.can.cancel) && (
               <>
@@ -184,8 +184,7 @@ function triggerLabel(trigger: string): string {
                 </Menu>
               </>
             )}
-          </div>
-        </div>
+        </PageHead>
 
         {paused && (
           <PushDeploysPaused serviceId={paused.serviceId} canResume={paused.canResume} />

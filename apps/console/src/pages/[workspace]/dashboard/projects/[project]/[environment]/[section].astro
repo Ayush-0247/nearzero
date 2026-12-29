@@ -18,10 +18,12 @@ import PageHead from "../../../../../../components/ui/PageHead.astro";
 import ServiceLogo from "../../../../../../components/ui/ServiceLogo.astro";
 import VariablesPanel from "../../../../../../components/variables/VariablesPanel.astro";
 import ProjectLayout from "../../../../../../layouts/ProjectLayout.astro";
+import { unlessGone } from "../../../../../../lib/api-error.ts";
 import type { EnvironmentVariablesView, ServiceView } from "../../../../../../lib/data/index.ts";
 import { liveUrl } from "../../../../../../lib/deploys.ts";
 import { canvasHostname, shownAddresses } from "../../../../../../lib/domains.ts";
 import { dashboardContext } from "../../../../../../lib/page.ts";
+import { environmentTexts } from "../../../../../../lib/page-texts.ts";
 import { loadProjectPage } from "../../../../../../lib/project-page.ts";
 import {
   inServiceOrder,
@@ -37,6 +39,7 @@ import {
   PROJECT_SECTION_LABELS,
   projectLogsViews,
   projectPath,
+  projectsPath,
   type ServiceTab,
   servicePath,
 } from "../../../../../../lib/routes.ts";
@@ -55,13 +58,16 @@ const section = Astro.params.section;
 if (!isProjectSection(section))
   return Astro.redirect(projectPath(slug, project.id, environment.id));
 
-const [{ list: services, canCreate }, targets, templates] = await Promise.all([
-  ctx.data.services(environment.id),
+const [found, targets, templates] = await Promise.all([
+  unlessGone(ctx.data.services(environment.id)),
   section === "variables" || section === "logs" ? Promise.resolve([]) : ctx.data.targets(),
   section === "overview" && environment.can.createService ? ctx.data.templates() : [],
 ]);
 const variables: EnvironmentVariablesView | null =
-  section === "variables" ? await ctx.data.environmentVariables(environment.id) : null;
+  section === "variables" ? await unlessGone(ctx.data.environmentVariables(environment.id)) : null;
+// Deleted while the page was loading.
+if (!found || (section === "variables" && !variables)) return Astro.redirect(projectsPath(slug));
+const { list: services, canCreate } = found;
 
 const hrefFor = (service: ServiceView, tab: ServiceTab = "overview") =>
   servicePath(slug, project.id, environment.id, service.id, tab);
@@ -103,6 +109,7 @@ const serviceBase = `${dashboardPath(slug, `projects/${encodeURIComponent(projec
 const servicesPath = projectPath(slug, project.id, environment.id, "services");
 const titles = PROJECT_SECTION_LABELS;
 const logs = projectLogsViews(ctx.access);
+const texts = environmentTexts(environment.name);
 // Shown literally: how to use a shared variable inside another value.
 const envVar = ["$", "{{environment.NAME}}"].join("");
 ---
@@ -111,7 +118,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
   {
     section === "overview" && (
       <>
-        <PageHead title="Overview" size="small">
+        <PageHead title="Overview" text={texts.overview}>
           {canCreate && (
             <>
               <Button
@@ -196,13 +203,13 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
     section === "services" && (
       <>
         {services.some((service) => service.can.delete) ? (
-          <PageHead title="Services" size="small">
+          <PageHead title="Services" text={texts.services}>
             <Button variant="outline" data-select-toggle aria-controls="nz-services" aria-pressed="false">
               <span data-select-label>Select</span>
             </Button>
           </PageHead>
         ) : (
-          <PageHead title="Services" size="small" />
+          <PageHead title="Services" text={texts.services} />
         )}
         <div class="nz-body">
         {services.length === 0 ? (
@@ -235,7 +242,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
   {
     section === "variables" && variables && (
       <>
-        <PageHead title="Shared variables" info={`Every service in ${environment.name} gets these on each deploy. Other environments have their own.`} />
+        <PageHead title="Shared variables" text={texts.variables} info="Other environments have their own." />
         <div class="nz-body">
         {!variables.readable ? (
           <EmptyState title="No access" text={variables.message} />

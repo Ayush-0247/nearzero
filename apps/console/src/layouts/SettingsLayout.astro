@@ -1,7 +1,8 @@
 ---
-import InfoTip from "../components/ui/InfoTip.astro";
+import PageHead from "../components/ui/PageHead.astro";
 import { usesGitAccounts } from "../lib/git-providers.ts";
 import type { DashboardContext } from "../lib/page.ts";
+import { settingsText } from "../lib/page-texts.ts";
 import {
   SETTINGS_ENTRIES,
   SETTINGS_GROUPS,
@@ -12,8 +13,9 @@ import {
 import AppShell from "./AppShell.astro";
 
 /**
- * The settings hub (spec 18.1, 21.10): a 216px column headed "Settings" in its own 65px strip,
- * then the entries in groups (60.8); beside it the current page's own 65px title strip and a body padded 32px.
+ * The settings hub (spec 18.1, 21.10): a 216px column headed "Settings", then the entries in
+ * groups (60.8); beside it the current page, which starts as every other page does (67.1): its
+ * heading, one line on what it is for, and its parts as underlined tabs (the `views` slot).
  * Profile is an entry too (spec 51.8), at its own address. Below 1024px the links become one
  * sideways-scrolling row with the current one centred (spec 21.8).
  */
@@ -23,13 +25,15 @@ interface Props {
   current: SettingsKey;
   /** A page title other than the entry's label (Backups is titled "Backup destinations"). */
   title?: string;
-  /** What the page is for, behind an ⓘ beside its title (spec 50.16). */
+  /** The line under the title, when it isn't the entry's own (lib/page-texts.ts). */
+  text?: string;
+  /** What more there is to know, behind an ⓘ beside its title (spec 50.16). */
   info?: string;
   /** The sidebar item to highlight (Settings, or nothing for Profile). */
   active?: "settings" | "profile";
 }
 
-const { ctx, current, title, info, active = "settings" } = Astro.props;
+const { ctx, current, title, text, info, active = "settings" } = Astro.props;
 // Entries are hidden when the person can't use them (spec 18.1). Members who can't connect Git
 // accounts still see Git providers when one is shared with them (spec 16.1).
 const allowed = settingsVisibility({ ...ctx.access, usesGitAccounts: await usesGitAccounts(ctx) });
@@ -44,9 +48,7 @@ const heading = title ?? entry?.label ?? "Settings";
 <AppShell ctx={ctx} title={heading} active={active}>
   <div class="nz-settings">
     <nav class="nz-settings-nav" aria-label="Settings">
-      <div class="nz-strip nz-strip--settings">
-        <p class="nz-title nz-title--menu">Settings</p>
-      </div>
+      <p class="nz-title nz-title--menu nz-settings-heading">Settings</p>
       <div class="nz-settings-links" data-scroll-current>
         {
           groups.map((group, index) => (
@@ -73,19 +75,14 @@ const heading = title ?? entry?.label ?? "Settings";
       </div>
     </nav>
     <div class="nz-settings-main">
-      <div class="nz-strip nz-strip--settings nz-strip--title">
-        {
-          info ? (
-            <span class="nz-with-tip">
-              <h1 class="nz-title">{heading}</h1>
-              <InfoTip label={`About ${heading}`} text={info} />
-            </span>
-          ) : (
-            <h1 class="nz-title">{heading}</h1>
-          )
-        }
+      <PageHead title={heading} text={text ?? settingsText(current, ctx.workspace.name)} info={info}>
         <slot name="actions" />
-      </div>
+      </PageHead>
+      {Astro.slots.has("views") && (
+        <div class="nz-tabline nz-settings-views">
+          <slot name="views" />
+        </div>
+      )}
       <div class="nz-settings-body">
         <slot />
       </div>

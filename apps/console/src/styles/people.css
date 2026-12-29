@@ -365,7 +365,7 @@
     gap: 6px;
   }
 
-  /* A list's heading with what acts on it across from it: the filter and Add user for the
+  /* A list's heading with what acts on it across from it: Add user for the
      members, whether they are emailed for the invitations (spec 61.3). */
   .nz-people-head {
     display: flex;
@@ -381,22 +381,8 @@
     flex: 1 1 auto;
   }
 
-  .nz-people-head > .nz-toolbar-search {
-    flex: 0 1 18rem;
-  }
-
   .nz-people-problem {
     margin-bottom: 8px;
-  }
-
-  @media (max-width: 639.98px) {
-    .nz-people-head > .nz-people-heading {
-      flex-basis: 100%;
-    }
-
-    .nz-people-head > .nz-toolbar-search {
-      flex: 1 1 0;
-    }
   }
 
   /* Member and invitation avatars: a light square with bold dark initials. */
@@ -410,6 +396,19 @@
 
   /* Section headings with a small grey count, 28px below the section before them. The no-match
      line's own 12px padding counts toward those. */
+  /* Phones: the filter has the line under the heading and its button. */
+  @media (max-width: 639.98px) {
+    .nz-people-head > .nz-bar-search {
+      flex: 1 1 100%;
+      order: 1;
+    }
+
+    .nz-people-head > .nz-email-strip {
+      flex: 1 1 100%;
+      justify-content: space-between;
+    }
+  }
+
   .nz-people-heading {
     display: flex;
     align-items: center;
@@ -1003,50 +1002,12 @@
     flex: 1 1 14rem;
   }
 
-  /* Agent policies (spec 19.9, 21.10, 61.4): one group's card at a time, its rows with the switch
-     across from the label, a red Production heading, and Save changes at the bottom left with
-     what waits or when it was last saved beside it. */
+  /* Agent policies (spec 19.9, 67.5): a row per group, as Roles has them, each with its switches
+     across from their names, and Save changes at the bottom left with what waits or when it was
+     last saved beside it. */
   .nz-agent-policies {
     display: flex;
     flex-direction: column;
-  }
-
-  .nz-agent-group {
-    padding: 14px 20px 2px;
-  }
-
-  .nz-agent-group-title {
-    margin: 0 0 4px;
-    font-size: 13px;
-    line-height: 18px;
-    font-weight: 600;
-  }
-
-  .nz-agent-group-title--danger {
-    color: var(--nz-danger-text);
-  }
-
-  /* 5px under the heading (its own 4px margin collapses into this one). */
-  .nz-agent-group .nz-switch-row {
-    align-items: flex-start;
-    padding: 10px 0;
-  }
-
-  .nz-agent-group .nz-switch-list > .nz-switch-row:first-child {
-    padding-top: 7px;
-  }
-
-  /* Production stands further from its one row than the other headings do. */
-  .nz-agent-group.nz-production > .nz-switch-row {
-    padding-top: 13px;
-  }
-
-  .nz-agent-group .nz-switch {
-    margin-top: 0;
-  }
-
-  .nz-agent-group .nz-switch-label {
-    font-weight: 500;
   }
 
   .nz-save-bar.nz-agent-save {
@@ -1086,10 +1047,6 @@
   }
 
   .nz-switch-list > .nz-switch-row:first-child {
-    padding-top: 0;
-  }
-
-  .nz-production > .nz-switch-row {
     padding-top: 0;
   }
 
@@ -1179,10 +1136,6 @@
   .nz-result-field > :first-child,
   .nz-result-plain {
     grid-column: 1 / -1;
-  }
-
-  .nz-email-strip-actions {
-    width: 100%;
   }
 
   .nz-choice-extra,

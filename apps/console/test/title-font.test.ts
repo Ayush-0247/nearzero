@@ -25,7 +25,6 @@ describe("titles", () => {
       ["status-page.css", ".nz-statuspage-title"],
       ["agent.css", ".nz-greeting"],
       ["profile.css", ".nz-account-title"],
-      ["projects.css", ".nz-newapp-title"],
       ["compose.css", ".nz-cs-title"],
     ] as const) {
       const rule = css[file]?.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";

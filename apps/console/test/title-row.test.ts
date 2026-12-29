@@ -25,11 +25,11 @@ function between(text: string, start: string, end: string): string {
 }
 
 describe("a service page's title row (spec 21.15)", () => {
-  const title = between(header, 'class="nz-strip nz-strip--service', "{\n  tabs.length > 1");
+  const title = between(header, "<PageHead\n", "{\n  tabs.length > 1");
   const tabs = between(header, "tabs.length > 1 && (", "<PendingChanges");
 
-  test("the actions sit in the title strip and the tabs strip holds only the tabs", () => {
-    expect(title).toContain('class="nz-service-actions"');
+  test("the actions sit on the title's line and the tabs' line holds only the tabs", () => {
+    expect(title).toContain('actionsClass="nz-service-actions"');
     for (const action of [
       "actions.primary",
       "actions.redeploy",
@@ -122,13 +122,23 @@ describe("white switchers (spec 21.15)", () => {
     expect(light).toContain("--nz-switch-fill: var(--nz-accent-tint);");
   });
 
-  test("tabs and segmented parts use the switch colors", () => {
-    expect(between(components, '.nz-tab[aria-selected="true"],', "}")).toContain(
-      "background: var(--nz-switch-fill);",
+  test("a small switch uses the switch colors; a page's tabs are words with a line under the open one (67.2)", () => {
+    const chosen = between(
+      components,
+      '.nz-segmented > :is(.nz-segment[aria-selected="true"], .nz-tab[aria-selected="true"]) {',
+      "}",
     );
-    expect(
-      between(components, '.nz-segmented > .nz-segment[aria-selected="true"] {', "}"),
-    ).toContain("color: var(--nz-switch-text);");
+    expect(chosen).toContain("background: var(--nz-switch-fill);");
+    expect(chosen).toContain("color: var(--nz-switch-text);");
+    const tab = between(components, '\n  .nz-tab[aria-selected="true"],', "}");
+    expect(tab).toContain("color: var(--nz-text);");
+    expect(tab).not.toContain("background");
+    expect(between(components, ".nz-tabs:not(.nz-segmented) > .nz-tab:is(", "\n  }")).toContain(
+      "background: var(--nz-tab-line);",
+    );
+    expect(tokens).toMatch(
+      /--nz-tab-line: linear-gradient\([^;]*transparent,[^;]*var\(--nz-accent\)/,
+    );
   });
 
   test("a chosen part's count reads on the white fill, links included", () => {
@@ -140,23 +150,23 @@ describe("white switchers (spec 21.15)", () => {
     );
     expect(segmented).toContain("background: var(--nz-switch-count-fill);");
     expect(segmented).toContain("color: var(--nz-switch-count-text);");
-    expect(components.replace(/\s+/g, " ")).toContain(
-      '.nz-tabs .nz-tab:is([aria-selected="true"], [aria-current="page"]) .nz-count { color: var(--nz-switch-count-text); }',
-    );
     expect(components).not.toMatch(
       /\n {2}\.nz-tab:is\(\[aria-selected="true"\], \[aria-current="page"\]\) \.nz-count/,
     );
   });
 
-  test("while the white highlight slides, labels stay readable and Compose's text tabs have none", () => {
+  test("while a switch's white highlight slides, its labels stay readable; a page's tabs slide their line", () => {
     const gliding = between(
       motion,
-      ':root[data-tone="dark"] .nz-tabs[data-gliding] > .nz-tab {',
+      ':root[data-tone="dark"] .nz-segmented[data-gliding] > .nz-tab {',
       "}",
     );
     expect(gliding).toContain("mix-blend-mode: difference;");
     expect(gliding).toContain("transition: none;");
-    expect(motion).toContain(".nz-cs-tabs .nz-tab-glider {\n    display: none;");
+    expect(between(motion, "\n  .nz-tab-glider {", "}")).toContain("var(--nz-tab-line) bottom");
+    expect(between(motion, ".nz-segmented > .nz-tab-glider {", "}")).toContain(
+      "background: var(--nz-switch-fill);",
+    );
   });
 });
 
@@ -171,11 +181,13 @@ describe("unfinished pages and the Firewall's Server dropdown (spec 21.15, 37)",
 
   test("Server is a labelled dropdown in the title row, however many servers there are", () => {
     const frame = read("components/firewall/FirewallFrame.astro");
-    const title = between(frame, '<PageHead title="Firewall" class="nz-fw-title">', "</PageHead>");
+    const title = between(frame, '<PageHead title="Firewall"', "</PageHead>");
     expect(title).toContain('<label class="nz-fw-server-label" for="nz-fw-server">Server</label>');
     expect(title).toContain('id="nz-fw-server"');
     expect(title).toContain("Strict mode");
-    expect(between(frame, '<div class="nz-fw-head">', "</div>")).not.toContain("<select");
+    expect(between(frame, '<div class="nz-tabline nz-fw-head">', "</div>")).not.toContain(
+      "<select",
+    );
     expect(frame).not.toContain("nz-fw-servers");
     expect(frame).not.toContain("data-few");
   });

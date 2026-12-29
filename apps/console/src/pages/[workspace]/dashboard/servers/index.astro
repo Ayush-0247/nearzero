@@ -19,6 +19,7 @@ import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { ServerRecord } from "../../../../lib/data/index.ts";
 import { dashboardContext, isManager } from "../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../lib/page-texts.ts";
 import { offersHost } from "../../../../lib/projects.ts";
 import {
   dashboardPath,
@@ -105,11 +106,11 @@ const tabs = [
 ---
 
 {!allowed ? (
-  <NoAccessShell ctx={ctx} title="Servers" />
+  <NoAccessShell ctx={ctx} title="Servers" text={PAGE_TEXTS.servers} />
 ) : (
 <AppShell ctx={ctx} title={title} active="servers">
   <div class="nz-fill" data-servers-page>
-    <PageHead title={title}>
+    <PageHead title={title} text={tab === "ssh-keys" ? PAGE_TEXTS.sshKeys : PAGE_TEXTS.servers}>
       {tab === "servers" && canManageServers && !problem && (
         <Button variant="primary" data-dialog-open="nz-server-add">Add server</Button>
       )}
@@ -117,15 +118,13 @@ const tabs = [
         <Button variant="primary" data-dialog-open="nz-ssh-key-add">Add SSH key</Button>
       )}
     </PageHead>
-    <div class="nz-strip nz-strip--tabs nz-servers-tools">
-      {tabs.length > 1 && <LinkTabs label="Servers sections" items={tabs} />}
+    {tabs.length > 1 && <div class="nz-tabline"><LinkTabs label="Servers sections" items={tabs} /></div>}
       {tab === "servers" && !problem && (
-        <form class="nz-toolbar nz-servers-filter" method="get" action={base} data-filter-form data-search-open={q ? "true" : undefined}>
-          <label class="nz-toolbar-search nz-search-reveal">
+        <form class="nz-strip nz-toolbar nz-servers-filter" method="get" action={base} data-filter-form>
+          <label class="nz-toolbar-search">
             <span class="nz-visually-hidden">Search servers</span>
             <input type="search" name="q" class="nz-input nz-input--search" placeholder="Search..." title="Search by name, address, description or user" value={q} autocomplete="off" />
           </label>
-          <Button variant="icon" icon="search" label="Search servers" class="nz-search-toggle" data-search-toggle aria-expanded={q ? "true" : "false"} />
           <label class="nz-select-wrap nz-toolbar-filter nz-native-select">
             <span class="nz-visually-hidden">Status</span>
             <select class="nz-select nz-select--toolbar" name="status" aria-label="Status" data-default="all">
@@ -135,7 +134,6 @@ const tabs = [
           </label>
         </form>
       )}
-    </div>
 
     {
       tab === "servers" &&

@@ -77,11 +77,11 @@ These change the look in 19.4 and 21.10 for the chat only. The rest of the conso
 
 ## 35.3 The Analytics filters (rewritten 2026-12-14)
 
-Since [66](66-restore-and-quieter-pages.md) 66.15 the switch between Overview and Requests is on this line too, small and to the right of the search, and on phones the search shares its line with it.
+Since [67](67-one-layout-for-every-page.md) 67.3 Overview and Requests are the page's tabs, and the line under them has the time at the left, then a small search and Filters at the right, also on phones.
 
 The owner found the filters wrapping over three lines at a 1000px window and asked for one line: the time and dates under one dropdown with a custom choice, Refresh as an icon, the rest under a Filters dropdown, and a way to clear the filters.
 
-- **Title row:** "Analytics" with "Recording requests" (or "Request logging is off") on the left; on the right "Last refreshed 1:42 PM" in small grey text (32.33), Refresh and Settings.
+- **Title row:** "Analytics" on the left, with words beside it only when something is wrong ([67](67-one-layout-for-every-page.md) 67.4); on the right "Last refreshed 1:42 PM" in small grey text (32.33), Refresh and Settings.
   - Refresh is an outlined icon-only button with the refresh arrow. Its name is "Refresh"; "Last refreshed …" is its description and its hover text ("Refresh", then "Last refreshed 1:42 PM · 3 min ago" on a second line), kept current with the text. The arrow turns while the page is read again.
 - **One line under it**, left to right; it never wraps from 640px up:
   - **The host or path search** ("Filter by host or path…"), taking the room left. Enter applies it (`q`).

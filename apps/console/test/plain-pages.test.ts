@@ -65,14 +65,14 @@ describe("a section is a card with an edge (66.14)", () => {
     }
   });
 
-  test("Deployments, Tasks, SSH keys and Requests run edge to edge", () => {
+  test("Deployments, Tasks and Requests fill a card, with its pages at the bottom", () => {
     for (const page of [
       "pages/[workspace]/dashboard/deployments/index.astro",
       "pages/[workspace]/dashboard/tasks/index.astro",
-      "components/servers/SshKeys.astro",
       "components/logs/VisitsTable.astro",
     ]) {
       expect(read(page)).toContain("nz-table-wrap--flush");
+      expect(read(page)).toMatch(/class="nz-card nz-[a-z-]*card/);
     }
   });
 });
@@ -108,9 +108,9 @@ describe("what explains a page waits behind an ⓘ (66.15)", () => {
 
   test("Analytics has one toolbar line and says its state in words only when something is wrong", () => {
     const page = read("pages/[workspace]/dashboard/analytics/index.astro");
-    expect(page).toContain('class="nz-segmented nz-segmented--small nz-analytics-views"');
-    expect(page).toContain(
-      '<span class="nz-visually-hidden">{ANALYTICS_MESSAGES.recording}</span>',
-    );
+    expect(page.match(/class="nz-view-bar/g)).toHaveLength(1);
+    // No dot and no words while requests are recorded (67.4).
+    expect(page).not.toContain("ANALYTICS_MESSAGES.recording");
+    expect(page).toContain("{!(page.recording.enabled && page.recording.runnerOnline) && (");
   });
 });

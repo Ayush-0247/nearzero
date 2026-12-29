@@ -97,24 +97,24 @@ const now = new Date();
     </AppShell>
   ) : (
     <ProjectLayout page={page} section="service" title={`Preview #${preview.number} · ${service.name}`}>
-      <div class="nz-strip nz-strip--service nz-service-head nz-service-strip nz-pv-detail-head">
-        <div class="nz-service-title">
-          <a href={previewsHref} class="nz-back" aria-label="Back to previews" title="Back to previews">
-            <Icon name="chevron-left" />
-          </a>
-          <h1 class="nz-title nz-title--service nz-pv-heading">
-            <a href={previewsHref} class="nz-pv-heading-app">{service.name}</a>
-            <span class="nz-pv-heading-sep" aria-hidden="true">/</span>
-            <span class="nz-pv-heading-name">Preview #{preview.number}</span>
-          </h1>
-          <StatusPill status={status.pill} label={status.label} kind="deploy" />
-        </div>
+      <PageHead
+        title={`${service.name} / Preview #${preview.number}`}
+        text={`A copy of ${service.name} with the changes of pull request #${preview.number}.`}
+        back={{ href: previewsHref, label: "Back to previews" }}
+        class="nz-service-head nz-pv-detail-head"
+        actionsClass="nz-service-actions"
+      >
+        <span slot="title" class="nz-pv-heading">
+          <a href={previewsHref} class="nz-pv-heading-app">{service.name}</a>
+          <span class="nz-pv-heading-sep" aria-hidden="true">/</span>
+          <span class="nz-pv-heading-name">Preview #{preview.number}</span>
+        </span>
+        <StatusPill slot="after-title" status={status.pill} label={status.label} kind="deploy" />
         {canRedeploy && (
           <form id="nz-preview-redeploy" hidden data-api={`POST /services/{app}/previews/${preview.number}/redeploy`} data-api-toast={`Deploying the preview of #${preview.number}.`}>
             <input type="hidden" name="app" value={service.id} />
           </form>
         )}
-        <div class="nz-service-actions">
           {live ? (
             <Button variant="primary" href={url} target="_blank" rel="noopener noreferrer">Visit</Button>
           ) : (
@@ -149,8 +149,7 @@ const now = new Date();
               </Menu>
             </>
           )}
-        </div>
-      </div>
+      </PageHead>
 
       <div class="nz-body nz-service-body">
         <div class="nz-stack">

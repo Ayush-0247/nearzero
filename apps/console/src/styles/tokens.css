@@ -10,6 +10,9 @@
 :root {
   color-scheme: light;
 
+  /* How wide a search over a list is, the same on every page (spec 67.3). */
+  --nz-search-width: 240px;
+
   --nz-page: #f3f4f6;
   --nz-raised: #ffffff;
   --nz-muted: #f7f7f8;
@@ -62,7 +65,17 @@
   --nz-header: color-mix(in srgb, var(--nz-raised) 92%, transparent);
   --nz-header-blur: 4px;
   /* The header row and the first panel line: 42px plus the panels' 1px top hairline. */
+  /* The open tab's underline: the accent, fading out at both ends. */
+  --nz-tab-line: linear-gradient(
+    90deg,
+    transparent,
+    var(--nz-accent) 16%,
+    var(--nz-accent) 84%,
+    transparent
+  );
   --nz-header-h: 43px;
+  /* How far a page's heading, tabs and content are from its edges (spec 67.1). */
+  --nz-page-inset: 20px;
   /* The primary sidebar and the rail, each with its 1px right hairline. */
   --nz-nav-w: 273px;
   --nz-rail-w: 53px;
@@ -275,4 +288,11 @@
   --nz-font-ui: "Geist Variable", var(--nz-font-system);
   --nz-font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --nz-font-small: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Phones have less room at the sides. */
+@media (max-width: 639.98px) {
+  :root {
+    --nz-page-inset: 12px;
+  }
 }

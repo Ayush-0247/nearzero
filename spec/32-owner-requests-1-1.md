@@ -467,7 +467,7 @@ This changes 10.3, 10.4, 15.1 and 16.1 where they differ. The look rules of 21 a
   - The highlight slides to the chosen part over 180ms, and the content fades from one part to the other.
   - With reduced motion, nothing moves.
 - **Keyboard.** The switcher is a tab list: arrow keys move between parts, and focus shows.
-- **Phones (375px).** The two parts share the width, and their labels never wrap or get cut off.
+- **Phones (375px).** Their labels never wrap or get cut off. (The two parts are the page's tabs since [67](67-one-layout-for-every-page.md) 67.2.)
 - **Empty parts** say so in one line:
   - Custom domains: "No custom domains yet. Use Add domain to connect one you own."
   - Automatic hostnames: "No app has an automatic hostname yet."

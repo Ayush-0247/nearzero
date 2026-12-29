@@ -5,7 +5,6 @@ import MoveProjectDialog from "../components/projects/MoveProjectDialog.astro";
 import StarNote from "../components/projects/StarNote.astro";
 import type { Crumbs } from "../components/shell/Header.astro";
 import Button from "../components/ui/Button.astro";
-import LinkTabs from "../components/ui/LinkTabs.astro";
 import type { ProjectPage } from "../lib/project-page.ts";
 import {
   dashboardPath,
@@ -118,7 +117,13 @@ const items = sections.map((item) => ({
   {
     menu && section !== "service" && (
       <div slot="subnav" class="nz-subnav">
-        <LinkTabs label="Project sections" items={items} class="w-full" />
+        <nav class="nz-subnav-links" aria-label="Project sections">
+          {items.map((item) => (
+            <a href={item.href} class="nz-nav-item" aria-current={item.current ? "page" : undefined}>
+              {item.label}
+            </a>
+          ))}
+        </nav>
       </div>
     )
   }

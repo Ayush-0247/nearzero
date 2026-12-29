@@ -79,7 +79,8 @@ function dialog(id: string): HTMLDialogElement | null {
 // ---------- People filter and tabs
 
 function filterPeople(input: HTMLInputElement): void {
-  const root = input.closest<HTMLElement>("[data-people]");
+  // The filter is across from the members' heading (spec 67.3).
+  const root = document.querySelector<HTMLElement>("[data-people]");
   if (!root) return;
   const query = input.value.trim().toLowerCase();
   let shown = 0;

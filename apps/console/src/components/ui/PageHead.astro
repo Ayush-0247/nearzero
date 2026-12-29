@@ -3,49 +3,48 @@ import Icon from "./Icon.astro";
 import InfoTip from "./InfoTip.astro";
 
 /**
- * A page's title strip (spec 21.10): the title at the left, the main actions at the right,
- * vertically centred, with a hairline below. `size="small"` is the 12px title a project's
- * Overview and Services use; `info` is what the page is for, behind an ⓘ beside the title
- * (spec 50.16); `back` is the page it was opened from, as a service's title has it.
+ * A page's heading (spec 67.1), the same on every page: the title with the page's main actions
+ * across from it, one line on what the page is for under it, and nothing drawn around them. The
+ * page's parts, when it has any, come next as underlined tabs in a `.nz-tabline`.
+ *
+ * `back` is the page it was opened from: its arrow is on the title's own line. `info` is what
+ * more there is to know, behind an ⓘ beside the title. The `title` slot replaces the title's
+ * plain text (a preview's names its app), `after-title` sits beside it.
  */
 interface Props {
   title: string;
+  text?: string;
   info?: string;
-  size?: "page" | "small";
   back?: { href: string; label: string };
   class?: string;
+  actionsClass?: string;
 }
 
-const { title, info, size = "page", back, class: className } = Astro.props;
+const { title, text, info, back, class: className, actionsClass } = Astro.props;
 const actions = Astro.slots.has("default");
 ---
 
-<div class:list={["nz-strip nz-strip--title", size === "small" && "nz-strip--small", className]}>
-  <div class:list={["min-w-0", back && "nz-service-title"]}>
+<header class:list={["nz-pagehead", className]}>
+  <div class="nz-pagehead-line">
+    <div class="nz-pagehead-name">
+      {
+        back && (
+          <a href={back.href} class="nz-back" aria-label={back.label} title={back.label}>
+            <Icon name="chevron-left" />
+          </a>
+        )
+      }
+      <h1 class="nz-title" title={title}><slot name="title">{title}</slot></h1>
+      {info && <InfoTip label={`About ${title}`} text={info} />}
+      <slot name="after-title" />
+    </div>
     {
-      back && (
-        <a href={back.href} class="nz-back" aria-label={back.label} title={back.label}>
-          <Icon name="chevron-left" />
-        </a>
+      actions && (
+        <div class:list={["nz-page-actions", actionsClass]}>
+          <slot />
+        </div>
       )
     }
-    {
-      info ? (
-        <span class="nz-with-tip">
-          <h1 class:list={["nz-title", size === "small" && "nz-title--small"]} title={title}>{title}</h1>
-          <InfoTip label={`About ${title}`} text={info} />
-        </span>
-      ) : (
-        <h1 class:list={["nz-title", size === "small" && "nz-title--small"]} title={title}>{title}</h1>
-      )
-    }
-    <slot name="after-title" />
   </div>
-  {
-    actions && (
-      <div class="nz-page-actions">
-        <slot />
-      </div>
-    )
-  }
-</div>
+  {text && <p class="nz-pagehead-text">{text}</p>}
+</header>

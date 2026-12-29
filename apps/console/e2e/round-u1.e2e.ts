@@ -1234,7 +1234,7 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
         await target.locator(`[data-auto-row="${ids.edge}"] summary`).click();
         await target.locator(`[data-auto-row="${ids.mirror}"] summary`).click();
         found.push(...(await phoneProblems(target, `${theme} Domains`, "[data-automatic-card]")));
-        // The switcher above it (spec 32.26): two parts sharing the width evenly, each label and
+        // The page's tabs above it (spec 32.26, 67.2): two parts, tall enough to tap, each label and
         // count on one line, nothing cut off.
         found.push(
           ...(await phoneProblems(target, `${theme} Domains switcher`, "[data-hostname-views]")),
@@ -1251,14 +1251,9 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
               };
             }),
           );
-        const [first, second] = segments;
         if (
           segments.length !== 2 ||
-          !first ||
-          !second ||
-          Math.abs(first.width - second.width) > 1 ||
-          first.width + second.width < 330 ||
-          segments.some((segment) => segment.height !== 26 || !segment.fits)
+          segments.some((segment) => segment.height !== 34 || !segment.fits)
         )
           found.push(`${theme} Domains: the switcher's parts are ${JSON.stringify(segments)}`);
         const fields = await target

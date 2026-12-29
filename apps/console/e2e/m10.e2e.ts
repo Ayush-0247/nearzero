@@ -505,7 +505,7 @@ describe("M10 through the console", () => {
     // The Requests view keeps the filter: only the twelve 5xx requests.
     await Promise.all([
       page.waitForURL((url) => url.searchParams.get("view") === "requests"),
-      page.locator(".nz-analytics-views a", { hasText: "Requests" }).click(),
+      page.locator(".nz-tabline a", { hasText: "Requests" }).click(),
     ]);
     expect(new URL(page.url()).searchParams.getAll("status")).toEqual(["5xx"]);
     await page.locator("tbody.nz-visit").first().waitFor();

@@ -207,7 +207,7 @@ describe("the way to a first deployment", () => {
     await page.locator("#nz-template-name").fill("Monitor");
     await page.locator("#nz-template-create").getByRole("button", { name: "Deploy" }).click();
     await page.locator("[data-compose-page]").waitFor({ timeout: 30_000 });
-    expect(await page.locator("#nz-compose-title").textContent()).toBe("Monitor");
+    expect(await page.locator(".nz-service-head h1").textContent()).toBe("Monitor");
     await page.getByRole("button", { name: "About Monitor" }).click();
     await page
       .locator("[data-infotip-bubble]", { hasText: "administrator account" })

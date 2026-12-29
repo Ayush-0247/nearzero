@@ -74,7 +74,7 @@ const keepServer = server && server.id !== servers[0]?.id ? server.id : undefine
     <div class="nz-body nz-fw-body">
       {counts && reached !== null ? (
         <section class="nz-fw-traffic" aria-labelledby="nz-fw-traffic-title">
-          <div class="nz-fw-section-head">
+          <div class="nz-fw-section-head nz-fw-section-head--views">
             <h2 class="nz-fw-section-title" id="nz-fw-traffic-title">Traffic in {rangeText}</h2>
             <nav class="nz-segmented nz-range-group" aria-label="Range">
               {FIREWALL_RANGES.map((item) => (

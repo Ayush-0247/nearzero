@@ -16,10 +16,12 @@ import Button from "../../../../../../components/ui/Button.astro";
 import Field from "../../../../../../components/ui/Field.astro";
 import FormError from "../../../../../../components/ui/FormError.astro";
 import Icon from "../../../../../../components/ui/Icon.astro";
+import PageHead from "../../../../../../components/ui/PageHead.astro";
 import ProjectLayout from "../../../../../../layouts/ProjectLayout.astro";
 import { connectPath, PROVIDER_ORDER, withProvider } from "../../../../../../lib/git-providers.ts";
 import { GIT_URL_MESSAGE } from "../../../../../../lib/new-application.ts";
 import { dashboardContext } from "../../../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../../../lib/page-texts.ts";
 import { loadProjectPage } from "../../../../../../lib/project-page.ts";
 import { offersHost, serverChoices } from "../../../../../../lib/projects.ts";
 import { dashboardPath, projectPath, settingsPath } from "../../../../../../lib/routes.ts";
@@ -76,15 +78,13 @@ const canDeploy = environment.can.deployNewService !== false;
     data-environment-id={environment.id}
     data-service-base={serviceBase}
   >
-    <div class="nz-newapp-top">
-      <a class="nz-newapp-back" href={overview}><Icon name="arrow-left" size={12} />Overview</a>
-      <h1 class="nz-newapp-title">Create a new application</h1>
+    <PageHead title="New application" text={PAGE_TEXTS.newApplication} back={{ href: overview, label: "Back to Overview" }} class="nz-newapp-top">
       <label class="nz-newapp-mode" for="nz-app-without-git" data-app-mode>
         <input type="checkbox" id="nz-app-without-git" class="nz-newapp-mode-input" autocomplete="off" checked={fromImage} data-app-without-git />
         <span class="nz-newapp-mode-off">Create without Git</span>
         <span class="nz-newapp-mode-on">Create from Git</span>
       </label>
-    </div>
+    </PageHead>
 
     <BuildPanel />
 

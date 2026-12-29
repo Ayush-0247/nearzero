@@ -17,6 +17,7 @@ import LogsPanel from "../../../../../../../../components/services/LogsPanel.ast
 import ServiceHeader from "../../../../../../../../components/services/ServiceHeader.astro";
 import ServiceVariables from "../../../../../../../../components/services/ServiceVariables.astro";
 import ProjectLayout from "../../../../../../../../layouts/ProjectLayout.astro";
+import { unlessGone } from "../../../../../../../../lib/api-error.ts";
 import { dashboardContext } from "../../../../../../../../lib/page.ts";
 import { hasPreviews, loadPreviews, usedSlots } from "../../../../../../../../lib/previews.ts";
 import { loadProjectPage, loadService } from "../../../../../../../../lib/project-page.ts";
@@ -69,8 +70,8 @@ const routable = isRoutable(service);
 const database = isDatabase(service);
 const overview = tab === "overview";
 // Previews (spec 33.1): the tab counts the ones holding a slot while previews are on.
-const [variables, server, hostnames, deployments, connection, webhook, sshKeys, previews] =
-  await Promise.all([
+const loaded = await unlessGone(
+  Promise.all([
     needsVariables
       ? // On the Previews tab they only offer names for "Not shared": the tab works without them.
         tab === "previews" && service.kind !== "compose"
@@ -96,7 +97,11 @@ const [variables, server, hostnames, deployments, connection, webhook, sshKeys, 
       ? ctx.data.sshKeys().catch(() => null)
       : Promise.resolve(null),
     tabs.includes("previews") ? loadPreviews(ctx.data, service, Astro.url) : Promise.resolve(null),
-  ]);
+  ]),
+);
+// Deleted while the page was loading: back to the project's services, as for one already gone.
+if (!loaded) return Astro.redirect(servicesHref);
+const [variables, server, hostnames, deployments, connection, webhook, sshKeys, previews] = loaded;
 // The Advanced tab's "Volume of another app" (31b G2-08).
 const shareable =
   tab === "advanced" && service.kind === "application" && service.can.configure
@@ -136,6 +141,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         backHref={servicesHref}
         hostnames={hostnames}
         canGenerate={suggestion?.available === true}
+        current={tab}
         tabs={items}
       />
     )
@@ -152,6 +158,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         workspace={slug}
         sharedHref={sharedHref}
         afterDelete={servicesHref}
+        backHref={servicesHref}
         canManageDestinations={canManageDestinations}
         canOpenDomains={canOpenDomains}
         hostnames={hostnames}

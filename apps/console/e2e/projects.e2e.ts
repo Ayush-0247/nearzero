@@ -54,7 +54,7 @@ function watch(target: Page): void {
   target.on("pageerror", (error) => problems.push(`script error: ${error.message}`));
   target.on("console", (message) => {
     if (message.type() === "error" && !/status of (4\d\d)/.test(message.text())) {
-      problems.push(`console error: ${message.text()}`);
+      problems.push(`console error: ${message.text()} ${message.location().url}`.trim());
     }
   });
 }

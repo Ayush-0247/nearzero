@@ -1,0 +1,27 @@
+---
+import { HOSTNAME_VIEWS, type HostnameViewId } from "../../lib/domains.ts";
+import PartTabs from "../ui/PartTabs.astro";
+
+/**
+ * The two parts of Domains with a platform domain (spec 32.26, 67.2): Custom domains and Automatic
+ * hostnames, each with its total. Their panels are in HostnamesTab; both are rendered, so
+ * switching needs no load, and the choice lives in the address as `view` (client/domains-page.ts).
+ */
+interface Props {
+  counts: Record<HostnameViewId, number>;
+  view: HostnameViewId;
+  /** The page's tabs are its sections already (DNS zones is one): a small switch on the toolbar. */
+  small?: boolean;
+}
+
+const { counts, view, small = false } = Astro.props;
+---
+
+<PartTabs
+  id="nz-hostname-views"
+  label="Which hostnames"
+  tabs={HOSTNAME_VIEWS.map((part) => ({ id: part.id, label: part.label, count: counts[part.id] }))}
+  selected={view}
+  class={small ? "nz-segmented nz-segmented--small nz-bar-start" : undefined}
+  data-hostname-views
+/>

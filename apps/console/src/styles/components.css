@@ -974,13 +974,16 @@
     }
   }
 
-  /* ---------- Tabs ---------- */
+  /* ---------- Tabs (spec 67.2) ---------- */
+  /* Words over a hairline as wide as the page, the open part underlined in the accent, the line
+     fading out at both of its ends. */
   .nz-tabs {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     gap: 2px;
     min-width: 0;
     max-width: 100%;
+    background: linear-gradient(var(--nz-line), var(--nz-line)) bottom / 100% 1px no-repeat;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -989,19 +992,15 @@
     display: none;
   }
 
-  .nz-tabs--lined {
-    padding-bottom: 2px;
-  }
-
-  /* Pill tabs: 24px, 4px by 8px, 12px weight 500 (spec 21.10). */
   .nz-tab {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     flex: none;
-    padding: 4px 8px;
+    height: 34px;
+    padding: 0 12px;
     border: 0;
-    border-radius: 6px;
     background: transparent;
     color: var(--nz-text-dim);
     font: inherit;
@@ -1014,27 +1013,31 @@
 
   .nz-tab:hover {
     color: var(--nz-text);
-    background: var(--nz-hover);
   }
 
   /* The strip scrolls sideways, so a ring outside the tab would be cut: it sits inside. */
   .nz-tab:focus-visible {
+    border-radius: 6px;
     outline-offset: -2px;
   }
 
   .nz-tab[aria-selected="true"],
   .nz-tab[aria-current="page"] {
-    background: var(--nz-switch-fill);
-    color: var(--nz-switch-text);
+    color: var(--nz-text);
+  }
+
+  .nz-tabs:not(.nz-segmented) > .nz-tab:is([aria-selected="true"], [aria-current="page"])::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: var(--nz-tab-line);
+    content: "";
   }
 
   .nz-tab .nz-count {
     color: var(--nz-text-faint);
-  }
-
-  /* A chosen tab's count reads on the switch's fill. */
-  .nz-tabs .nz-tab:is([aria-selected="true"], [aria-current="page"]) .nz-count {
-    color: var(--nz-switch-count-text);
   }
 
   /* Text on one line, cut with "…" (components/ui/Glide.astro, spec 61.7). In a table its cell
@@ -1070,6 +1073,8 @@
   .nz-segmented > .nz-segment {
     justify-content: center;
     gap: 6px;
+    height: 26px;
+    padding: 4px 8px;
     border: 1px solid transparent;
     border-radius: 4px;
   }
@@ -1080,10 +1085,52 @@
     padding: 1px;
   }
 
-  .nz-segmented--small > .nz-tab {
+  .nz-segmented--small > .nz-tab,
+  .nz-segmented--small > .nz-segment {
     height: 22px;
     padding-inline: 10px;
     border-radius: 4px;
+  }
+
+  /* The parts of a switcher made of links are centred too. */
+  .nz-segmented > .nz-tab {
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  /* The line under a page's tabs (spec 67.3): what the page shows (a switch, the time) at the
+     left; a small search and the filters at the right, all as tall as a button. */
+  .nz-view-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-view-bar[hidden] {
+    display: none;
+  }
+
+  /* As far above what it is for as it is below the tabs, on every page: the blocks of a page are
+     12px apart already. */
+  :is(.nz-view-bar, .nz-projects-toolbar, .nz-deploys-filters, .nz-hostnames-tools) {
+    margin-bottom: 8px;
+  }
+
+  .nz-bar-start {
+    margin-right: auto;
+  }
+
+  .nz-bar-start ~ .nz-toolbar-search {
+    margin-right: 0;
+  }
+
+  /* Every search over a list or page is this small, and gives way before the line wraps. */
+  .nz-bar-search {
+    flex: 0 1 var(--nz-search-width);
+    width: var(--nz-search-width);
+    min-width: 6rem;
   }
 
   .nz-segmented > .nz-segment:hover {
@@ -1091,7 +1138,7 @@
     color: var(--nz-text);
   }
 
-  .nz-segmented > .nz-segment[aria-selected="true"] {
+  .nz-segmented > :is(.nz-segment[aria-selected="true"], .nz-tab[aria-selected="true"]) {
     background: var(--nz-switch-fill);
     color: var(--nz-switch-text);
   }
@@ -1117,11 +1164,30 @@
     color: var(--nz-switch-count-text);
   }
 
+  /* Phones: the switcher takes the first line, as tall as a finger needs, and the search and the
+     rest share the next. */
   @media (max-width: 639.98px) {
     .nz-tabs.nz-segmented {
       display: grid;
       align-self: stretch;
       width: 100%;
+    }
+
+    .nz-tabs.nz-segmented.nz-segmented--small {
+      height: 32px;
+      padding: 2px;
+    }
+
+    .nz-segmented--small > .nz-tab {
+      height: 26px;
+    }
+
+    .nz-view-bar {
+      flex-wrap: wrap;
+    }
+
+    .nz-bar-search {
+      flex: 1 1 0;
     }
   }
 

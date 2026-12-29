@@ -941,6 +941,30 @@
     cursor: pointer;
   }
 
+  .nz-access-steps > summary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    list-style: none;
+  }
+
+  .nz-access-steps > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-access-steps > summary > svg {
+    flex: none;
+    transition: transform 120ms ease;
+  }
+
+  .nz-access-steps[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+
+  .nz-access-steps > summary:hover {
+    color: var(--nz-text);
+  }
+
   .nz-access-steps[open] summary {
     margin-bottom: 6px;
   }

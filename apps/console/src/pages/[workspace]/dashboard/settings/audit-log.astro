@@ -92,7 +92,7 @@ const kept = AUDIT_RETENTION_CHOICES.find((choice) => choice.days === view?.rete
 const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
 ---
 
-<SettingsLayout ctx={ctx} current="audit-log" info={`Who did what in ${ctx.workspace.name}, when, and from which address. Events can\'t be edited or removed by hand.`}>
+<SettingsLayout ctx={ctx} current="audit-log" info="Events can't be edited or removed by hand.">
   <Fragment slot="actions">
     {
       view && view.events.length > 0 && (

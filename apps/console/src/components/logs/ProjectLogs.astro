@@ -17,6 +17,7 @@ import type {
 } from "../../lib/data/index.ts";
 import { chartHtml } from "../../lib/line-chart.ts";
 import type { DashboardContext } from "../../lib/page.ts";
+import { environmentTexts } from "../../lib/page-texts.ts";
 import { isRoutable } from "../../lib/projects.ts";
 import { projectLogsViews, projectPath } from "../../lib/routes.ts";
 import { knownTimeZone } from "../../lib/time.ts";
@@ -216,6 +217,13 @@ const inPanel = [
   host ? `Host: ${host}` : null,
   country ? `Country: ${optionText(country)}` : null,
 ].filter((item): item is string => item !== null);
+// The page's two parts, as tabs under its heading (spec 67.2).
+const views = can.requests
+  ? [
+      { label: "Requests", href: viewHref("requests"), current: view === "requests" },
+      { label: "App output", href: viewHref("output"), current: view === "output" },
+    ]
+  : [];
 // "Last refreshed 1:42 PM" beside Refresh; the browser redraws it in its own time zone.
 const refreshedText = page
   ? lastRefreshedText(
@@ -226,33 +234,28 @@ const refreshedText = page
   : "";
 ---
 
-<PageHead title="Logs" class="nz-logs-head">
-  {can.requests && (
-    <LinkTabs
-      label="Logs view"
-      class="nz-segmented nz-logs-views"
-      items={[
-        { label: "Requests", href: viewHref("requests"), current: view === "requests" },
-        { label: "App output", href: viewHref("output"), current: view === "output" },
-      ]}
-    />
+<PageHead title="Logs" text={environmentTexts(environment.name).logs}>
+  {view === "requests" && page && (
+    <span class="nz-refresh">
+      <span class="nz-analytics-refreshed" id="nz-logs-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt}>{refreshedText}</span>
+      <Button variant="icon" icon="refresh" label="Refresh" title={`Refresh\n${refreshedText}`} aria-describedby="nz-logs-refreshed" data-analytics-refresh />
+    </span>
   )}
 </PageHead>
+{views.length > 0 && <div class="nz-tabline"><LinkTabs label="Logs view" items={views} /></div>}
 <div class="nz-body nz-logs" data-analytics-page data-project-logs>
   {view === "requests" ? (
     !page ? (
+      <>
       <EmptyState title="Could not load the requests" text={failed ? "The request log can't be read right now. Try again in a moment." : "Try refreshing."}>
         <Button variant="outline" icon="refresh" href={Astro.url.pathname + Astro.url.search}>Refresh</Button>
       </EmptyState>
+      </>
     ) : (
       <>
         <form class="nz-analytics-filters nz-logs-filters" method="get" action={base} data-analytics-filters data-logs-requests>
-          <div class="nz-filter-row nz-logs-toolbar">
-            <label class="nz-analytics-search nz-logs-search">
-              <span class="nz-visually-hidden">{host ? "Path" : "Search hosts and paths"}</span>
-              <input type="search" name="q" class="nz-input nz-input--filled" placeholder={host ? "Path, like /checkout" : "Search hosts and paths…"} value={search} autocomplete="off" />
-            </label>
-            <label class="nz-logs-select nz-logs-range">
+          <div class="nz-view-bar nz-logs-toolbar">
+            <label class="nz-logs-select nz-logs-range nz-bar-start">
               <span class="nz-visually-hidden">Range</span>
               <span class="nz-select-wrap">
                 <select name="range" class="nz-select nz-select--toolbar" data-analytics-auto>
@@ -262,6 +265,10 @@ const refreshedText = page
                 </select>
                 <Icon name="chevron-down" />
               </span>
+            </label>
+            <label class="nz-bar-search nz-logs-search">
+              <span class="nz-visually-hidden">{host ? "Path" : "Search hosts and paths"}</span>
+              <input type="search" name="q" class="nz-input nz-input--filled" placeholder={host ? "Path, like /checkout" : "Search hosts and paths…"} value={search} autocomplete="off" />
             </label>
             <Button
               variant="outline"
@@ -276,8 +283,6 @@ const refreshedText = page
               Filters
               {inPanel.length > 0 && <span class="nz-an-count">{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>}
             </Button>
-            <Button variant="icon" icon="refresh" label="Refresh" title={`Refresh\n${refreshedText}`} aria-describedby="nz-logs-refreshed" data-analytics-refresh />
-            <span class="nz-analytics-refreshed" id="nz-logs-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt}>{refreshedText}</span>
             {(inPanel.length > 0 || search || range !== "24h") && (
               <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>
             )}
@@ -378,12 +383,14 @@ const refreshedText = page
       </>
     )
   ) : !outputService ? (
-    <EmptyState title="No services yet" text={`Services you add to ${environment.name} show their output here.`} />
+    <>
+      <EmptyState title="No services yet" text={`Services you add to ${environment.name} show their output here.`} />
+    </>
   ) : (
     <div class="nz-logs-output">
-      <form class="nz-filter-row" method="get" action={base} data-analytics-filters>
+      <form class="nz-view-bar" method="get" action={base} data-analytics-filters>
         <input type="hidden" name="view" value="output" />
-        <label class="nz-logs-select nz-logs-pick-service">
+        <label class="nz-logs-select nz-logs-pick-service nz-bar-start">
           <span class="nz-label nz-logs-pick-label">Service</span>
           <span class="nz-select-wrap">
             <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto>

@@ -730,29 +730,6 @@
   }
 
   /* ---------- Service pages ---------- */
-  /* The service page's strips (spec 21.10): the title strip and a project's Overview and
-     Services strips are 48px above their hairline. */
-  .nz-strip.nz-service-strip,
-  .nz-strip.nz-strip--small {
-    min-height: 49px;
-  }
-
-  .nz-service-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
-  .nz-service-title .nz-title {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   /* The back arrow is an icon button: no fill, hover only brightens it (spec 21.13). */
   .nz-back {
     display: inline-grid;
@@ -773,14 +750,6 @@
     height: 12px;
   }
 
-  .nz-service-bar {
-    gap: 8px 12px;
-  }
-
-  .nz-service-tabs {
-    flex: 0 1 auto;
-  }
-
   /* A page's actions sit in its title row, at the right (spec 21.15); the title gives way. */
   .nz-service-actions {
     display: flex;
@@ -788,7 +757,6 @@
     flex-wrap: nowrap;
     align-items: center;
     gap: 6px;
-    margin-left: auto;
   }
 
   /* The title row's ⋯ menu (spec 42.1): every action but Visit, the same on every width, with a
@@ -1521,59 +1489,22 @@
   /* The new-application page (spec 21.10, 62.8): a top row the page's whole width, with
      "← Overview" at its left edge, the centred title and "Create without Git" at its right; the
      provider step is a centred 350px column. */
+  /* The heading is the page's own, in the same place as every other page's. */
   .nz-new-app.nz-body {
-    padding: 0 16px 24px;
+    padding: 0 var(--nz-page-inset) 24px;
   }
 
-  .nz-newapp-top {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 12px;
-    min-height: 62px;
-    padding-top: 2px;
+  .nz-newapp-top.nz-pagehead {
+    margin: 0 calc(-1 * var(--nz-page-inset));
   }
 
-  /* On a phone the two links share a line and the title has the next one to itself. */
-  @media (max-width: 639.98px) {
-    .nz-newapp-top {
-      grid-template-columns: 1fr auto;
-      gap: 8px 12px;
-      padding: 14px 0 6px;
-    }
-
-    .nz-newapp-title {
-      grid-row: 2;
-      grid-column: 1 / -1;
-    }
-  }
-
-  .nz-newapp-back {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    justify-self: start;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-newapp-back:hover,
   .nz-newapp-mode:hover {
     color: var(--nz-text);
-  }
-
-  .nz-newapp-title {
-    font-family: var(--nz-font-title);
-    font-size: 17px;
-    line-height: 24px;
-    font-weight: 600;
-    letter-spacing: -0.2px;
-    text-align: center;
   }
 
   /* "Create without Git": a text link over its own (invisible) checkbox. */
   .nz-newapp-mode {
     position: relative;
-    justify-self: end;
     color: var(--nz-text-dim);
     cursor: pointer;
   }
@@ -1608,7 +1539,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: calc(100dvh - var(--nz-header-h) - 62px - 24px);
+    min-height: calc(100dvh - var(--nz-header-h) - 68px - 24px);
   }
 
   .nz-newapp-git:has(> [data-step="provider"]:not([hidden])) .nz-stepper {

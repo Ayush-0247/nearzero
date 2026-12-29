@@ -63,7 +63,7 @@ function editFill(provider: GitProviderView): string {
 }
 ---
 
-<SettingsLayout ctx={ctx} current="git-providers" info="Where your code comes from. Tokens and keys are stored encrypted and never shown again, to people or to the Agent.">
+<SettingsLayout ctx={ctx} current="git-providers" info="Tokens and keys are stored encrypted and never shown again, to people or to the Agent.">
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} />

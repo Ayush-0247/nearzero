@@ -596,8 +596,7 @@ html[data-navigating] [data-shell] {
   .nz-tab-glider {
     position: absolute;
     z-index: 0;
-    border-radius: 6px;
-    background: var(--nz-switch-fill);
+    background: var(--nz-tab-line) bottom / 100% 2px no-repeat;
     transform-origin: 0 0;
     pointer-events: none;
     transition: transform 180ms ease-out;
@@ -614,6 +613,10 @@ html[data-navigating] [data-shell] {
     border-bottom-color: transparent;
   }
 
+  .nz-tabs[data-gliding] > .nz-tab::after {
+    display: none;
+  }
+
   /* The glider carries the highlight: the old tab's own fill doesn't fade out under it, nor the
      new tab's fade in once it is gone, so the highlight never shows twice or dips at the end. */
   .nz-tabs[data-gliding] > .nz-tab,
@@ -624,6 +627,7 @@ html[data-navigating] [data-shell] {
   /* The segmented switcher's highlight is its 4px-cornered pill (spec 32.26). */
   .nz-segmented > .nz-tab-glider {
     border-radius: 4px;
+    background: var(--nz-switch-fill);
   }
 
   /* Dark and Dusk: the white highlight passes under the labels as it slides, so while it moves
@@ -631,19 +635,19 @@ html[data-navigating] [data-shell] {
      chosen tab keeps a light label (and the plain count) until the slide ends, then takes its
      own white fill and black label in the same frame, with no fade, so no label ever shows black
      on black or white on white (spec 21.15). */
-  :root[data-tone="dark"] .nz-tabs[data-gliding] > .nz-tab {
+  :root[data-tone="dark"] .nz-segmented[data-gliding] > .nz-tab {
     mix-blend-mode: difference;
     transition: none;
   }
 
   :root[data-tone="dark"]
-    .nz-tabs[data-gliding]
+    .nz-segmented[data-gliding]
     > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
     color: var(--nz-text);
   }
 
   :root[data-tone="dark"]
-    .nz-tabs[data-gliding]
+    .nz-segmented[data-gliding]
     > .nz-tab:is([aria-selected="true"], [aria-current="page"])
     .nz-count {
     color: var(--nz-text-faint);
@@ -659,11 +663,6 @@ html[data-navigating] [data-shell] {
 
   :root[data-tone="dark"] .nz-tabs > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
     transition: none;
-  }
-
-  /* Compose's Source tabs are text tabs with no fill: nothing slides under them. */
-  .nz-cs-tabs .nz-tab-glider {
-    display: none;
   }
 
   /* Text cut to its line glides past and back while it is pointed at (spec 51.7, 61.7). */

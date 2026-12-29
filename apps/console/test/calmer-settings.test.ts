@@ -1,18 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_POLICIES } from "@nearzero/shared/browser";
-import { AGENT_GROUP_TABS, unsavedText } from "../src/lib/agent-policy-rules.ts";
+import { AGENT_GROUP_ROWS, switchesOnText, unsavedText } from "../src/lib/agent-policy-rules.ts";
 import { glideSeconds } from "../src/lib/glide.ts";
 import { sentenceTime } from "../src/lib/time.ts";
 
 /** One part of a page at a time, one line per name, and dates that read in a sentence (spec 61). */
 
-describe("Agent policies, a group at a time (spec 61.4)", () => {
-  test("every group of switches has a tab", () => {
+describe("Agent policies, a row per group (spec 61.4, 67.5)", () => {
+  test("every group of switches has a row", () => {
     const groups = new Set(Object.values(AGENT_POLICIES).map((policy) => policy.group));
-    expect(new Set(Object.keys(AGENT_GROUP_TABS))).toEqual(groups as Set<string>);
+    expect(new Set(Object.keys(AGENT_GROUP_ROWS))).toEqual(groups as Set<string>);
   });
 
-  test("the warning names each group with a change, in the order of the tabs", () => {
+  test("the warning names each group with a change, in the order of the rows", () => {
     const inGroup = (group: string) =>
       Object.entries(AGENT_POLICIES)
         .filter(([, policy]) => policy.group === group)
@@ -23,6 +23,18 @@ describe("Agent policies, a group at a time (spec 61.4)", () => {
     expect(unsavedText(changed("Production", "Apps and services", "Projects"))).toBe(
       "Unsaved changes in Projects, Apps and Production.",
     );
+  });
+});
+
+describe("what a closed row says about its switches (spec 67.5)", () => {
+  test.each([
+    [0, 3, "Off"],
+    [2, 3, "2 of 3 on"],
+    [3, 3, "All on"],
+    [0, 1, "Off"],
+    [1, 1, "On"],
+  ])("%i of %i", (on, total, text) => {
+    expect(switchesOnText(on, total)).toBe(text);
   });
 });
 

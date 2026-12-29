@@ -511,8 +511,8 @@ async function openFilters(page: Page): Promise<void> {
 }
 
 /**
- * The toolbar (spec 35.3): what each control says (the search as "search"), whether they share
- * one line, and on phones whether the search has a line of its own above the buttons.
+ * The toolbar (spec 35.3, 67.3): what each control says (the search as "search"), and whether they
+ * share one line inside the window.
  */
 async function toolbarGeometry(page: Page) {
   return page.evaluate(() => {
@@ -526,19 +526,15 @@ async function toolbarGeometry(page: Page) {
         element.getBoundingClientRect().width > 0,
     );
     const boxes = parts.map((element) => element.getBoundingClientRect());
-    const buttons = boxes.filter((_, index) => parts[index]?.matches(".nz-btn"));
     const middle = (box: DOMRect) => box.top + box.height / 2;
     const level = (list: DOMRect[]) =>
       list.every((box) => Math.abs(middle(box) - middle(list[0] as DOMRect)) < 1);
-    const searchBox = search.getBoundingClientRect();
     const heights = boxes.map((box) => box.height);
     return {
       names: parts.map((element) =>
         element === search ? "search" : (element.textContent ?? "").replace(/\s+/g, " ").trim(),
       ),
       oneLine: level(boxes),
-      buttonsOneLine: level(buttons),
-      searchAbove: buttons.every((box) => box.top >= searchBox.bottom - 0.5),
       sameHeight: Math.max(...heights) - Math.min(...heights) <= 1,
       inside: boxes.every((box) => box.left >= -0.5 && box.right <= window.innerWidth + 0.5),
     };
@@ -668,19 +664,16 @@ describe("countries in the request log (spec 32.20)", () => {
             shown: true,
             inside: true,
           });
-        // The toolbar (spec 35.3, 66.15): the search, the small view switch, the time button and
-        // Filters on one line; on phones the switch stays beside the search and the buttons share
-        // the next.
+        // The toolbar (spec 35.3, 67.3): the time at the left, the search and Filters at the
+        // right, on one line.
         const toolbar = await toolbarGeometry(page);
         expect(toolbar.names, where).toEqual([
-          "search",
-          "OverviewRequests",
           expect.stringMatching(/^Time range: ?Last 24 hours$/),
+          "search",
           "Filters",
         ]);
         expect(toolbar.inside && toolbar.sameHeight, where).toBe(true);
-        if (width >= 640) expect(toolbar.oneLine, where).toBe(true);
-        else expect(toolbar.searchAbove && toolbar.buttonsOneLine, where).toBe(true);
+        expect(toolbar.oneLine, where).toBe(true);
         // The filter, in the Filters panel: every country in the range, compact like every
         // other control.
         await page.evaluate(() => window.scrollTo(0, 0));
@@ -730,14 +723,12 @@ describe("countries in the request log (spec 32.20)", () => {
         await page.keyboard.press("Escape");
         const narrowedBar = await toolbarGeometry(page);
         expect(narrowedBar.names, where).toEqual([
-          "search",
-          "OverviewRequests",
           expect.stringMatching(/^Time range: ?Last 24 hours$/),
+          "search",
           expect.stringMatching(/^Filters ?1 in use$/),
           "Clear filters",
         ]);
         if (width >= 640) expect(narrowedBar.oneLine, where).toBe(true);
-        else expect(narrowedBar.searchAbove && narrowedBar.buttonsOneLine, where).toBe(true);
         expect(narrowedBar.inside, where).toBe(true);
         const narrowed = await measureTable(page);
         expect(narrowed.spills, `${where} filtered`).toEqual([]);
@@ -792,7 +783,7 @@ describe("countries in the request log (spec 32.20)", () => {
       // The filter applies to both views: the Requests view keeps it (spec 21.14).
       await Promise.all([
         page.waitForURL((url) => url.searchParams.get("view") === "requests"),
-        page.locator(".nz-analytics-views a", { hasText: "Requests" }).click(),
+        page.locator(".nz-tabline a", { hasText: "Requests" }).click(),
       ]);
       expect(new URL(page.url()).searchParams.get("country")).toBe("BR");
       await page.locator("[data-request]").first().waitFor();

@@ -598,11 +598,13 @@ describe("people and access, end to end", () => {
     await toast(page, "Key removed");
     await card.getByText("Not set up").waitFor();
 
-    // Agent policies, a group at a time (spec 61.4): the dependency, and production needs the
-    // typed phrase.
+    // Agent policies, a row per group, closed until it is opened (spec 67.5): the dependency, and
+    // production needs the typed phrase.
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/agent-policies`);
-    const group = page.locator("#nz-agent-groups");
-    await group.getByRole("tab", { name: "Apps" }).click();
+    const row = (id: string) => page.locator(`[data-agent-group="${id}"]`);
+    const open = (id: string) => row(id).locator("summary").click();
+    expect(await page.locator("[data-agent-group][open]").count()).toBe(0);
+    await open("apps");
     await page.getByLabel("Create and configure services", { exact: true }).uncheck();
     // Rows show the policy names without their bracketed notes (spec 21.10).
     const importFromGit = page.getByLabel(/^Import from Git/);
@@ -611,16 +613,20 @@ describe("people and access, end to end", () => {
     expect(
       await page.getByLabel("Create and configure services", { exact: true }).isChecked(),
     ).toBe(true);
-    await group.getByRole("tab", { name: "Production" }).click();
+    expect(await row("production").locator("[data-agent-on]").textContent()).toBe("Off");
+    await open("production");
     await page.getByLabel("Change production environments", { exact: true }).check();
-    // Saved from another group, it opens the one with the phrase to type.
-    await group.getByRole("tab", { name: "Servers" }).click();
+    expect(await row("production").locator("[data-agent-on]").textContent()).toBe("On");
+    // Saved with the row closed, it opens on the phrase to type.
+    await open("production");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await page.locator("#nz-agent-production-phrase-error").waitFor({ state: "visible" });
     await page.locator("#nz-agent-production-phrase").fill("ALLOW PRODUCTION AGENT ACTIONS");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await toast(page, "Agent policies saved");
     await page.getByText(/Last saved\s+today, .* by Maya Lopez/).waitFor();
+    // The rows that were open stay open when the page is read again.
+    expect(await row("production").getAttribute("open")).not.toBeNull();
     expect(
       await page.getByLabel("Change production environments", { exact: true }).isChecked(),
     ).toBe(true);
@@ -630,7 +636,7 @@ describe("people and access, end to end", () => {
     await page.getByRole("menuitem", { name: "Rename organization" }).click();
     await page.locator("#nz-rename-workspace-name").fill("Acme Labs");
     await page.getByRole("button", { name: "Save name" }).click();
-    await page.waitForURL(/\/acme-labs\/dashboard\/settings\/agent-policies\?group=production$/);
+    await page.waitForURL(/\/acme-labs\/dashboard\/settings\/agent-policies$/);
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings`);
     await page.waitForURL(/\/acme-labs\/dashboard\/settings$/);
     await page.locator('[popovertarget="nz-workspace-menu"]').click();

@@ -415,7 +415,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.locator(".nz-service-head").waitFor();
     serviceUrl = page.url();
     // On Overview the heading is the service's name (spec 42.1).
-    expect((await page.locator("h1.nz-title--service").textContent())?.trim()).toBe("web");
+    expect((await page.locator(".nz-service-head h1.nz-title").textContent())?.trim()).toBe("web");
     const banner = page.locator("[data-live-at]");
     await banner.waitFor({ state: "visible" });
     expect(await banner.locator("[data-live-at-url]").textContent()).toBe(liveUrl);
@@ -895,7 +895,9 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.goto(`${serviceUrl}/settings`);
     await page.locator(".nz-fold-row--block").first().waitFor({ state: "attached" });
     // On the other tabs it is the tab's name, as the browser tab's title has it (spec 42.1).
-    expect((await page.locator("h1.nz-title--service").textContent())?.trim()).toBe("Settings");
+    expect((await page.locator(".nz-service-head h1.nz-title").textContent())?.trim()).toBe(
+      "Settings",
+    );
     expect(await page.title()).toMatch(/^Settings · web · /);
     const edges = await page.evaluate(() => {
       for (const fold of document.querySelectorAll("details")) fold.open = true;
@@ -973,7 +975,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
             await row.waitFor();
             const label = `${theme} ${width}px`;
             // Phones have the refresh button alone, so nothing is on top of the title (62.10).
-            const head = target.locator(".nz-domains-head");
+            const head = target.locator(".nz-pagehead");
             expect(await head.locator("[data-hostnames-refresh]").isVisible(), label).toBe(true);
             expect(await head.locator(".nz-refreshed").isVisible(), label).toBe(width >= 640);
             const measured = await target.evaluate((id) => {

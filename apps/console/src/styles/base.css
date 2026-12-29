@@ -91,21 +91,13 @@
     letter-spacing: -0.66px;
   }
 
-  .nz-title.nz-title--service,
-  :root[data-theme="dusk"] .nz-title.nz-title--service {
+  /* A project's name on its card. */
+  .nz-title.nz-title--card,
+  :root[data-theme="dusk"] .nz-title.nz-title--card {
     font-size: 14px;
     line-height: 20px;
     font-weight: 600;
     letter-spacing: -0.2px;
-  }
-
-  /* A small title inside a strip ("Overview", "Services" on a project's pages). */
-  .nz-title.nz-title--small,
-  :root[data-theme="dusk"] .nz-title.nz-title--small {
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-    letter-spacing: 0;
   }
 
   .nz-subtitle {

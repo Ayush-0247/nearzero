@@ -8,6 +8,7 @@ import PageHead from "../../../../components/ui/PageHead.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../lib/page-texts.ts";
 import { dashboardPath, seesTraefikFiles, traefikPath } from "../../../../lib/routes.ts";
 
 // One server's Traefik files (spec 18.3, 60.8), opened from the server's ⋯ menu. With several
@@ -43,11 +44,11 @@ const title = server ? `Traefik on ${server.name}` : "Traefik";
 ---
 
 {!allowed ? (
-  <NoAccessShell ctx={ctx} title="Traefik" />
+  <NoAccessShell ctx={ctx} title="Traefik" text={PAGE_TEXTS.traefik} />
 ) : (
 <AppShell ctx={ctx} title={title} active="servers">
   <div class="nz-fill">
-    <PageHead title={title} info={ROUTER_FILE_MESSAGES.about} back={{ href: back, label: "Back to servers" }}>
+    <PageHead title={title} text={PAGE_TEXTS.traefik} info={ROUTER_FILE_MESSAGES.about} back={{ href: back, label: "Back to servers" }}>
       {servers.length > 1 && (
         <form method="get" action={traefikPath(slug)} data-filter-form>
           <label class="nz-select-wrap nz-native-select">

@@ -15,7 +15,7 @@ What each action does, who may use it and what it asks first are unchanged; this
   3. Start (play), Reload (refresh) and Stop (square, red).
   4. Terminal (a database's "Open Terminal").
   Each still asks "Confirm action" first (client/deploys.ts), with the same words as before.
-- **Compose** keeps its Deploy Settings panel (spec 7.2): its controls, the Autodeploy switch among them, are the page's first section, not a title row.
+- **Compose** keeps its Deploy Settings panel (spec 7.2): its controls, the Autodeploy switch among them, are the page's first section, under the heading every page has ([67](67-one-layout-for-every-page.md) 67.1).
 - **Changes waiting** (spec 32.27c): ⋯ carries a small blue dot, the menu's Redeploy (a database's Deploy) carries one too and is named "Redeploy (changes waiting)" for screen readers, and the banner under the strip keeps its own Redeploy.
 - **A deployment's page** shows Open service (Open preview for a preview's deployment) and ⋯ with Cancel deployment, Redeploy and Redeploy this version.
 - **A preview's page** shows Visit (greyed while the preview isn't live) and ⋯ with Open on phone (phone), View pull request (pull request), Redeploy (rocket) and Remove preview (trash, red).

@@ -6,30 +6,16 @@
  */
 @layer components {
   /* ---------- Analytics: the toolbar (spec 35.3) ---------- */
-  /* One line under the title: the host or path search takes the room left, then the time
-     button, the Filters button and, while anything filters, Clear filters. Every control is a
-     26px field or button, so the line never wraps above phone widths. */
-  .nz-an-toolbar {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .nz-an-toolbar > .nz-an-search {
-    flex: 1 1 12rem;
-    min-width: 0;
-    max-width: 28rem;
-  }
-
-  /* The switch, the time and Filters stand together at the right. */
-  .nz-an-toolbar > .nz-analytics-views {
-    margin-left: auto;
-  }
-
+  /* One line under the tabs (spec 67.3): the time at the left; the host or path search and Filters
+     at the right, all as tall as a button. */
   .nz-an-toolbar > .nz-btn {
     flex: none;
+  }
+
+  /* What the Requests number leaves out, under the busiest time on its ⓘ. */
+  .nz-an-uncounted {
+    display: block;
+    margin-top: 6px;
   }
 
   /* A button whose panel filters (a range other than 24 hours, anything in Filters) is outlined
@@ -75,7 +61,7 @@
   }
 
   .nz-refresh > .nz-btn[aria-busy="true"] svg,
-  .nz-analytics-actions [data-analytics-refresh][aria-busy="true"] svg {
+  [data-analytics-refresh][aria-busy="true"] svg {
     animation: nz-spin 800ms linear infinite;
   }
 
@@ -263,23 +249,9 @@
     }
   }
 
-  /* Phones: the search with the switch beside it, then the time, Filters and, at the right,
-     Clear filters. */
+  /* Phones: the switcher, then the search with the time and Filters, then Clear filters at the
+     right. */
   @media (max-width: 639.98px) {
-    .nz-an-toolbar {
-      flex-wrap: wrap;
-    }
-
-    .nz-an-toolbar > .nz-an-search {
-      flex: 1 1 0;
-      min-width: 7rem;
-      max-width: none;
-    }
-
-    .nz-an-toolbar > .nz-analytics-views {
-      margin-left: 0;
-    }
-
     .nz-an-toolbar > .nz-an-clear {
       margin-left: auto;
     }
@@ -295,28 +267,6 @@
   }
 
   /* ---------- A project's Logs ---------- */
-  /* Requests / App output at the title's right. */
-  .nz-logs-head .nz-page-actions {
-    flex: none;
-  }
-
-  .nz-tabs.nz-segmented.nz-logs-views {
-    display: inline-grid;
-    width: auto;
-  }
-
-  /* Analytics: Overview and Requests (spec 21.14, 66.15), small, on the toolbar's line. */
-  .nz-tabs.nz-segmented.nz-analytics-views {
-    display: inline-grid;
-    flex: none;
-    width: auto;
-    align-self: center;
-  }
-
-  .nz-analytics-views > .nz-tab {
-    justify-content: center;
-  }
-
   /* A card's label or title with its ⓘ beside it. */
   .nz-an-label-row {
     display: flex;
@@ -330,10 +280,6 @@
     margin: 0;
   }
 
-  .nz-logs-views > .nz-tab {
-    justify-content: center;
-  }
-
   .nz-logs {
     display: flex;
     flex-direction: column;
@@ -342,10 +288,6 @@
 
   .nz-logs-filters {
     gap: 12px;
-  }
-
-  .nz-logs-toolbar .nz-logs-search {
-    flex: 1 1 16rem;
   }
 
   .nz-logs-select {
@@ -607,24 +549,8 @@
     }
   }
 
-  /* Phones: Refresh and Settings stay beside the title (spec 21.15), and when it was last refreshed
-     is on Refresh itself. The dot stays beside the title; words about a problem go under it. */
+  /* Phones: when it was last refreshed is on Refresh itself (spec 21.15). */
   @media (max-width: 639.98px) {
-    .nz-analytics-head {
-      flex-wrap: nowrap;
-      align-items: flex-start;
-    }
-
-    .nz-analytics-title {
-      flex: 1 1 auto;
-      flex-wrap: wrap;
-      min-width: 0;
-    }
-
-    .nz-analytics-actions {
-      flex: none;
-    }
-
     .nz-analytics-refreshed {
       display: none;
     }
@@ -652,24 +578,18 @@
     }
   }
 
-  /* Phones: the search on its own line, then the range, Filters and Refresh. Each request is two
+  /* Phones: the time, the search and Filters share the line, as on Analytics. Each request is two
      lines (spec 51.3): the status, the method and path and the time; then, under the path, the
      service, country and duration, with a visit's count at the right. The host is left to the
      request's details, so the path always has the room. */
   @media (max-width: 639.98px) {
-    .nz-logs-toolbar .nz-logs-search {
-      flex: 1 1 100%;
+    .nz-logs-range {
+      flex: 0 0 auto;
     }
 
-    .nz-logs-select {
-      flex: 1 1 6rem;
-    }
-
-    .nz-logs-select .nz-select,
     .nz-logs-range .nz-select {
-      width: 100%;
       min-width: 0;
-      max-width: none;
+      max-width: 8.5rem;
     }
 
     .nz-logs-table .nz-table,

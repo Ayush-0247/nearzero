@@ -7,7 +7,7 @@ import RoleDialogs from "../../../../components/members/RoleDialogs.astro";
 import RolesTab from "../../../../components/members/RolesTab.astro";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
-import Segmented from "../../../../components/ui/Segmented.astro";
+import PartTabs from "../../../../components/ui/PartTabs.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
@@ -76,17 +76,17 @@ const roleData = json(
 <SettingsLayout ctx={ctx} current="members">
   {
     loaded && (
-      <Segmented
-        slot="actions"
-        id="nz-members-tabs"
-        label="Members and access"
-        data-tab-param="tab"
-        selected={tab}
-        tabs={[
-          { id: "people", label: "People", count: loaded.members.list.length + loaded.invitations.length },
-          { id: "access", label: "Roles and access", count: 3 + loaded.roles.length + loaded.policies.length },
-        ]}
-      />
+        <PartTabs
+          slot="views"
+          id="nz-members-tabs"
+          label="Members and access"
+          data-tab-param="tab"
+          selected={tab}
+          tabs={[
+            { id: "people", label: "People", count: loaded.members.list.length + loaded.invitations.length },
+            { id: "access", label: "Roles and access", count: 3 + loaded.roles.length + loaded.policies.length },
+          ]}
+        />
     )
   }
   {

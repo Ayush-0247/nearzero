@@ -425,6 +425,162 @@ describe("Traefik per server, and About in parts (spec 60.8)", () => {
     );
   }, 90_000);
 
+  test("every page starts the same way: heading, one line, tabs, then what narrows it (67)", async () => {
+    /** Pages with parts, pages with a toolbar only, and pages opened from another one. */
+    await open(page, `${base}/services`);
+    const service = await page
+      .locator('main a[href*="/services/"]')
+      .evaluateAll((links) =>
+        links
+          .map((link) => link.getAttribute("href") ?? "")
+          .find((href) => /\/services\/[0-9a-f-]{36}$/.test(href)),
+      );
+    if (!service) throw new Error("no service to open");
+    const pages: Record<string, { path: string; tabs?: true; bar?: true; back?: true }> = {
+      Analytics: { path: "/acme/dashboard/analytics", tabs: true, bar: true },
+      "Analytics, Requests": {
+        path: "/acme/dashboard/analytics?view=requests",
+        tabs: true,
+        bar: true,
+      },
+      Logs: { path: `${base}/logs`, tabs: true, bar: true },
+      "App output": { path: `${base}/logs?view=output`, tabs: true, bar: true },
+      Members: { path: "/acme/dashboard/settings/members", tabs: true },
+      "Roles and access": { path: "/acme/dashboard/settings/members?tab=access", tabs: true },
+      Servers: { path: "/acme/dashboard/servers", tabs: true, bar: true },
+      "SSH keys": { path: "/acme/dashboard/servers?tab=ssh-keys", tabs: true },
+      Firewall: { path: "/acme/dashboard/firewall", tabs: true },
+      About: { path: "/acme/dashboard/settings", tabs: true },
+      "Agent policies": { path: "/acme/dashboard/settings/agent-policies" },
+      Projects: { path: "/acme/dashboard/projects", bar: true },
+      Deployments: { path: "/acme/dashboard/deployments", bar: true },
+      "Audit log": { path: "/acme/dashboard/settings/audit-log", bar: true },
+      Domains: { path: "/acme/dashboard/domains", tabs: true },
+      Services: { path: `${base}/services` },
+      Notifications: { path: "/acme/dashboard/settings/notifications" },
+      "A service": { path: service, tabs: true, back: true },
+      "A service's settings": { path: `${service}/settings`, tabs: true, back: true },
+      "New application": { path: `${base}/new-application`, back: true },
+    };
+    await Promise.all(
+      [1440, 1024, 390].map(async (width) => {
+        const own = await browser.newContext({ viewport: { width, height: 860 } });
+        await own.addCookies([
+          { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+        ]);
+        const target = await own.newPage();
+        for (const [name, wants] of Object.entries(pages)) {
+          await open(target, wants.path);
+          const seen = await target.evaluate(() => {
+            const main = document.querySelector("main") ?? document.body;
+            const box = (element: Element) => {
+              const { left, right, top, bottom, width } = element.getBoundingClientRect();
+              return { left, right, top, bottom, width, middle: (top + bottom) / 2 };
+            };
+            const first = (selector: string) => {
+              const found = [...main.querySelectorAll<HTMLElement>(selector)].find(
+                (element) => element.checkVisibility() && !element.closest("dialog, [popover]"),
+              );
+              return found ? box(found) : null;
+            };
+            const bar = [
+              ...main.querySelectorAll<HTMLElement>(
+                ".nz-view-bar, .nz-servers-filter, .nz-projects-toolbar, .nz-deploys-filters",
+              ),
+            ].find((element) => element.checkVisibility());
+            const controls = [
+              ...(bar?.querySelectorAll<HTMLElement>("input, select, button, a") ?? []),
+            ]
+              .filter(
+                (element) =>
+                  element.checkVisibility() &&
+                  !element.closest("[popover]") &&
+                  element.getBoundingClientRect().width > 1,
+              )
+              .map(box);
+            const chosen = main.querySelector(
+              '.nz-tabline .nz-tab:is([aria-selected="true"], [aria-current="page"])',
+            );
+            return {
+              headings: main.querySelectorAll("h1").length,
+              heading: first(".nz-pagehead h1"),
+              back: first(".nz-pagehead .nz-back"),
+              text: first(".nz-pagehead-text"),
+              tabs: first(".nz-tabline"),
+              underline: chosen ? getComputedStyle(chosen, "::after").height : null,
+              search: first('input[type="search"]'),
+              controls,
+              dot: main.querySelector(".nz-analytics-state") !== null,
+              wide: document.documentElement.scrollWidth - window.innerWidth,
+            };
+          });
+          const where = `${name} at ${width}`;
+          expect(seen.wide, where).toBeLessThanOrEqual(0);
+          expect(seen.headings, where).toBe(1);
+          const { heading, text, back, tabs, search, controls } = seen;
+          if (!heading || !text) throw new Error(`${where}: no heading, or nothing under it`);
+          // The line on what the page is for, right under its title and level with its start.
+          expect(text.top - heading.bottom, where).toBeGreaterThanOrEqual(0);
+          expect(text.top - heading.bottom, where).toBeLessThanOrEqual(8);
+          const edge = text.left;
+          if (wants.back) {
+            if (!back) throw new Error(`${where}: no way back`);
+            expect(Math.abs(back.middle - heading.middle), where).toBeLessThanOrEqual(1);
+            expect(back.right, where).toBeLessThanOrEqual(heading.left);
+          } else {
+            expect(back, where).toBeNull();
+            expect(Math.abs(heading.left - edge), where).toBeLessThanOrEqual(1);
+          }
+          if (wants.tabs) {
+            if (!tabs) throw new Error(`${where}: no tabs`);
+            expect(tabs.top, where).toBeGreaterThanOrEqual(text.bottom);
+            expect(Math.abs(tabs.left - edge), where).toBeLessThanOrEqual(1);
+            expect(seen.underline, where).toBe("2px");
+          } else expect(tabs, where).toBeNull();
+          if (wants.bar) {
+            const [start] = controls;
+            const end = controls.at(-1);
+            if (!start || !end) throw new Error(`${where}: an empty toolbar`);
+            expect(start.top, where).toBeGreaterThanOrEqual((tabs ?? text).bottom + 12);
+            // App output's picker has its label before it.
+            if (name !== "App output")
+              expect(Math.abs(start.left - edge), where).toBeLessThanOrEqual(1);
+            if (width > 640) {
+              for (const control of controls) {
+                expect(Math.abs(control.middle - start.middle), where).toBeLessThanOrEqual(1);
+              }
+            }
+          }
+          if (search && width > 640) expect(search.width, where).toBeLessThanOrEqual(241);
+          // Nothing beside Analytics' title while requests are recorded (67.4).
+          if (name.startsWith("Analytics")) expect(seen.dot, where).toBe(false);
+        }
+        await own.close();
+      }),
+    );
+  }, 120_000);
+
+  test("a member sees About without its parts, and no line where they would be", async () => {
+    const email = "sam@example.com";
+    await api.call("POST", "/workspace/members", {
+      email,
+      name: "Sam Rivera",
+      password: OWNER.password,
+      role: "member",
+    });
+    const member = await ApiSession.signIn(stack.consoleUrl, email, OWNER.password);
+    const own = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    await own.addCookies([
+      { name: "nz_session", value: member.sessionToken(), url: stack.consoleUrl },
+    ]);
+    const target = await own.newPage();
+    await open(target, "/acme/dashboard/settings");
+    expect(await target.locator(".nz-about-views").count()).toBe(0);
+    const line = target.locator(".nz-settings-views");
+    for (const one of await line.all()) expect(await one.isVisible()).toBe(false);
+    await own.close();
+  }, 60_000);
+
   test("no page threw an error", () => {
     expect(problems).toEqual([]);
   });

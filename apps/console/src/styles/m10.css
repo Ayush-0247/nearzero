@@ -5,11 +5,7 @@
  */
 @layer components {
   /* ---------- Tasks ---------- */
-  /* Edge to edge with 48px rows; the actions sit in their own column behind a hairline. */
-  .nz-tasks-table {
-    margin-top: 8px;
-  }
-
+  /* 48px rows; the actions sit in their own column behind a hairline. */
   .nz-tasks-table tbody td {
     height: 48px;
     padding-top: 0;
@@ -247,29 +243,12 @@
   }
 
   /* ---------- Analytics (spec 13, 21.10) ---------- */
-  /* One padded column: the title row, the filters, the stats strip, the chart and hosts, and
-     the requests table in its own card with a footer. */
+  /* One column under the heading and its tabs: the time and the filters, the cards, or the
+     requests table in its own card with a footer. */
   .nz-analytics {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 12px 16px 16px;
-  }
-
-  .nz-analytics-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .nz-analytics-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
   }
 
   .nz-analytics-state {
@@ -278,26 +257,6 @@
     gap: 6px;
     color: var(--nz-text-dim);
     font-size: 12px;
-  }
-
-  .nz-analytics-state::before {
-    content: "";
-    width: 8px;
-    height: 8px;
-    border-radius: 9999px;
-    background: var(--nz-text-faint);
-  }
-
-  .nz-analytics-state[data-on="true"]::before {
-    background: var(--nz-ok-dot);
-  }
-
-  /* Refresh, which says when the log was last read on hover, and Settings (spec 32.33, 51.1). */
-  .nz-analytics-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
   }
 
   [data-analytics-refresh][aria-busy="true"] {
@@ -327,25 +286,12 @@
     color: var(--nz-danger-text);
   }
 
-  /* The filter rows of a project's Logs (more in refresh-analytics.css); every control is 28px
-     tall. Analytics' own toolbar, one line, is `.nz-an-toolbar` there (spec 35.3). */
+  /* A project's Logs under its tabs (more in refresh-analytics.css); every control is as tall as a
+     button. Analytics' own toolbar, one line, is `.nz-an-toolbar` there (spec 35.3). */
   .nz-analytics-filters {
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .nz-filter-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .nz-analytics-filters .nz-input,
-  .nz-analytics-filters .nz-select {
-    height: 28px;
   }
 
   /* The range: one bordered group of segments split by hairlines, the current one filled. */
@@ -386,11 +332,6 @@
   .nz-range-group .nz-segment:has(input:focus-visible:not([data-quiet-focus])) {
     outline: 2px solid var(--nz-focus-ring);
     outline-offset: -2px;
-  }
-
-  .nz-analytics-search {
-    flex: 1 1 16rem;
-    min-width: 0;
   }
 
   /* Status (in Analytics' Filters panel): one group of four toggles, each with its colour's dot. */
@@ -711,11 +652,19 @@
     }
   }
 
-  @media (max-width: 639.98px) {
-    .nz-analytics {
-      padding: 12px;
+  /* Too narrow for both on one line: the day over the time. */
+  @container (max-width: 240px) {
+    .nz-chart-x > span {
+      max-width: 5em;
+      white-space: normal;
     }
 
+    .nz-chart-x > span:last-child {
+      text-align: right;
+    }
+  }
+
+  @media (max-width: 639.98px) {
     .nz-range-group {
       flex: 1 1 100%;
     }
@@ -724,10 +673,6 @@
       flex: 1 1 0;
       justify-content: center;
       padding: 0 4px;
-    }
-
-    .nz-analytics-search {
-      flex: 1 1 100%;
     }
 
     .nz-analytics-notice {
@@ -1333,11 +1278,6 @@
     .nz-task-schedule,
     .nz-monitoring-alert-fields {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    .nz-analytics-search {
-      flex: 1 1 100%;
-      max-width: none;
     }
 
     .nz-analytics-custom .nz-input {

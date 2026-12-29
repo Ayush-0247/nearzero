@@ -135,8 +135,8 @@
 
   /* ---------- The Compose page's own layout (spec 21.10) ---------- */
   /* Full-width cards (the panel's own fill in Light and Dark, the card tone in Dusk), 24px
-     apart: a 26px-in header with a 20px semibold title and a hairline under it, then the body
-     24px in. */
+     apart: a header with a 20px semibold title and a hairline under it, then the body, both
+     starting where every page's content does. */
   .nz-compose {
     display: flex;
     flex-direction: column;
@@ -157,14 +157,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 24px;
+    padding: 24px var(--nz-page-inset);
     border-bottom: 1px solid var(--nz-line);
-  }
-
-  /* The server, the status and the Compose pill are at the title's right; phones have them on a
-     line of their own under it. */
-  .nz-cs-section--first > .nz-cs-section-head {
-    padding-top: 32px;
   }
 
   .nz-cs-marks {
@@ -173,10 +167,6 @@
     max-width: 100%;
     align-items: center;
     gap: 12px;
-  }
-
-  #nz-compose-title {
-    overflow-wrap: anywhere;
   }
 
   /* The server it runs on: its label and its name (spec 62.8). */
@@ -200,43 +190,28 @@
     letter-spacing: -0.5px;
   }
 
-  #nz-compose-title {
-    line-height: 20px;
-  }
-
   .nz-cs-desc {
     color: var(--nz-text-dim);
   }
 
-  #nz-compose-title + .nz-cs-desc {
-    margin-top: 8px;
-  }
-
   .nz-cs-body {
     min-width: 0;
-    padding: 15px 24px 0;
-  }
-
-  /* The Compose pill: a small round button-coloured label. */
-  .nz-badge.nz-cs-pill {
-    align-self: flex-start;
-    margin-top: 0;
-    padding: 3px 11px;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--nz-primary);
-    color: var(--nz-primary-text);
-    font-family: var(--nz-font-ui);
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-    letter-spacing: 0;
-    text-transform: none;
+    padding: 15px var(--nz-page-inset) 0;
   }
 
   /* Deploy, Reload, Stop, Open Terminal and Autodeploy: 4px by 8px buttons, 16px apart. */
   .nz-cs-section--first {
+    margin-top: -24px;
     padding-bottom: 32px;
+  }
+
+  .nz-compose > .nz-pending {
+    margin-top: -4px;
+  }
+
+  /* As far under the heading as every other page's first controls (spec 67.3). */
+  .nz-cs-section--first > .nz-cs-actions {
+    padding-top: 20px;
   }
 
   .nz-cs-actions {
@@ -279,7 +254,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 0 24px;
+    padding: 0 var(--nz-page-inset);
   }
 
   .nz-cs-notes:has(> :not([hidden])) {
@@ -294,27 +269,6 @@
   /* Versions kept for rollback under the buttons (spec 33.2), as wide as a form. */
   .nz-cs-keep {
     max-width: 40rem;
-  }
-
-  /* Provider: text tabs with no fill or line; the current one darker. */
-  .nz-cs-tabs .nz-tabs {
-    flex-wrap: wrap;
-    overflow: visible;
-    gap: 16px;
-    padding-bottom: 0;
-    border-bottom: 0;
-  }
-
-  .nz-cs-tabs .nz-tab,
-  .nz-cs-tabs .nz-tab:hover {
-    background: transparent;
-    font-weight: 500;
-  }
-
-  .nz-cs-tabs .nz-tab[aria-selected="true"] {
-    background: transparent;
-    color: var(--nz-text);
-    font-weight: 500;
   }
 
   .nz-cs-body.nz-cs-tabs {
@@ -395,8 +349,8 @@
     background: transparent;
   }
 
-  /* The Logs toolbar (spec 38.3), the Requests view's look: the filled search takes the room
-     left, then Show, the level filter, the live dot, and Copy and Download as icon buttons. */
+  /* The Logs toolbar (spec 38.3, 67.3): the level switcher at the left; the small search, Show,
+     the live dot, and Copy and Download as icon buttons at the right. */
   .nz-logs-tools {
     display: flex;
     flex-wrap: wrap;
@@ -404,9 +358,22 @@
     gap: 8px;
   }
 
-  .nz-logs-find {
-    flex: 1 1 14rem;
+  .nz-logs-levels {
+    margin-right: auto;
+  }
+
+  /* They stay on the levels' line while there is room for them with a narrower search. */
+  .nz-logs-tools-right {
+    display: flex;
+    flex: 1 1 24rem;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
     min-width: 0;
+  }
+
+  .nz-logs-tools-right:has([data-logs-container-wrap]:not([hidden])) {
+    flex-basis: 32rem;
   }
 
   /* As tall as their padding and line give (spec 21.9); the row centers them on the 28px parts. */
@@ -464,7 +431,6 @@
     flex: none;
     align-items: center;
     gap: 2px;
-    margin-left: auto;
   }
 
   /* Compose: the toolbar runs along the top of the box, with a line under it. */
@@ -602,7 +568,7 @@
   .nz-cs-vars,
   .nz-cs-backups {
     min-width: 0;
-    padding: 0 24px;
+    padding: 0 var(--nz-page-inset);
   }
 
   /* Containers: the table right under the hairline, a 48px white header, the empty line in
@@ -639,22 +605,31 @@
 
   /* Phones: 26px action buttons wrapping 16px apart; the tabs wrap too (spec 21.10). */
   @media (max-width: 639.98px) {
-    .nz-cs-section--first > .nz-cs-section-head {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
     .nz-cs-actions {
       gap: 16px;
     }
 
-    .nz-cs-tabs .nz-tabs {
-      row-gap: 18px;
+    /* Phones: the levels, then the search on its own line, then Show and the rest. */
+    .nz-logs-tools > .nz-logs-levels,
+    .nz-logs-tools-right {
+      flex: 1 1 100%;
     }
 
-    /* Phones: the search on its own line, then Show and the level filter, then the rest. */
+    .nz-logs-levels > .nz-segment {
+      flex: 1;
+      justify-content: center;
+    }
+
+    .nz-logs-tools-right {
+      flex-wrap: wrap;
+    }
+
     .nz-logs-find {
       flex: 1 1 100%;
+    }
+
+    .nz-logs-actions {
+      margin-left: auto;
     }
 
     .nz-logs-tools .nz-logs-select {

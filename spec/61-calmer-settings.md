@@ -8,9 +8,9 @@ The owner's requests after using 1.4.13, screen by screen: whose chats are liste
 - It lists one person's chats at a time, newest message first, 50 and then **Show more**.
 - A chat opened by its address opens the list it is in. Starting a new one shows Your sessions.
 
-## 61.2 Switchers in the title bar
+## 61.2 Switchers
 
-- A page with parts has its switcher at the right of its title bar, in line with the title: About Nearzero, Members & access, Agent policies. On phones it takes the row under the title. It stays in the same place in every part.
+- A page with parts has them as tabs under its title ([67](67-one-layout-for-every-page.md) 67.2; until 1.4.16 they were a switch at the right of the title bar): About Nearzero and Members & access. It stays in the same place in every part.
 - The part that is open is in the page's address, so a refresh and a shared link keep it. The first part has no address of its own.
 - In the Settings menu the names of the groups (General, People and access, Connections) are bolder than the pages in them.
 
@@ -21,9 +21,9 @@ The owner's requests after using 1.4.13, screen by screen: whose chats are liste
 
 ## 61.4 Agent policies
 
-- One group of switches at a time: Projects, Apps, SSH keys, Servers, Production. One **Save changes** covers them all, so the line beside it names the groups with changes that aren't saved yet: "Unsaved changes in Projects and SSH keys."
+- One row for each group of switches: Projects, Apps, SSH keys, Servers, Production ([67](67-one-layout-for-every-page.md) 67.5). One **Save changes** covers them all, so the line beside it names the groups with changes that aren't saved yet: "Unsaved changes in Projects and SSH keys."
 - With nothing to save, that line says when they were last saved, with the date and time, and by whom.
-- Turning on Production still asks for its phrase. Saving without it opens that group.
+- Turning on Production still asks for its phrase. Saving without it opens that row.
 - A time inside a sentence is written for one: "Last saved today, 4:20 PM".
 
 ## 61.5 Domain

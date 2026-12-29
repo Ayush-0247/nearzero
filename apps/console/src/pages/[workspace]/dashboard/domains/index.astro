@@ -2,6 +2,7 @@
 import CertificatesTab from "../../../../components/domains/CertificatesTab.astro";
 import DefaultsTab from "../../../../components/domains/DefaultsTab.astro";
 import DomainDialogs from "../../../../components/domains/DomainDialogs.astro";
+import HostnameParts from "../../../../components/domains/HostnameParts.astro";
 import HostnamesTab from "../../../../components/domains/HostnamesTab.astro";
 import ZonesTab from "../../../../components/domains/ZonesTab.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
@@ -22,6 +23,7 @@ import {
   visibleTabs,
 } from "../../../../lib/domains.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../lib/page-texts.ts";
 import { dashboardPath, settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 import { knownTimeZone } from "../../../../lib/time.ts";
 
@@ -90,17 +92,17 @@ const servers = targets.map((target) => ({
   {
     noAccess ? (
       <>
-        <PageHead title="Domains" />
+        <PageHead title="Domains" text={PAGE_TEXTS.domains} />
         <div class="nz-body"><NoAccess workspace={slug} /></div>
       </>
     ) : refused || !page ? (
       <>
-        <PageHead title="Domains" />
+        <PageHead title="Domains" text={PAGE_TEXTS.domains} />
         <div class="nz-body"><EmptyState title="You can't see Domains" text={refused ?? ""} /></div>
       </>
     ) : (
       <div class="nz-fill" data-domains-page data-base={base}>
-        <PageHead title={page.title} info={page.description} class="nz-domains-head">
+        <PageHead title={page.title} text={PAGE_TEXTS.domains} info="Certificates are free and renew on their own.">
             {hostnames && (everything ?? hostnames).hostnames.length > 0 && (
               <span class="nz-refresh">
                 <span class="nz-refreshed" id="nz-domains-refreshed" data-refreshed-at={hostnames.checkedAt ?? ""}>{refreshedLabel(hostnames.checkedAt, new Date(), knownTimeZone(Astro.cookies.get("nz_tz")?.value))}</span>
@@ -140,6 +142,11 @@ const servers = targets.map((target) => ({
               </>
             )}
         </PageHead>
+        {tabs.length > 1 ? (
+          <div class="nz-tabline"><LinkTabs label="Domains sections" items={tabs} /></div>
+        ) : hostnames && counts && view && (
+          <div class="nz-tabline"><HostnameParts counts={counts} view={view} /></div>
+        )}
 
         <div class="nz-body nz-domains-body">
         {page.noDomain && (
@@ -156,9 +163,9 @@ const servers = targets.map((target) => ({
         )}
 
         <div>
-          {tabs.length > 1 && <LinkTabs label="Domains sections" items={tabs} lined class="mb-3" />}
           {tab === "hostnames" && hostnames && (
             <HostnamesTab
+              switchHere={tabs.length > 1}
               list={hostnames}
               q={q}
               show={show}

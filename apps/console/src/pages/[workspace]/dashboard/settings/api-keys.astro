@@ -136,7 +136,7 @@ const modelOptions = modelChoice
 const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : null;
 ---
 
-<SettingsLayout ctx={ctx} current="api-keys" info="Your own keys, for the Agent and for email. Nearzero ships none. They are stored encrypted, only owners and admins can see or change them, and the full key is never shown again.">
+<SettingsLayout ctx={ctx} current="api-keys" info="Nearzero ships none. They are stored encrypted, only owners and admins can see or change them, and the full key is never shown again.">
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} reason="Only owners and admins can see the workspace's API keys." />

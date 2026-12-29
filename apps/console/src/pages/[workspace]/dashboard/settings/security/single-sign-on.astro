@@ -81,9 +81,12 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
   ctx={ctx}
   current="security"
   title={title}
+  text={sso?.connection
+    ? "Names, domains and access change as soon as you save."
+    : "It takes about ten minutes, with your identity provider's admin page open beside this one."}
   info={sso?.connection
-    ? "Names, domains and access change as soon as you save. Moving to another provider turns single sign-on off until you test the new one."
-    : "It takes about ten minutes, with your identity provider's admin page open beside this one. Nothing changes for anyone until you turn it on."}
+    ? "Moving to another provider turns single sign-on off until you test the new one."
+    : "Nothing changes for anyone until you turn it on."}
 >
   {!allowed ? (
     <NoAccess workspace={workspace.slug} />

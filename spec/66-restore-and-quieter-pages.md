@@ -63,15 +63,15 @@ A database's **Make public** and **Make private** are beside the line that says 
 
 ## 66.14 A page's sections are cards
 
-A section of a page, a table and a group of folds each stand in a card: a thin edge, rounded corners and the card's own fill. Tables that are the page itself (Deployments, Tasks, SSH keys, Requests) run edge to edge. A choice between a few fixed values is a dropdown; radio cards stay where each choice needs its own explanation.
+A section of a page, a table and a group of folds each stand in a card: a thin edge, rounded corners and the card's own fill. Tables that are the page itself (Deployments, Tasks, SSH keys, Requests) stand in one too ([67](67-one-layout-for-every-page.md) 67.3). A choice between a few fixed values is a dropdown; radio cards stay where each choice needs its own explanation.
 
 ## 66.15 Said once, and only what is needed
 
-- Pages don't explain themselves in sentences under their headings. What a page or a setting is about is on the ⓘ beside its heading.
+- A page has one short line under its heading ([67](67-one-layout-for-every-page.md) 67.1). Everything else about it, and what a setting is about, is on the ⓘ beside the heading.
 - Nothing is said twice on one page: a deployment that serves visitors is **Active** and not also "Live"; a database's port and container name are under Settings.
 - Roles and policies are one row each with who has them, and open on what they allow.
 - Errors, warnings, what a person has to do next and what can't be undone stay in sight.
-- **Analytics** ([35](35-comfort-and-previews.md) 35.3): the search, the switch between Overview and Requests, the time and Filters are one line, the switch small and to the right of the search. On phones the search and the switch share the first line and the rest is on the second.
+- **Analytics** ([35](35-ip-block-chat-filters.md) 35.3): the time, the search and Filters are one line under the page's tabs, in the order of [67](67-one-layout-for-every-page.md) 67.3, also on phones.
 - A request's second line on a phone stays one line: the service, the country's flag and code, and how long it took. A long service name is cut.
 - The Compose preview names the options an administrator has to approve once, with what to do about them under the list.
 - A page that refreshes itself never calls back somebody who is leaving it: once the next page is on its way, the refresh is dropped. Nor does it fold away a form that is being typed in.

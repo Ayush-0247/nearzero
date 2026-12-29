@@ -27,17 +27,6 @@ function apply(form: HTMLFormElement): void {
 }
 
 export function initFilterForms(): void {
-  // Servers: the search starts as a magnifier button that opens the field.
-  document.addEventListener("click", (event) => {
-    const toggle = (event.target as Element | null)?.closest?.<HTMLElement>("[data-search-toggle]");
-    const form = toggle?.closest<HTMLFormElement>("[data-filter-form]");
-    if (!toggle || !form) return;
-    const input = form.querySelector<HTMLInputElement>('input[type="search"]');
-    const open = form.dataset.searchOpen !== "true" || Boolean(input?.value);
-    form.dataset.searchOpen = open ? "true" : "false";
-    toggle.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) input?.focus();
-  });
   document.addEventListener("input", (event) => {
     const input = event.target as HTMLInputElement | null;
     if (!input?.matches?.('[data-filter-form] input[type="search"]')) return;

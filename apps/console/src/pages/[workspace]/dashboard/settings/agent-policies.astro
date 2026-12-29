@@ -12,22 +12,24 @@ import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
+import Fold from "../../../../components/ui/Fold.astro";
 import FormError from "../../../../components/ui/FormError.astro";
-import InfoTip from "../../../../components/ui/InfoTip.astro";
-import Segmented from "../../../../components/ui/Segmented.astro";
 import Switch from "../../../../components/ui/Switch.astro";
 import Time from "../../../../components/ui/Time.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { AGENT_GROUP_TABS, policyName } from "../../../../lib/agent-policy-rules.ts";
+import {
+  AGENT_GROUP_ROWS,
+  policyName,
+  switchesOnText,
+} from "../../../../lib/agent-policy-rules.ts";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { AgentPolicySettings } from "../../../../lib/data/index.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 
-// Settings → Agent policies (spec 19.9, 21.10, 61.4): what the Agent may change in this
-// workspace, one group at a time with the switcher in the title bar, Production behind a typed
-// phrase. One Save for all of them, which says where changes wait or when they were last saved.
-// Rows show the policy names without their bracketed notes; the ⓘs say what each one covers.
-// Leaving with unsaved changes asks first (B3-17, client/navigation.ts).
+// Settings → Agent policies (spec 19.9, 67.5): what the Agent may change in this workspace. One
+// row per group, closed until it is opened, with how many of its switches are on at the right;
+// Production behind a typed phrase. One Save for all of them, which says where changes wait or
+// when they were last saved. Leaving with unsaved changes asks first (B3-17, client/navigation.ts).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const allowed = ctx.access.can.manageAgentPolicies;
@@ -45,28 +47,14 @@ if (allowed) {
   }
 }
 const groups = AGENT_POLICY_GROUPS.map((group) => ({
-  ...AGENT_GROUP_TABS[group],
+  ...AGENT_GROUP_ROWS[group],
   group,
   keys: AGENT_POLICY_KEYS.filter((key) => AGENT_POLICIES[key].group === group),
 }));
-const asked = Astro.url.searchParams.get("group");
-const shown = groups.find((item) => item.id === asked)?.id ?? groups[0]?.id ?? "projects";
 const switches = settings?.switches;
 ---
 
-<SettingsLayout ctx={ctx} current="agent-policies" info="What the Agent may change here. Reading projects, servers, deployments and logs is always allowed. Every change is checked against these policies and against the role of the person asking, so the Agent can never do more than that person could in the console.">
-  {
-    settings && (
-      <Segmented
-        slot="actions"
-        id="nz-agent-groups"
-        label="Agent policies"
-        selected={shown}
-        tabs={groups.map(({ id, label }) => ({ id, label }))}
-        data-tab-param="group"
-      />
-    )
-  }
+<SettingsLayout ctx={ctx} current="agent-policies" info="Reading projects, servers, deployments and logs is always allowed. Every change is checked against these policies and against the role of the person asking, so the Agent can never do more than that person could in the console.">
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} />
@@ -75,18 +63,17 @@ const switches = settings?.switches;
     ) : (
       <form method="post" class="nz-agent-policies" data-agent-policies data-api="PUT /workspace/agent-policies" data-api-manual data-saved={JSON.stringify(settings.switches)} novalidate>
         <FormError />
-        <div class="nz-tab-panels">
-          {groups.map(({ id, group, keys }) => (
-            <section
-              class:list={["nz-card nz-agent-group", id === "production" && "nz-production"]}
-              role="tabpanel"
-              id={`nz-agent-groups-panel-${id}`}
-              aria-labelledby={`nz-agent-groups-tab-${id}`}
-              hidden={id !== shown}
+        <div class="nz-folds nz-access-rows nz-agent-rows">
+          {groups.map(({ id, label, group, keys }) => (
+            <Fold
+              id={`nz-agent-row-${id}`}
+              title={label}
+              info={group === "SSH keys" ? AGENT_POLICY_SSH_KEYS_INTRO : undefined}
+              danger={id === "production"}
+              data-agent-group={id}
             >
-              <span class="nz-with-tip">
-                <h2 class:list={["nz-agent-group-title", id === "production" && "nz-agent-group-title--danger"]}>{group}</h2>
-                {group === "SSH keys" && <InfoTip label="About SSH keys" size={12} text={AGENT_POLICY_SSH_KEYS_INTRO} />}
+              <span slot="actions" class="nz-dim" data-agent-on>
+                {switchesOnText(keys.filter((key) => switches?.[key]).length, keys.length)}
               </span>
               <div class="nz-switch-list">
                 {keys.map((key) => (
@@ -114,7 +101,7 @@ const switches = settings?.switches;
                   />
                 </div>
               )}
-            </section>
+            </Fold>
           ))}
         </div>
         <div class="nz-save-bar nz-agent-save">

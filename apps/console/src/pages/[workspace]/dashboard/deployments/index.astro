@@ -35,6 +35,7 @@ import {
   rollbackConfirm,
 } from "../../../../lib/deploys.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../lib/page-texts.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
 
 // Deployments (spec 11.1): every deployment of the services the person can see, filtered by
@@ -107,11 +108,11 @@ const rowFacts = (item: DeploymentView): [string, string][] =>
 ---
 
 {!allowed ? (
-  <NoAccessShell ctx={ctx} title="Deployments" />
+  <NoAccessShell ctx={ctx} title="Deployments" text={PAGE_TEXTS.deployments} />
 ) : (
 <AppShell ctx={ctx} title="Deployments" active="deployments">
   <div class="nz-fill nz-deploys-page" data-deployments-page data-base={base}>
-    <PageHead title="Deployments" />
+    <PageHead title="Deployments" text={PAGE_TEXTS.deployments} />
     <div class="nz-body nz-deploys-body">
       <form class="nz-deploys-filters" method="get" action={base} data-deployments-filters>
         <label class="nz-deploys-search">

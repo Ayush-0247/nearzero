@@ -572,7 +572,7 @@
   }
 
   :is(.nz-service-head, .nz-service-bar) + .nz-live-at {
-    margin: 12px 12px 0;
+    margin: 20px var(--nz-page-inset) 0;
   }
 
   .nz-deploy-live summary .nz-subtitle,
@@ -846,14 +846,14 @@
   }
 
   /* ---------- Changes waiting for a deploy (spec 32.27c) ----------
-     Under the service strip, like "Live at": amber hairline and tint, the words, then Redeploy
-     (and Reload) for people who may deploy. */
+     Under the service's tabs and as wide as the page's content, like "Live at": amber hairline and
+     tint, the words, then Redeploy (and Reload) for people who may deploy. */
   .nz-pending {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 8px;
-    margin: 12px 12px 0;
+    margin: 20px var(--nz-page-inset) 0;
     padding: 6px 10px;
     border: 1px solid var(--nz-pending-line);
     border-radius: 6px;
@@ -883,7 +883,7 @@
 
   .nz-pending + .nz-live-at,
   .nz-pending + .nz-pending {
-    margin: 8px 12px 0;
+    margin: 8px var(--nz-page-inset) 0;
   }
 
   /* ---------- Versions kept for rollback (spec 33.2) ----------
@@ -1550,31 +1550,12 @@
   .nz-hostnames {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-  }
-
-  /* The switch at the left and, on the same line, search and Show at the right (spec 62.10). */
-  .nz-hostnames-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-    margin-bottom: 4px;
-  }
-
-  .nz-hostnames-bar[hidden] {
-    display: none;
+    gap: 12px;
   }
 
   .nz-toolbar.nz-hostnames-tools {
-    flex: 0 1 auto;
     flex-wrap: nowrap;
-    margin: 0 0 0 auto;
-  }
-
-  .nz-hostnames-tools > .nz-toolbar-search {
-    flex: 0 1 200px;
+    min-width: 0;
   }
 
   /* A part of the Hostnames tab (spec 32.26): the Automatic hostnames card above its rows, or the
@@ -1861,6 +1842,12 @@
     margin-bottom: 12px;
   }
 
+  @media (max-width: 639.98px) {
+    .nz-about-card .nz-section-head {
+      flex-wrap: wrap;
+    }
+  }
+
   .nz-about-heading {
     margin: 0;
     font-size: 14px;
@@ -2107,23 +2094,7 @@
   }
 
   /* ---------- Servers page (spec 9.1, 21.10) ---------- */
-  /* The toolbar: the tabs, then a magnifier that opens the search, and the status select. */
-  .nz-servers-filter .nz-search-reveal {
-    display: none;
-  }
-
-  .nz-servers-filter[data-search-open="true"] .nz-search-reveal {
-    display: block;
-  }
-
-  .nz-servers-filter[data-search-open="true"] .nz-search-toggle {
-    display: none;
-  }
-
-  .nz-servers-filter .nz-search-toggle {
-    color: var(--nz-text-dim);
-  }
-
+  /* The toolbar: the tabs at the left; the small search and the status select at the right. */
   .nz-native-select {
     width: 100px;
     flex: none;
@@ -2391,13 +2362,7 @@
     color: inherit;
   }
 
-  /* SSH keys: four equal columns edge to edge, 48px rows. */
-  /* Room between the switch above it and its headings. */
-  .nz-ssh-keys-table {
-    margin-top: 12px;
-    border-top: 1px solid var(--nz-line);
-  }
-
+  /* SSH keys: four equal columns, 48px rows. */
   .nz-ssh-keys-table .nz-table {
     table-layout: fixed;
   }
@@ -2756,12 +2721,6 @@
     .nz-detail-list dd {
       margin-bottom: 6px;
     }
-
-    /* Hostnames: search and Show share the row under the switch (spec 21.8, 62.10). */
-    .nz-hostnames-bar > .nz-segmented,
-    .nz-toolbar.nz-hostnames-tools {
-      flex: 1 1 100%;
-    }
   }
 }
 
@@ -2777,7 +2736,7 @@
   }
 
   /* Phones have the refresh button alone: when it was last refreshed isn't worth a line there. */
-  .nz-domains-head .nz-refreshed {
+  .nz-pagehead .nz-refreshed {
     display: none;
   }
 
@@ -2798,13 +2757,8 @@
     flex-wrap: nowrap;
   }
 
-  .nz-servers-filter .nz-search-reveal {
-    display: block;
+  .nz-servers-filter > .nz-toolbar-search {
     flex: 1 1 0;
-  }
-
-  .nz-servers-filter .nz-search-toggle {
-    display: none;
   }
 
   .nz-servers-filter .nz-native-select {

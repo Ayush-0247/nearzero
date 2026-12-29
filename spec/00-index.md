@@ -82,6 +82,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 64 | [64-upgrades-tested.md](64-upgrades-tested.md) | With 1.4.14 (2026-12-28): the last public release is upgraded for real, with apps and data in use, before a release is published; the way back; and older releases straight to the newest |
 | 65 | [65-closed-by-default.md](65-closed-by-default.md) | After 1.4.14: new databases are private until someone opens them, and what reaches the server needs an administrator first |
 | 66 | [66-restore-and-quieter-pages.md](66-restore-and-quieter-pages.md) | After 1.4.14: Restore beside every backup, Redis backed up like the other databases, three dot menus, and pages with less on them |
+| 67 | [67-one-layout-for-every-page.md](67-one-layout-for-every-page.md) | After 1.4.16 (2026-12-29): every page starts the same way, with one line under its heading, its parts as underlined tabs and one line of controls; no dot beside Analytics |
 
 ## Changes from today's product at a glance
 

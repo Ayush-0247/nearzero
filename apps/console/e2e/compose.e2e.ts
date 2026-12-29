@@ -117,8 +117,8 @@ describe("a pasted Compose stack through the console", () => {
     await page.locator("[data-compose-page]").waitFor({ timeout: 30_000 });
     expect(await page.locator(".nz-service-head .nz-badge").textContent()).toBe("Compose");
     // The header names the service (spec 7.2; B3-25).
-    expect(await page.locator("#nz-compose-title").textContent()).toBe("shop");
-    // The Variables and Volume backups cards line up with the other sections' content, 24px in
+    expect(await page.locator(".nz-service-head h1").textContent()).toBe("shop");
+    // The Variables and Volume backups cards line up with the other sections' content, 20px in
     // from both edges (B3-26). Measured in one go, once the page has settled.
     await page.waitForLoadState("networkidle");
     const edges = await page.evaluate(() => {
@@ -135,7 +135,7 @@ describe("a pasted Compose stack through the console", () => {
       };
     });
     for (const card of [edges.variables, edges.backups]) {
-      expect(card).toEqual({ left: edges.section.left + 24, right: edges.section.right - 24 });
+      expect(card).toEqual({ left: edges.section.left + 20, right: edges.section.right - 20 });
     }
 
     // Preview before the first deploy: the file as it is and Nearzero's additions.

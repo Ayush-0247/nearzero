@@ -81,9 +81,9 @@ const domainPage = settingsVisibility(ctx.access).domain ? settingsPath(slug, "d
   {
     admin && (
       <LinkTabs
-        slot="actions"
+        slot="views"
         label="About Nearzero"
-        class="nz-segmented nz-about-views"
+        class="nz-about-views"
         items={ABOUT_VIEWS.map((item) => ({
           label: item.label,
           href: aboutPath(slug, item.key),

@@ -61,7 +61,7 @@ export const ANALYTICS_MESSAGES = {
   noService: "No service",
   noServiceTitle:
     "No app has this domain and path, so the router answered the request itself (usually a 404).",
-  /** On hover of "Recording requests" (spec 35.1): what isn't counted. */
+  /** On the ⓘ beside the number of requests (spec 35.1, 67.4): what isn't counted. */
   ipBlocked: "Requests to a server's IP address instead of a domain are refused and not counted.",
   removedService: "Removed service",
   otherService: "Another service",

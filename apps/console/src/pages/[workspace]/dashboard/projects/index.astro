@@ -25,6 +25,7 @@ import {
 } from "../../../../lib/first-deployment.ts";
 import { setFlash } from "../../../../lib/flash.ts";
 import { dashboardContext, formText, readForm } from "../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../lib/page-texts.ts";
 import {
   agoText,
   productionDeployments,
@@ -153,11 +154,11 @@ const PREVIEW_LABELS: Record<PreviewStatus, string> = {
 const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
 ---
 {!allowed ? (
-  <NoAccessShell ctx={ctx} title="Projects" />
+  <NoAccessShell ctx={ctx} title="Projects" text={PAGE_TEXTS.projects} />
 ) : (
 <AppShell ctx={ctx} title="Projects" active="projects">
   <div class="nz-fill nz-projects-page" data-projects>
-    <PageHead title="Projects">
+    <PageHead title="Projects" text={PAGE_TEXTS.projects}>
       {
         canCreate && (
           <Button variant="primary" data-dialog-open="nz-create-project">

@@ -34,8 +34,9 @@
   }
 
   .nz-projects-toolbar .nz-projects-search {
-    flex: 1 1 16rem;
+    flex: 0 1 var(--nz-search-width);
     min-width: 0;
+    margin-right: auto;
   }
 
   .nz-projects-toolbar .nz-projects-sort {
@@ -213,7 +214,7 @@
 
     .nz-projects-page .nz-project-grid {
       gap: 0;
-      margin: 0 -12px;
+      margin: 0 calc(-1 * var(--nz-page-inset));
       border-top: 1px solid var(--nz-line);
     }
 
@@ -259,8 +260,15 @@
   }
 
   .nz-deploys-filters .nz-deploys-search {
-    flex: 1 1 8rem;
+    flex: 0 1 var(--nz-search-width);
     min-width: 0;
+    margin-right: auto;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-deploys-filters .nz-deploys-search {
+      flex: 1 1 8rem;
+    }
   }
 
   .nz-deploys-filters > .nz-btn {
@@ -329,7 +337,7 @@
     vertical-align: top;
   }
 
-  .nz-deployments-table .nz-table tbody tr:last-child td {
+  :is(.nz-deployments-table, .nz-tasks-table) .nz-table tbody tr:last-child td {
     border-bottom: 0;
   }
 

@@ -1,4 +1,5 @@
 import type { AstroGlobal } from "astro";
+import { unlessGone } from "./api-error.ts";
 import type { EnvironmentView, ProjectView, ServiceDetail } from "./data/index.ts";
 import type { DashboardContext } from "./page.ts";
 import { openingEnvironment } from "./projects.ts";
@@ -25,7 +26,9 @@ export async function loadProjectPage(
   const slug = ctx.workspace.slug;
   const project = await ctx.data.project(astro.params.project ?? "");
   if (!project) return astro.redirect(projectsPath(slug));
-  const { list, canCreate } = await ctx.data.environments(project.id);
+  const environments = await unlessGone(ctx.data.environments(project.id));
+  if (!environments) return astro.redirect(projectsPath(slug));
+  const { list, canCreate } = environments;
   const environment = list.find((env) => env.id === astro.params.environment);
   if (!environment) {
     const fallback = openingEnvironment(project);

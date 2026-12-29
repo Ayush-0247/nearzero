@@ -51,7 +51,7 @@ const aboutPath = settingsPath(ctx.workspace.slug, "about");
 const watch = canConfigure && (view?.state === "dns" || view?.state === "https_pending");
 ---
 
-<SettingsLayout ctx={ctx} current="domain" info="Where people open this console, with HTTPS, and the domain apps get their automatic hostnames under.">
+<SettingsLayout ctx={ctx} current="domain">
   {
     !visible ? (
       <NoAccess workspace={ctx.workspace.slug} reason="Only Nearzero administrators can set up the console's domain." />

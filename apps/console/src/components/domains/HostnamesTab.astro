@@ -9,8 +9,8 @@ import {
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
 import Icon from "../ui/Icon.astro";
-import Segmented from "../ui/Segmented.astro";
 import AutomaticCard from "./AutomaticCard.astro";
+import HostnameParts from "./HostnameParts.astro";
 import HostnameTable from "./HostnameTable.astro";
 import WithoutDomain from "./WithoutDomain.astro";
 
@@ -19,9 +19,9 @@ import WithoutDomain from "./WithoutDomain.astro";
  * Details and a row menu, and the services that have no domain, each with Add domain. Refresh and
  * when it was last refreshed are in the page's title row (spec 62.10).
  *
- * With a platform domain (spec 32.26) it starts with a switcher between two parts, search and
- * Show at the right of the same line, each part with its total: Custom domains (Your DNS provider, Nearzero DNS · zone), then the services with no
- * domain; and Automatic hostnames (Platform domain), with the Automatic hostnames card first.
+ * With a platform domain (spec 32.26) the page has two parts, as tabs under its heading
+ * (HostnameParts): Custom domains (Your DNS provider, Nearzero DNS · zone), then the services with
+ * no domain; and Automatic hostnames (Platform domain), with the Automatic hostnames card first.
  * Search and Show narrow the rows of the part shown. Both parts are rendered, the chosen one
  * shown, so switching needs no load; the choice lives in the address as `view`
  * (client/domains-page.ts keeps it there and in the filter form).
@@ -39,6 +39,8 @@ interface Props {
   /** The part the address names, kept by the filter form; null when the address names none. */
   keptView?: HostnameViewId | null;
   card?: AutomaticCardData | null;
+  /** The two parts are switched on this toolbar, as the page's tabs are its sections. */
+  switchHere?: boolean;
   /** The page already says there is no domain and how to add one: no second empty box (50.13). */
   told?: boolean;
 }
@@ -54,6 +56,7 @@ const {
   keptView = null,
   card = null,
   told = false,
+  switchHere = false,
 } = Astro.props;
 const filtered = q !== "" || show !== "all";
 const total = counts ? counts.custom + counts.automatic : list.hostnames.length;
@@ -65,26 +68,15 @@ const switcher = "nz-hostname-views";
 ---
 
 <div data-hostnames-tab class="nz-hostnames">
-  <div class="nz-hostnames-bar" hidden={bare && !view}>
-  {
-    view && counts ? (
-      <Segmented
-        id={switcher}
-        label="Which hostnames"
-        tabs={HOSTNAME_VIEWS.map((part) => ({ id: part.id, label: part.label, count: counts[part.id] }))}
-        selected={view}
-        data-hostname-views
-      />
-    ) : null
-  }
-  <form class="nz-toolbar nz-hostnames-tools" method="get" action={base} data-filter-form hidden={bare}>
+  <form class="nz-toolbar nz-hostnames-tools" method="get" action={base} data-filter-form hidden={bare && !(switchHere && view)}>
     <input type="hidden" name="tab" value="hostnames" data-default="hostnames" />
+    {switchHere && view && counts && <HostnameParts counts={counts} view={view} small />}
     {view && <input type="hidden" name="view" value={keptView ?? ""} data-hostname-view-field />}
-    <label class="nz-toolbar-search">
+    <label class="nz-toolbar-search" hidden={bare}>
       <span class="nz-visually-hidden">Search hostnames or services</span>
       <input type="search" name="q" class="nz-input nz-input--search" placeholder="Search" title="Search hostnames or services" value={q} autocomplete="off" />
     </label>
-    <label class="nz-select-wrap nz-toolbar-filter">
+    <label class="nz-select-wrap nz-toolbar-filter" hidden={bare}>
       <span class="nz-visually-hidden">Show</span>
       <select class="nz-select nz-select--toolbar" name="show" aria-label="Show" data-default="all">
         {HOSTNAME_FILTERS.map((option) => <option value={option.value} selected={option.value === show}>{option.label}</option>)}
@@ -92,7 +84,6 @@ const switcher = "nz-hostname-views";
       <Icon name="chevron-down" />
     </label>
   </form>
-  </div>
   {list.unreadableMessage && <p class="nz-inline-note nz-warn-note mb-3">{list.unreadableMessage}</p>}
 
   {

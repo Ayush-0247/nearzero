@@ -12,15 +12,16 @@ import NoAccess from "./NoAccess.astro";
 interface Props {
   ctx: DashboardContext;
   title: string;
+  text?: string;
   active?: NavKey;
   reason?: string;
 }
 
 // The page sets the 403 itself, in its own frontmatter, before anything is sent.
-const { ctx, title, active, reason } = Astro.props;
+const { ctx, title, text, active, reason } = Astro.props;
 ---
 
 <AppShell ctx={ctx} title={title} active={active}>
-  <PageHead title={title} />
+  <PageHead title={title} text={text} />
   <div class="nz-body"><NoAccess workspace={ctx.workspace.slug} reason={reason} /></div>
 </AppShell>

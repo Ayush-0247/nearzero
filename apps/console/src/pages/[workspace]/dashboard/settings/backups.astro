@@ -62,7 +62,7 @@ const savedOn = (iso: string) =>
   });
 ---
 
-<SettingsLayout ctx={ctx} current="backups" title="Backup destinations" info="Backups are written to these places. Make them from an app's or a database's Backups tab.">
+<SettingsLayout ctx={ctx} current="backups" title="Backup destinations" info="Make backups from an app's or a database's Backups tab.">
   <Fragment slot="actions">
     {
       list?.can.manage && list.destinations.length > 0 && (

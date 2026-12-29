@@ -43,6 +43,7 @@ import { chartHtml } from "../../../../lib/line-chart.ts";
 import { hostText, valueText } from "../../../../lib/long-text.ts";
 import { utcOfLocalInput } from "../../../../lib/m10.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../lib/page-texts.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
 import { knownTimeZone } from "../../../../lib/time.ts";
 
@@ -307,33 +308,25 @@ const refreshedText = page
   {
     !admin ? (
       <>
-        <PageHead title="Analytics" />
+        <PageHead title="Analytics" text={PAGE_TEXTS.analytics} />
         <div class="nz-body"><NoAccess workspace={ctx.workspace.slug} /></div>
       </>
     ) : !page ? (
       <>
-        <PageHead title="Analytics" />
+        <PageHead title="Analytics" text={PAGE_TEXTS.analytics} />
         <div class="nz-body"><EmptyState title="Could not load Analytics" text={failure ?? "Try refreshing."}><Button variant="outline" icon="refresh" href={Astro.url.pathname + Astro.url.search}>Refresh</Button></EmptyState></div>
       </>
     ) : (
       <div class="nz-fill nz-analytics-page" data-analytics-page>
-        <div class="nz-analytics">
-        <div class="nz-analytics-head">
-          <div class="nz-analytics-title">
-            <h1 class="nz-title">Analytics</h1>
-            <InfoTip text={`${page.recording.enabled && page.recording.runnerOnline ? `${ANALYTICS_MESSAGES.recording}. ` : ""}${ANALYTICS_MESSAGES.ipBlocked}`} class="nz-analytics-state-tip">
-              <span slot="trigger" class="nz-analytics-state" data-on={page.recording.enabled && page.recording.runnerOnline ? "true" : "false"}>
-                {!page.recording.enabled ? (
-                  ANALYTICS_MESSAGES.off
-                ) : page.recording.runnerOnline ? (
-                  <span class="nz-visually-hidden">{ANALYTICS_MESSAGES.recording}</span>
-                ) : (
-                  "Can't read the request log"
-                )}
+        <PageHead title="Analytics" text={PAGE_TEXTS.analytics}>
+          <Fragment slot="after-title">
+            {/* Said only when something is wrong: recording needs no sign (spec 67.4). */}
+            {!(page.recording.enabled && page.recording.runnerOnline) && (
+              <span class="nz-analytics-state">
+                {page.recording.enabled ? "Can't read the request log" : ANALYTICS_MESSAGES.off}
               </span>
-            </InfoTip>
-          </div>
-          <div class="nz-analytics-actions">
+            )}
+          </Fragment>
           <span class="nz-analytics-refreshed" id="nz-analytics-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt}>{refreshedText}</span>
           <Button variant="icon" icon="refresh" label={ANALYTICS_MESSAGES.refresh} title={`${ANALYTICS_MESSAGES.refresh}\n${refreshedText}`} aria-describedby="nz-analytics-refreshed" data-analytics-refresh />
           {page.can.manage && (
@@ -364,30 +357,27 @@ const refreshedText = page
           </Menu>
           </>
           )}
-          </div>
-        </div>
-        {/* The toolbar (spec 35.3, 66.15): one line under the title. The host or path search takes
-            the room left, then the small Overview | Requests switch; the time button and the Filters button open their panels (they stay in the
-            form, so the address is built as before); Clear filters shows while anything filters.
-            client/analytics.ts applies each change at once. */}
-        <form class="nz-an-toolbar" method="get" action={base} data-analytics-filters>
-          {view === "requests" && <input type="hidden" name="view" value="requests" />}
-          <label class="nz-an-search">
-            <span class="nz-visually-hidden">Filter by host or path</span>
-            <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
-          </label>
+        </PageHead>
+        <div class="nz-tabline">
           <LinkTabs
             label="Analytics view"
-            class="nz-segmented nz-segmented--small nz-analytics-views"
             items={[
               { label: "Overview", href: href({ view: null }), current: view === "overview" },
               { label: "Requests", href: href({ view: "requests" }), current: view === "requests" },
             ]}
           />
+        </div>
+        <div class="nz-body nz-analytics">
+        {/* One line under the tabs (spec 35.3, 67.3): the time at the left; a small host or path
+            search and Filters at the right. The two buttons open their
+            panels (they stay in the form, so the address is built as before); Clear filters shows
+            while anything filters. client/analytics.ts applies each change at once. */}
+        <form class="nz-view-bar nz-an-toolbar" method="get" action={base} data-analytics-filters>
+          {view === "requests" && <input type="hidden" name="view" value="requests" />}
           <Button
             variant="outline"
             iconEnd="chevron-down"
-            class="nz-an-pick"
+            class="nz-an-pick nz-bar-start"
             popovertarget="nz-analytics-time"
             aria-haspopup="dialog"
             aria-expanded="false"
@@ -396,7 +386,7 @@ const refreshedText = page
             <span class="nz-visually-hidden">Time range: </span>
             <span data-analytics-range-label data-from={range === "custom" ? page.window.from : undefined} data-to={range === "custom" ? page.window.to : undefined}>{rangeLabel}</span>
           </Button>
-          <Menu id="nz-analytics-time" label="Time range" role="dialog" placement="bottom-end" moonlit class="nz-an-pop nz-an-time-pop" data-analytics-pop>
+          <Menu id="nz-analytics-time" label="Time range" role="dialog" placement="bottom-start" moonlit class="nz-an-pop nz-an-time-pop" data-analytics-pop>
             <div class="nz-an-presets" role="radiogroup" aria-label="Range">
               {presets.map((value) => (
                 <label class="nz-menu-item nz-an-preset" data-analytics-preset>
@@ -428,6 +418,10 @@ const refreshedText = page
               </div>
             </div>
           </Menu>
+          <label class="nz-an-search nz-bar-search">
+            <span class="nz-visually-hidden">Filter by host or path</span>
+            <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
+          </label>
           <Button
             variant="outline"
             iconEnd="chevron-down"
@@ -526,12 +520,13 @@ const refreshedText = page
           <section class="nz-card nz-an-card nz-analytics-chart" aria-labelledby="nz-an-requests">
             <div class="nz-an-label-row">
               <p class="nz-stat-label" id="nz-an-requests">Requests</p>
-              <InfoTip label="About the busiest time">
+              <InfoTip label="About requests">
                 {busiest ? (
                   <span data-busiest={busiest.start} data-bucket-ms={page.chart.bucketMs} data-span-ms={span}>{busiestText(busiest.start, page.chart.bucketMs, span)}</span>
                 ) : (
                   ANALYTICS_MESSAGES.noRequests
                 )}
+                <span class="nz-an-uncounted">{ANALYTICS_MESSAGES.ipBlocked}</span>
               </InfoTip>
             </div>
             <p class="nz-stat-value nz-an-value">{stats?.requests.toLocaleString("en-US")}</p>

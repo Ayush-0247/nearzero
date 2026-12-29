@@ -2,6 +2,7 @@
 import { SERVER_ACCESS_TEXT } from "@nearzero/shared/browser";
 import { shellTokens } from "../../lib/shell-tokens.ts";
 import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
 
 // The command that changes what Nearzero may do on a server (spec 65.4), closed until asked for.
 // A server's window fills it in the browser; About Nearzero gives it for the host here.
@@ -14,7 +15,7 @@ const { change = "", command = "" } = Astro.props;
 ---
 
 <details class="nz-address-steps nz-access-steps" data-access-steps>
-  <summary class="nz-small" data-access-change>{change}</summary>
+  <summary class="nz-small"><Icon name="chevron-right" size={12} /><span data-access-change>{change}</span></summary>
   <p class="nz-small nz-dim">{SERVER_ACCESS_TEXT.steps}</p>
   <div class="nz-access-line">
     <pre class="nz-cmd" tabindex="0" aria-label="Command to run on the server"><code data-access-command>{shellTokens(command).map((token) => (token.kind === "text" ? token.text : <span class={`nz-cmd-${token.kind}`}>{token.text}</span>))}</code></pre>

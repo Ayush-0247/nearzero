@@ -522,7 +522,7 @@ function SshKeyForm({ turn, part, form }: FormProps<"ssh_key">) {
           onChange={(event) => setName(event.target.value)}
         />
       </label>
-      <div className="nz-tabs nz-tabs--lined" role="tablist" aria-label="How to add the key">
+      <div className="nz-tabs" role="tablist" aria-label="How to add the key">
         {(["generate", "paste"] as const).map((value) => (
           <button
             key={value}

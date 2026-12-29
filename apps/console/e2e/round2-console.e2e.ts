@@ -728,17 +728,12 @@ describe("settings pages", () => {
     const context = await newContext();
     const page = await openPage(context, `/${ws}/dashboard/settings/agent-policies`);
     const first = page.locator("[data-agent-policy]").first();
-    // The open group is in the address, so a refresh keeps it.
-    await page.getByRole("tab", { name: "Production" }).click();
+    // Its row is closed until it is opened (spec 67.5).
     expect(await first.isVisible()).toBe(false);
-    expect(new URL(page.url()).searchParams.get("group")).toBe("production");
-    await page.reload();
-    await page.getByRole("tab", { name: "Production", selected: true }).waitFor();
-    await page.waitForLoadState("networkidle");
-    await page.getByRole("tab", { name: "Projects" }).click();
+    await page.locator('[data-agent-group="projects"] summary').click();
     await first.click();
     await page.locator("[data-agent-unsaved]").waitFor({ state: "visible" });
-    // One group shows at a time, so the warning names the group the change is in (spec 61.4).
+    // A row can be closed, so the warning names the one the change is in (spec 61.4).
     expect(await page.locator("[data-agent-unsaved]").textContent()).toBe(
       "Unsaved changes in Projects.",
     );
@@ -762,6 +757,7 @@ describe("settings pages", () => {
   test("B3-17: saving clears the warning, so the page reloads without asking", async () => {
     const context = await newContext();
     const page = await openPage(context, `/${ws}/dashboard/settings/agent-policies`);
+    await page.locator('[data-agent-group="projects"] summary').click();
     const first = page.locator("[data-agent-policy]").first();
     const before = await first.isChecked();
     await first.click();

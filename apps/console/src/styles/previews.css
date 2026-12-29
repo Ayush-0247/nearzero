@@ -335,9 +335,8 @@
   }
 
   /* ---------- A preview's page ---------- */
-  .nz-pv-heading.nz-title {
+  .nz-pv-heading {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
     gap: 0 6px;
     min-width: 0;
@@ -366,10 +365,6 @@
   .nz-pv-heading-name {
     font-weight: 500;
     white-space: nowrap;
-  }
-
-  .nz-pv-detail-head .nz-service-title > .nz-pill {
-    flex: none;
   }
 
   /* The last deploy: a head with Open log, its facts, why it failed, what a push does. */

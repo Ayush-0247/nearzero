@@ -17,6 +17,7 @@ import { isApiError } from "../../../../lib/api-error.ts";
 import type { TaskList, TaskPlaces } from "../../../../lib/data/index.ts";
 import { RUN_PILLS } from "../../../../lib/m10.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
+import { PAGE_TEXTS } from "../../../../lib/page-texts.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
 
 // Tasks (spec 12.1): every task the person can reach, in a service's container, on a server or
@@ -103,12 +104,12 @@ const canCreate = list?.can.create ?? false;
 <AppShell ctx={ctx} title="Tasks" active="tasks">
   {!allowed ? (
   <>
-    <PageHead title="Tasks" />
+    <PageHead title="Tasks" text={PAGE_TEXTS.tasks} />
     <div class="nz-body"><NoAccess workspace={ctx.workspace.slug} /></div>
   </>
   ) : (
   <div class="nz-fill" data-tasks-page data-base={base}>
-    <PageHead title="Tasks">
+    <PageHead title="Tasks" text={PAGE_TEXTS.tasks}>
       {canCreate && <Button variant="primary" data-task-open="add">Add task</Button>}
     </PageHead>
     <form class="nz-strip nz-toolbar" method="get" action={base} data-tasks-filters>
@@ -153,7 +154,8 @@ const canCreate = list?.can.create ?? false;
           </EmptyState>
         </div>
       ) : (
-        <>
+        <div class="nz-body">
+        <div class="nz-card nz-deploys-card">
           <TableWrap label="Tasks" class="nz-tasks-table nz-table-wrap--flush">
             <thead>
               <tr>
@@ -214,15 +216,16 @@ const canCreate = list?.can.create ?? false;
               ))}
             </tbody>
           </TableWrap>
-          <div class="nz-strip nz-strip--foot">
+          <div class="nz-deploys-foot">
             <span>{list.total} total</span>
-            <span class="flex items-center gap-2">
+            <span class="nz-deploys-pager">
               {pages > 1 && <span class="nz-dim nz-pager-at">Page {list.page} of {pages}</span>}
               <Button variant="outline" href={href({ page: list.page - 1 })} disabled={list.page <= 1}>Previous</Button>
               <Button variant="outline" href={href({ page: list.page + 1 })} disabled={list.page >= pages}>Next</Button>
             </span>
           </div>
-        </>
+        </div>
+        </div>
       )
     }
   </div>

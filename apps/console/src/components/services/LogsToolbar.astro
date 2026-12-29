@@ -5,9 +5,9 @@ import Icon from "../ui/Icon.astro";
 
 /**
  * The Logs toolbar (spec 38.3), the same on a service's Logs, a project's App output and the
- * Compose page, and in the look of the Requests view's toolbar: the search first, then the
- * container (when there are several), Show (the last lines or a recent window), the level filter
- * with its counts, whether the stream is live, and Copy and Download as icon buttons.
+ * Compose page: the level switcher with its counts at the left (spec 67.3); at the right the small
+ * search, the container (when there are several), Show (the last lines or a recent window),
+ * whether the stream is live, and Copy and Download as icon buttons.
  * client/runtime-logs.ts runs it.
  */
 interface Props {
@@ -24,7 +24,19 @@ const { id, containerPicker = false, hidden = false, class: className, ...rest }
 ---
 
 <div class:list={["nz-logs-tools", className]} hidden={hidden} {...rest}>
-  <label class="nz-logs-find">
+  <div class="nz-segmented nz-range-group nz-logs-levels" role="radiogroup" aria-label="Level">
+    <label class="nz-segment"><input type="radio" name={`nz-logs-level-${id}`} value="" checked data-logs-level />All</label>
+    <label class="nz-segment">
+      <input type="radio" name={`nz-logs-level-${id}`} value="error" data-logs-level />Errors
+      <span class="nz-count" data-logs-count="error">0</span>
+    </label>
+    <label class="nz-segment">
+      <input type="radio" name={`nz-logs-level-${id}`} value="warn" data-logs-level />Warnings
+      <span class="nz-count" data-logs-count="warn">0</span>
+    </label>
+  </div>
+  <div class="nz-logs-tools-right">
+  <label class="nz-bar-search nz-logs-find">
     <span class="nz-visually-hidden">Search the log</span>
     <input type="search" class="nz-input nz-input--filled" placeholder="Search the log…" data-logs-search autocomplete="off" />
   </label>
@@ -50,17 +62,6 @@ const { id, containerPicker = false, hidden = false, class: className, ...rest }
       <Icon name="chevron-down" />
     </span>
   </label>
-  <div class="nz-segmented nz-range-group nz-logs-levels" role="radiogroup" aria-label="Level">
-    <label class="nz-segment"><input type="radio" name={`nz-logs-level-${id}`} value="" checked data-logs-level />All</label>
-    <label class="nz-segment">
-      <input type="radio" name={`nz-logs-level-${id}`} value="error" data-logs-level />Errors
-      <span class="nz-count" data-logs-count="error">0</span>
-    </label>
-    <label class="nz-segment">
-      <input type="radio" name={`nz-logs-level-${id}`} value="warn" data-logs-level />Warnings
-      <span class="nz-count" data-logs-count="warn">0</span>
-    </label>
-  </div>
   <span class="nz-logs-live" data-logs-live data-state="connecting" aria-live="polite">
     <span class="nz-logs-live-dot" aria-hidden="true"></span>
     <span data-logs-live-text>Connecting</span>
@@ -69,4 +70,5 @@ const { id, containerPicker = false, hidden = false, class: className, ...rest }
     <Button variant="icon" icon="copy" label="Copy the log" data-logs-copy />
     <Button variant="icon" icon="download" label="Download the log" data-logs-download />
   </span>
+  </div>
 </div>

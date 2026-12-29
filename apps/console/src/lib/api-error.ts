@@ -36,6 +36,19 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A read about something that may be deleted while its page is loading: null when it is gone, so
+ * the page sends the person where it would have a moment later instead of failing.
+ */
+export async function unlessGone<T>(load: Promise<T>): Promise<T | null> {
+  try {
+    return await load;
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "not_found") return null;
+    throw error;
+  }
+}
+
 /** Reads the API's error body; anything else becomes a generic failure with the status. */
 export function apiErrorFrom(status: number, body: unknown): ApiError {
   const error =

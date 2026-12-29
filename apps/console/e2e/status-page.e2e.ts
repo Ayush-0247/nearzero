@@ -273,7 +273,8 @@ describe("the status page (spec 47)", () => {
       await dialog.locator("[data-sp-add-submit]").click();
       await toast(page, STATUS_PAGE_TEXT.servicesSaved);
       await dialog.waitFor({ state: "hidden" });
-      // Added in the order the dialog lists them.
+      // Added in the order the dialog lists them, once the page has read itself again.
+      await page.locator("[data-sp-service]").nth(2).waitFor();
       await expect(rowNames(page)).resolves.toEqual(["cache", "checkout-api", "website"]);
 
       // They're checked as they're added: up in the same moment, nobody waits for the next minute.

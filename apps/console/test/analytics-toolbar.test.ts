@@ -9,6 +9,7 @@ const SRC = resolve(import.meta.dir, "../src");
 const read = (path: string) => readFileSync(resolve(SRC, path), "utf8");
 const page = read("pages/[workspace]/dashboard/analytics/index.astro");
 const css = read("styles/refresh-analytics.css").replace(/\/\*[\s\S]*?\*\//g, "");
+const components = read("styles/components.css").replace(/\/\*[\s\S]*?\*\//g, "");
 const client = read("client/analytics.ts");
 
 /** The body of the first rule written exactly as `selector {` in `text`. */
@@ -65,27 +66,28 @@ describe("the toolbar's markup (spec 35.3)", () => {
   test("one form, sent as an address; the old rows, segments and chips are gone", () => {
     expect(
       page.match(
-        /<form class="nz-an-toolbar" method="get" action=\{base\} data-analytics-filters>/g,
+        /<form class="nz-view-bar nz-an-toolbar" method="get" action=\{base\} data-analytics-filters>/g,
       ),
     ).toHaveLength(1);
-    // (The small Overview and Requests switch in the toolbar is a LinkTabs, nz-segmented.)
     for (const old of ["nz-filter-row", "nz-segment", "nz-filter-chip", "nz-filter-active"]) {
       expect(page).not.toMatch(new RegExp(`${old}(?![\\w-])`));
     }
   });
 
-  test("one line: the search, the switch, the time, Filters and Clear filters, in that order", () => {
-    const start = page.indexOf('<form class="nz-an-toolbar"');
+  test("one line: the time, the search, Filters and Clear filters, in that order (67.3)", () => {
+    const start = page.indexOf('<form class="nz-view-bar nz-an-toolbar"');
     const form = page.slice(start, page.indexOf("</form>", start));
     const order = [
-      'name="q"',
-      'label="Analytics view"',
       'popovertarget="nz-analytics-time"',
+      'name="q"',
       'popovertarget="nz-analytics-filter-panel"',
       ">Clear filters</Button>",
     ].map((part) => form.indexOf(part));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // Overview and Requests are the page's tabs, above the toolbar.
+    expect(form).not.toContain("<LinkTabs");
+    expect(page.indexOf('<div class="nz-tabline">')).toBeLessThan(start);
     // Clear filters drops everything but the view, and shows only while anything filters.
     expect(form).toContain(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: the page's own source, word for word
@@ -139,22 +141,25 @@ describe("the toolbar's markup (spec 35.3)", () => {
 });
 
 describe("the toolbar's styles (spec 35.3)", () => {
-  test("one line above phone widths; the search takes the room left", () => {
-    const line = rule(css, ".nz-an-toolbar");
+  test("one line above phone widths: the time at the left, a small search that gives way", () => {
+    const line = rule(components, ".nz-view-bar");
     expect(line).toContain("display: flex");
-    expect(line).toContain("flex-wrap: nowrap");
-    expect(rule(css, ".nz-an-toolbar > .nz-an-search")).toContain("flex: 1 1 12rem");
+    expect(line).not.toContain("flex-wrap");
+    expect(rule(components, ".nz-bar-start")).toContain("margin-right: auto");
+    expect(rule(components, ".nz-bar-search")).toContain("flex: 0 1 var(--nz-search-width)");
     expect(rule(css, ".nz-an-toolbar > .nz-btn")).toContain("flex: none");
   });
 
-  test("phones: the search and the view switch on one line, the buttons under them", () => {
-    const phone = css.slice(css.indexOf("@media (max-width: 639.98px)"));
-    expect(rule(phone, ".nz-an-toolbar")).toContain("flex-wrap: wrap");
-    expect(rule(phone, ".nz-an-toolbar > .nz-an-search")).toContain("flex: 1 1 0");
+  test("phones: the line wraps and the search takes what is left of it", () => {
+    const phones = components.slice(
+      components.indexOf(".nz-tabs.nz-segmented.nz-segmented--small {\n      height: 32px"),
+    );
+    expect(rule(phones, ".nz-view-bar")).toContain("flex-wrap: wrap");
+    expect(rule(phones, ".nz-bar-search")).toContain("flex: 1 1 0");
   });
 
   test("every colour is a theme token", () => {
-    const start = css.indexOf(".nz-an-toolbar {");
+    const start = css.indexOf(".nz-an-toolbar > .nz-btn {");
     const end = css.indexOf(".nz-an-cards {");
     const block = css.slice(start, end);
     expect(block.length).toBeGreaterThan(0);
