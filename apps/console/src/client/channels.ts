@@ -51,6 +51,12 @@ function addHeaderRow(list: HTMLElement, name = "", value = ""): void {
   list.append(row);
 }
 
+/** The example the page came with, kept before "saved" words take its place. */
+function exampleOf(input: HTMLInputElement): string {
+  input.dataset.example ??= input.placeholder;
+  return input.dataset.example;
+}
+
 function reset(target: HTMLFormElement): void {
   target.reset();
   clearErrors(target);
@@ -59,7 +65,7 @@ function reset(target: HTMLFormElement): void {
   for (const list of target.querySelectorAll<HTMLElement>("[data-header-list]"))
     list.replaceChildren();
   for (const input of target.querySelectorAll<HTMLInputElement>("[data-secret]")) {
-    input.placeholder = " ";
+    input.placeholder = exampleOf(input);
   }
   for (const hint of target.querySelectorAll<HTMLElement>("[data-secret-hint]")) hint.hidden = true;
   const type = target.querySelector<HTMLSelectElement>("[data-channel-type]");
@@ -104,7 +110,7 @@ function open(mode: "add" | "edit", channel: ChannelView | null, opener: Element
           ? secret.hint
             ? `${secret.hint} — ${NOTIFICATION_MESSAGES.secretSaved}`
             : NOTIFICATION_MESSAGES.secretSaved
-          : " ";
+          : exampleOf(input);
       }
       const hint = group?.querySelector<HTMLElement>(`[data-secret-hint="${CSS.escape(key)}"]`);
       if (hint && secret.saved) {

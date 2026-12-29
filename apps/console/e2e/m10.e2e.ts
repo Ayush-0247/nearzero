@@ -278,6 +278,12 @@ describe("M10 through the console", () => {
     await page.getByRole("button", { name: "Add channel" }).first().click();
     const dialog = page.locator("#nz-channel");
     await dialog.waitFor({ state: "visible" });
+    // Each type's box shows what its address looks like.
+    expect(
+      await dialog
+        .locator('[data-channel-fields="slack"] [data-secret]')
+        .getAttribute("placeholder"),
+    ).toContain("https://hooks.slack.com/");
     await dialog.locator("#nz-channel-name").fill("Ops hook");
     await dialog.locator("#nz-channel-type").selectOption("webhook");
     await dialog.locator("#nz-ch-webhook-url").fill(`http://127.0.0.1:${hook.port}/nearzero`);
