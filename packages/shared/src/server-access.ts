@@ -19,9 +19,13 @@ export const SERVER_ACCESS_LABELS: Record<ServerAccess, string> = {
   full: "Full access",
 };
 
-/** The command a person runs on the server to change the level. */
+/**
+ * The command a person runs on the server to change the level. With its whole path for a runner:
+ * sudo doesn't look in /usr/local/bin on the Red Hat family. The host's command has a link where
+ * it does.
+ */
 export function serverAccessCommand(level: ServerAccess, onHost = false): string {
-  return `sudo ${onHost ? "nearzero" : "nearzero-runner"} allow ${level}`;
+  return `sudo ${onHost ? "nearzero" : "/usr/local/bin/nearzero-runner"} allow ${level}`;
 }
 
 /** What a server's Security tab says about it (spec 65.4). */
@@ -31,8 +35,9 @@ export const SERVER_ACCESS_TEXT = {
   change: { apps: "Allow full access", full: "Allow apps only" },
   steps: "Run this on the server. It counts at once, and apps keep running.",
   /** While a server with "apps" still takes the SSH key it was set up with. */
-  key: (user: string) =>
-    `Nearzero's SSH key can still do everything ${user} can on this server. To close that too, take the key out of ~/.ssh/authorized_keys there. Setup and runner updates need it back.`,
+  key: (user: string) => `Nearzero's SSH key can still sign in as ${user}`,
+  keyInfo:
+    "The key was used to set this server up, and it can do everything that user can. To close that too, take it out of ~/.ssh/authorized_keys on the server. Setup and runner updates need it back.",
 } as const;
 
 /** What the runner answers when the server's level doesn't cover what it was asked. */

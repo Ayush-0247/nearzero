@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ServerAccess } from "@nearzero/shared";
+import { DEFAULT_BUILDERS_DIR } from "../../tools/pins.ts";
 
 /**
  * The runner's own service on a server that only lets Nearzero manage apps (spec 65.4). What a
@@ -18,8 +19,8 @@ export const LIMITS_FILE = `${UNIT}.d/allowed.conf`;
 /** Set by the limits, so the runner knows which work of its own has to run outside them. */
 const LIMITED = "NEARZERO_RUNNER_LIMITED";
 
-/** What the runner writes itself: its settings' folder (the router, DNS) and ufw's rules. */
-const WRITES = ["/etc/nearzero", "/etc/ufw"];
+/** What the runner writes itself: the router's and DNS files, ufw's rules, and a lost builder. */
+const WRITES = ["/etc/nearzero", "/etc/ufw", DEFAULT_BUILDERS_DIR];
 const HIDDEN = [
   "/etc/shadow",
   "/etc/shadow-",
@@ -54,7 +55,8 @@ export function serviceIsLimited(env: Record<string, string | undefined> = proce
 /**
  * How a program of Nearzero's own (its security updates, the restart, what setup added) runs
  * outside the limits: as a unit of its own that ends with it, its output and exit code coming
- * back here.
+ * back here. systemd puts its own variables into a unit's arguments, `${name}` in a script too,
+ * so every "$" is written twice, which is how it takes one as it is.
  */
 export function outsideTheService(
   unit: string,
@@ -70,7 +72,7 @@ export function outsideTheService(
     `--unit=${unit}`,
     ...Object.entries(env).map(([key, value]) => `--setenv=${key}=${value}`),
     "--",
-    ...argv,
+    ...argv.map((part) => part.replaceAll("$", "$$$$")),
   ];
 }
 
@@ -113,7 +115,8 @@ export const systemService: ServiceDeps = {
 
 /**
  * Puts the limits on the runner's service, or takes them off, and restarts it when that changed
- * something. False: the service couldn't be changed or restarted, and the level counts anyway.
+ * something. False: the service couldn't be changed or restarted, so the file is as it was and
+ * the same command tries again. The level itself counts either way.
  */
 export async function limitService(
   level: ServerAccess,
@@ -122,15 +125,22 @@ export async function limitService(
 ): Promise<boolean> {
   if (!(await deps.managed())) return true;
   const wanted = level === "apps" ? limitsText(levelFile) : null;
-  if ((await deps.read(LIMITS_FILE)) === wanted) return true;
+  const before = await deps.read(LIMITS_FILE);
+  if (before === wanted) return true;
+  const put = (text: string | null) =>
+    text === null ? deps.remove(LIMITS_FILE) : deps.write(LIMITS_FILE, text);
   try {
-    if (wanted === null) await deps.remove(LIMITS_FILE);
-    else await deps.write(LIMITS_FILE, wanted);
-    return (
+    await put(wanted);
+    if (
       (await deps.run(["systemctl", "daemon-reload"])) &&
       (await deps.run(["systemctl", "try-restart", SERVICE]))
-    );
+    ) {
+      return true;
+    }
   } catch {
-    return false;
+    // Put back below, as when systemd refused.
   }
+  await put(before).catch(() => {});
+  await deps.run(["systemctl", "daemon-reload"]).catch(() => false);
+  return false;
 }

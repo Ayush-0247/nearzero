@@ -223,7 +223,10 @@ const { domainsHref } = Astro.props;
             </span>
             <span class="nz-dim" data-sd-access-level></span>
           </div>
-          <p class="nz-small nz-dim" data-sd-access-key hidden></p>
+          <p class="nz-small nz-dim nz-with-tip" data-sd-access-key hidden>
+            <span data-sd-access-key-text></span>
+            <InfoTip label="About Nearzero's SSH key" size={12} text={SERVER_ACCESS_TEXT.keyInfo} />
+          </p>
           <AccessSteps />
         </section>
         <div class="nz-sd-panel-head">

@@ -458,15 +458,21 @@ export async function updateTask(
     });
   }
   const row = await taskFor(services, actor, taskId);
-  const place = await resolvePlace(services, actor, {
-    place: row.place,
-    serviceId: row.service_id,
-    serverId: row.server_id,
-    innerService: row.inner_service,
-  });
   const shell = request.shell ?? row.shell;
   const scriptChanged = request.script !== undefined && request.script !== row.script;
   const shellChanged = shell !== row.shell;
+  const turnedOn = request.enabled === true && !row.enabled;
+  const place = await resolvePlace(
+    services,
+    actor,
+    {
+      place: row.place,
+      serviceId: row.service_id,
+      serverId: row.server_id,
+      innerService: row.inner_service,
+    },
+    { runs: scriptChanged || shellChanged || turnedOn },
+  );
   const base = {
     shell,
     cron: request.cron ?? row.cron,

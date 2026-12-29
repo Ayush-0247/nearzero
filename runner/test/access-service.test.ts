@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SECURITY_MODES } from "@nearzero/shared";
+import { restartScripts, securityRunnerScript } from "@nearzero/shared/server-scripts";
 import {
   LIMITS_FILE,
   limitService,
@@ -48,7 +50,9 @@ describe("the limits on the runner's service", () => {
     expect(lines).toContain("ProtectSystem=full");
     expect(lines).toContain("ProtectHome=yes");
     // The router's files, DNS and ufw's rules are its work; the level itself never is.
-    expect(lines).toContain("ReadWritePaths=-/etc/nearzero -/etc/ufw");
+    expect(lines).toContain(
+      "ReadWritePaths=-/etc/nearzero -/etc/ufw -/usr/local/lib/nearzero/builders",
+    );
     expect(lines).toContain("ReadOnlyPaths=-/etc/nearzero/allowed");
     const hidden = lines.find((line) => line.startsWith("InaccessiblePaths="));
     for (const path of ["/etc/shadow", "/etc/ssh", "/etc/sudoers.d"]) {
@@ -75,6 +79,20 @@ describe("the limits on the runner's service", () => {
     expect(never.state.ran).toEqual([]);
   });
 
+  test("when systemd refuses, the file is as it was, and the same command tries again", async () => {
+    for (const fails of ["daemon-reload", "try-restart"]) {
+      const on = fake({ fails });
+      expect(await limitService("apps", LEVEL, on.deps)).toBe(false);
+      expect(on.state.file).toBeNull();
+      on.state.ran.length = 0;
+      expect(await limitService("apps", LEVEL, on.deps)).toBe(false);
+      expect(on.state.ran).toContain("systemctl daemon-reload");
+      const off = fake({ fails, file: limitsText(LEVEL) });
+      expect(await limitService("full", LEVEL, off.deps)).toBe(false);
+      expect(off.state.file).toBe(limitsText(LEVEL));
+    }
+  });
+
   test("a server without systemd has none, and that isn't a failure", async () => {
     const { state, deps } = fake({ managed: false });
     expect(await limitService("apps", LEVEL, deps)).toBe(true);
@@ -90,13 +108,46 @@ describe("the limits on the runner's service", () => {
     expect(await readFile(file, "utf8")).toContain("\napps\n");
     expect(said).toEqual([
       "Apps only: Nearzero can manage its apps, databases and their own data here, and nothing else.",
-      "The runner's service couldn't be restarted. Run: sudo systemctl restart nearzero-runner",
+      "The runner's service couldn't be changed. Run the same command again.",
     ]);
     await rm(folder, { recursive: true });
   });
 });
 
+/**
+ * What systemd makes of a unit's arguments before the program gets them (its replace_env, the
+ * same since version 209): "$$" is one "$", `${name}` a variable of the unit's, and an argument
+ * that is only "$name" that variable's words.
+ */
+function asSystemdRunsIt(argv: readonly string[], env: Record<string, string> = {}): string[] {
+  return argv.flatMap((part) => {
+    if (/^\$[^{$]/.test(part)) return (env[part.slice(1)] ?? "").split(/\s+/).filter(Boolean);
+    return [
+      part.replace(/\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[-+][^}]*)?\}/g, (_, name) =>
+        name ? (env[name] ?? "") : "$",
+      ),
+    ];
+  });
+}
+
 describe("Nearzero's own work on a server with limits", () => {
+  test("a script reaches the shell as it was written, whatever systemd does to a unit's words", async () => {
+    const braces = (name: string) => `\${${name}}`;
+    const scripts = [
+      ...SECURITY_MODES.map((mode) => securityRunnerScript(mode)),
+      ...Object.values(restartScripts),
+      `a=one; echo "${braces("a")}" "$a" "$$" "${braces("a:-x")}" "$(id -u)"`,
+      "$HOME",
+    ];
+    for (const script of scripts) {
+      const command = outsideTheService("nz-test", ["sh", "-c", script, "$1", braces("two")]);
+      const given = asSystemdRunsIt(command.slice(command.indexOf("--") + 1), { a: "wrong" });
+      expect(given).toEqual(["sh", "-c", script, "$1", braces("two")]);
+    }
+    // Without it the names in braces would be gone, which is what this is about.
+    expect(asSystemdRunsIt([`echo "${braces("a")}"`])).toEqual(['echo ""']);
+  });
+
   test("only the limits themselves say they are there", () => {
     expect(serviceIsLimited({})).toBe(false);
     expect(serviceIsLimited({ NEARZERO_RUNNER_LIMITED: "1" })).toBe(true);

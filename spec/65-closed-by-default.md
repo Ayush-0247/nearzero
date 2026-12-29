@@ -47,3 +47,19 @@ A Compose file or an app can ask for more than its own container: the Docker soc
 - No template asks: none of them uses such an option.
 
 **Acceptance**: a member can't deploy a Compose file with the Docker socket on any server until an owner or administrator did, nor through a push. The day after the update, every push deploy that worked before still works.
+
+## 65.4 A server decides what Nearzero may do on it
+
+Nearzero's runner has root's powers on a server, because Docker does. Until 1.4.15 whoever controlled the console controlled every server connected to it. Now a server can keep Nearzero to its apps, and nothing the console sends changes that.
+
+- Two levels. **Full access** is everything Nearzero does. **Apps only** is apps, databases, their volumes and backups, addresses and certificates. It leaves out commands and tasks on the server itself, its terminal, the server's folders and the Docker socket in an app or a stack, privileged mode, and containers, stacks and volumes that Nearzero didn't make.
+- **The level is set on the server**: `sudo /usr/local/bin/nearzero-runner allow apps` or `allow full`; without a word it prints the level. It is one word in `/etc/nearzero/allowed`, which only root writes. The runner reads it before every command. On the Nearzero host it is `sudo nearzero allow apps`, kept as `NEARZERO_RUNNER_ALLOWED` in Nearzero's settings, and an update keeps it.
+- A server without the file has Full access, as every server had. A file that others can write, or that says anything else, counts as Apps only.
+- **The runner judges, not the control plane.** Every command there is has a line in the runner's table (`runner/src/access/gate.ts`), so a new one can't be added without deciding. Compose files are read by Docker Compose and checked after that, as the finished model, and what runs is exactly the checked copy.
+- The runner's own service is limited as well, where systemd runs it: the system is read-only for it, and home folders, passwords and SSH settings aren't there. Its own scripts for updates and restarts run beside it.
+- What goes on at Apps only: security updates and their switch, Restart, monitoring, the daily cleanup of Nearzero's own images, updating the runner, and removing Nearzero.
+- After a restart Nearzero also starts what somebody else had running, a tunnel without a restart policy say (46.7). At Apps only the runner allows that for the containers it noted itself right before the restart, for a day, and for nothing else.
+- **What people see.** A server's Security tab and About Nearzero have **What Nearzero may do here** with the level, and a closed line with the command that changes it and a Copy icon. An older runner shows nothing. While the level is Apps only and the server still has the SSH key it was set up with, a line says that key can still sign in; its ⓘ says how to close that too.
+- An action the level doesn't cover is refused with one sentence that says so and the command that allows it, before anything is saved where that is possible.
+
+**Acceptance**: at Apps only, with every message a control plane can send, no file outside the apps' folders is read or written, no process starts on the server, and no container gets the socket, a server folder or more than Docker's default powers. A deploy, a backup, a restore, a security update and a restart work at both levels.

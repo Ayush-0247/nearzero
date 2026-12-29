@@ -166,7 +166,7 @@ describe("the gate", () => {
     ] as [CommandKind, unknown][]) {
       const said = await ask(kind, params);
       expect(said).toStartWith("This server only lets Nearzero manage apps, so Nearzero can't ");
-      expect(said).toEndWith("sudo nearzero-runner allow full");
+      expect(said).toEndWith("sudo /usr/local/bin/nearzero-runner allow full");
     }
     expect(await ask("server.security-updates", { mode: "check" })).toBeNull();
     expect(await ask("server.restart", { step: "restart" })).toBeNull();

@@ -76,18 +76,18 @@ describe("what a server lets Nearzero do, on its Security tab (spec 65.4)", () =
     expect(accessView(server({ runner: runner("full") }))).toEqual({
       label: "Full access",
       change: "Allow apps only",
-      command: "sudo nearzero-runner allow apps",
+      command: "sudo /usr/local/bin/nearzero-runner allow apps",
       key: null,
     });
     const apps = accessView(server({ runner: runner("apps"), sshKey: null }));
     expect(apps?.label).toBe("Apps only");
-    expect(apps?.command).toBe("sudo nearzero-runner allow full");
+    expect(apps?.command).toBe("sudo /usr/local/bin/nearzero-runner allow full");
     expect(apps?.key).toBeNull();
   });
 
   test("a saved SSH key is named while it still opens the whole server", () => {
-    expect(accessView(server({ runner: runner("apps") }))?.key).toContain(
-      "can still do everything ubuntu can on this server",
+    expect(accessView(server({ runner: runner("apps") }))?.key).toBe(
+      "Nearzero's SSH key can still sign in as ubuntu",
     );
   });
 

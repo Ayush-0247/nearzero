@@ -158,9 +158,43 @@ describe("on a server with Apps only", () => {
     });
     expect(answer.status).toBe(409);
     expect(answer.body.error.message).toBe(
-      "This server only lets Nearzero manage apps, so Nearzero can't run commands on the server itself. To allow it, run this on the server: sudo nearzero-runner allow full",
+      "This server only lets Nearzero manage apps, so Nearzero can't run commands on the server itself. To allow it, run this on the server: sudo /usr/local/bin/nearzero-runner allow full",
     );
     expect(runner.commandsOf("task.check")).toEqual([]);
+  });
+
+  test("a task from before can be switched off, renamed and deleted, and nothing starts it", async () => {
+    const { id, runner } = await serverWith("full");
+    runner.extraHandlers.set("task.check", async () => ({ ok: true, output: "" }));
+    const made = await owner.post("/tasks", {
+      name: "Clean up",
+      cron: "0 3 * * *",
+      timeZone: "UTC",
+      shell: "bash",
+      place: "server",
+      serverId: id,
+      script: "true",
+    });
+    expect(made.status).toBeLessThan(300);
+    const task = `/tasks/${made.body.task.id}`;
+    runner.access = "apps";
+    runner.disconnect();
+    await runner.reconnect();
+    const refused = [
+      await owner.patch(task, { script: "rm -r /tmp/x" }),
+      await owner.post(`${task}/run`, {}),
+    ];
+    const renamed = await owner.patch(task, { name: "Old clean up" });
+    expect(renamed.status).toBe(200);
+    const off = await owner.patch(task, { enabled: false });
+    expect(off.status).toBe(200);
+    expect(off.body.task).toMatchObject({ name: "Old clean up", enabled: false });
+    refused.push(await owner.patch(task, { enabled: true }));
+    for (const answer of refused) {
+      expect(answer.status).toBe(409);
+      expect(answer.body.error.message).toContain("nearzero-runner allow full");
+    }
+    expect((await owner.delete(task)).status).toBeLessThan(300);
   });
 
   test("its terminal doesn't open", async () => {

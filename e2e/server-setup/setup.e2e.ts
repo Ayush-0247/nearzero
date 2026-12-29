@@ -972,7 +972,7 @@ describe("(a) a cloud image that refuses root", () => {
     const id = ids["cloud-1"] as string;
     const access = async () => (await owner.get(`/servers/${id}`)).body.server.runner;
     expect(await access()).toMatchObject({ state: "online", access: "full" });
-    const said = await UBUNTU.must("su ubuntu -c 'sudo nearzero-runner allow apps'");
+    const said = await UBUNTU.must("su ubuntu -c 'sudo /usr/local/bin/nearzero-runner allow apps'");
     expect(said).toBe(
       "Apps only: Nearzero can manage its apps, databases and their own data here, and nothing else.\n",
     );
@@ -1016,7 +1016,7 @@ describe("(a) a cloud image that refuses root", () => {
       enabled: false,
     });
     expect(task.status).toBe(409);
-    expect(JSON.stringify(task.body)).toContain("sudo nearzero-runner allow full");
+    expect(JSON.stringify(task.body)).toContain("sudo /usr/local/bin/nearzero-runner allow full");
     // A stack that mounts the server's folders is refused by the server.
     const project = await owner.post("/projects", { name: "reach-project" });
     const stack = await owner.post(`/environments/${project.body.environmentId}/services`, {
@@ -1032,7 +1032,7 @@ describe("(a) a cloud image that refuses root", () => {
     if (stack.status !== 201) throw new Error(JSON.stringify(stack.body));
     const reach = await redeploy(stack.body.service.id, "reach");
     expect(reach.status).toBe("failed");
-    expect(reach.log).toContain("sudo nearzero-runner allow full");
+    expect(reach.log).toContain("sudo /usr/local/bin/nearzero-runner allow full");
     expect((await deleteService(stack.body.service.id, "reach")).state).toBe("succeeded");
 
     // Apps go on as before, their firewall rules too, which the runner still writes itself.

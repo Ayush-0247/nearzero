@@ -64,7 +64,7 @@ export function accessFileText(level: ServerAccess): string {
     "# What Nearzero may do on this server. Nearzero reads this file and never changes it.",
     "#   apps  its apps, databases and their own data, and nothing else on this server",
     "#   full  commands on this server, its folders, privileged containers and the rest too",
-    "# To change it: sudo nearzero-runner allow apps, or sudo nearzero-runner allow full",
+    "# To change it: sudo /usr/local/bin/nearzero-runner allow apps, or sudo /usr/local/bin/nearzero-runner allow full",
     level,
     "",
   ].join("\n");

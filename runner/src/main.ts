@@ -114,7 +114,7 @@ export async function allow(
   }
   out(`${accessLabel(level)}: ${ACCESS_WORDS[level]}`);
   if (!(await limitService(level, source.file, service))) {
-    out(`The runner's service couldn't be restarted. Run: sudo systemctl restart ${NAME}`);
+    out(`The runner's service couldn't be changed. Run the same command again.`);
   }
   return 0;
 }

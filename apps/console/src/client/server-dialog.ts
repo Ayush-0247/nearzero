@@ -254,7 +254,7 @@ function renderAccess(root: HTMLElement, server: ServerView): void {
   if (!view) return;
   text(root, "[data-sd-access-level]", view.label);
   text(root, "[data-access-change]", view.change);
-  text(root, "[data-sd-access-key]", view.key ?? "");
+  text(root, "[data-sd-access-key-text]", view.key ?? "");
   show(q(root, "[data-sd-access-key]"), view.key !== null);
   // The command changes only with the level: text a person is selecting stays as it is.
   const copy = q(root, "[data-access-copy]");

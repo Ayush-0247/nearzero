@@ -993,7 +993,8 @@ export class RunnerSession {
       this.#log.warn("refused a command: this server only lets Nearzero manage apps", {
         command: kind,
       });
-      throw new CommandError("unsupported", problem, RUNNER_FAILURE_REASONS.notAllowed);
+      // Not "unsupported": that says the runner is too old and would be fixed by updating it.
+      throw new CommandError("failed", problem, RUNNER_FAILURE_REASONS.notAllowed);
     }
     return { access, letGo };
   }

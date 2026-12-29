@@ -121,15 +121,21 @@ export function serviceLabel(
   return `${service.name}${inner ? ` · ${inner}` : ""} (${service.projectName} / ${service.environmentName})`;
 }
 
-/** Refuses with the spec's words unless the person may manage tasks in this place. */
+/**
+ * Refuses with the spec's words unless the person may manage tasks in this place, and, for a task
+ * that is to run on a server, unless the server allows it (spec 65.4). `runs: false` is for a
+ * change that starts nothing there: switching a task off or renaming it works at any level.
+ */
 export async function resolvePlace(
   services: ControlServices,
   actor: WorkspaceActor,
   input: PlaceInput,
+  options: { runs?: boolean } = {},
 ): Promise<ResolvedPlace> {
+  const runs = options.runs ?? true;
   if (input.place === "host") {
     if (!actor.isInstanceAdmin) throw new AppError("forbidden", TASK_MESSAGES.hostOnly);
-    await requireFullAccess(services.db, HOST_TARGET, ON_THE_SERVER);
+    if (runs) await requireFullAccess(services.db, HOST_TARGET, ON_THE_SERVER);
     return {
       place: "host",
       serviceId: null,
@@ -156,7 +162,7 @@ export async function resolvePlace(
       .where("workspace_id", "=", actor.workspace.id)
       .executeTakeFirst();
     if (!row) throw new AppError("not_found", SERVER_NOT_FOUND);
-    await requireFullAccess(services.db, row.id, ON_THE_SERVER);
+    if (runs) await requireFullAccess(services.db, row.id, ON_THE_SERVER);
     return {
       place: "server",
       serviceId: null,
