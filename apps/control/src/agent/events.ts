@@ -252,12 +252,14 @@ export async function followTurn(
     await writer.send("end", {});
   };
   const catchUp = async (): Promise<boolean> => {
-    for (const event of await readEvents(db, turnId, sent)) await send(event);
+    // Closed is read before the events: a turn that ends between the two reads would otherwise
+    // be ended here without its last events. All of a closed turn's events are saved.
     const row = await db
       .selectFrom("agent_turn")
       .select(["closed_at"])
       .where("id", "=", turnId)
       .executeTakeFirst();
+    for (const event of await readEvents(db, turnId, sent)) await send(event);
     return !row || row.closed_at !== null;
   };
   try {

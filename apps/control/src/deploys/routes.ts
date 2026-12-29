@@ -365,6 +365,8 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
         await send();
         let status: string = (await currentStatus(row.id)) ?? row.status;
         if (!["queued", "building"].includes(status)) {
+          // What was written between reading the log and reading that it finished.
+          await send();
           await writer.send("end", {
             status,
             statusLabel: label(status),

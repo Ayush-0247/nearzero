@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { AGENT_MESSAGES } from "@nearzero/shared";
+import { followTurn } from "../../src/agent/events.ts";
 import { sweepTurns } from "../../src/agent/restart.ts";
 import { configureAgent } from "../../src/agent/settings.ts";
 import { setUpNamedOwner } from "../support/harness.ts";
@@ -226,6 +227,53 @@ describe("a turn (spec 19.6)", () => {
     expect(events.find((event) => event.type === "turn.finished")?.data.state).toBe("stopped");
     const deployments = await a.db.selectFrom("deployment").select(["status", "trigger"]).execute();
     expect(deployments).toEqual([{ status: "queued", trigger: "agent" }]);
+  });
+
+  test("a turn that ends while a viewer catches up still sends its last events", async () => {
+    const browser = await owner();
+    a.model.queue.push(say("done"));
+    const sent = await send(browser, "hello");
+    await waitClosed(a.db, sent.turn.id);
+    const { session_id, workspace_id, message_id } = await a.db
+      .selectFrom("agent_turn")
+      .select(["session_id", "workspace_id", "message_id"])
+      .where("id", "=", sent.turn.id)
+      .executeTakeFirstOrThrow();
+    // Carried out by another process, so nothing arrives over this one's bus.
+    const turn = await a.db
+      .insertInto("agent_turn")
+      .values({ session_id, workspace_id, message_id, state: "working", owner: "other-host/1" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const save = (seq: number, type: string) =>
+      a.db
+        .insertInto("agent_event")
+        .values({ turn_id: turn.id, seq, type, data: JSON.stringify({}) })
+        .execute();
+    await save(1, "turn.started");
+    const shown: string[] = [];
+    await followTurn(
+      a.db,
+      turn.id,
+      0,
+      {
+        send: async (type) => {
+          shown.push(type);
+          if (type !== "turn.started") return;
+          // The viewer has read the events so far; now the turn ends.
+          await save(2, "turn.finished");
+          await a.db
+            .updateTable("agent_turn")
+            .set({ state: "stopped", closed_at: new Date() })
+            .where("id", "=", turn.id)
+            .execute();
+        },
+      },
+      new Promise(() => {}),
+      (event) => event.data,
+      () => 20,
+    );
+    expect(shown).toEqual(["turn.started", "turn.finished", "end"]);
   });
 
   test("a restart marks a working turn stopped with what it did; its open rows stop too", async () => {

@@ -39,6 +39,8 @@ export class AccessLogReader {
   #size = 0;
   #syncedAt = 0;
   #syncing: Promise<void> | null = null;
+  /** Counts the resets, so a read that was under way during one doesn't put back what it had. */
+  #resets = 0;
   #leaveOut: (entry: RequestEntry) => boolean = () => false;
   /** The first read reached back to the 32 MB limit (older requests aren't counted). */
   limited = false;
@@ -50,6 +52,8 @@ export class AccessLogReader {
 
   /** Forgets everything (after a cleanup or "Delete all", which rewrite the file). */
   reset(): void {
+    this.#resets++;
+    this.#syncing = null;
     this.#fileId = null;
     this.#offset = null;
     this.#held = [];
@@ -91,14 +95,19 @@ export class AccessLogReader {
   ): Promise<void> {
     if (Date.now() - this.#syncedAt < SYNC_EVERY_MS) return;
     this.#leaveOut = leaveOut;
-    this.#syncing ??= this.#read(hub).finally(() => {
-      this.#syncing = null;
-      this.#syncedAt = Date.now();
-    });
+    if (!this.#syncing) {
+      const resets = this.#resets;
+      const reading = this.#read(hub).finally(() => {
+        if (this.#syncing === reading) this.#syncing = null;
+        if (this.#resets === resets) this.#syncedAt = Date.now();
+      });
+      this.#syncing = reading;
+    }
     await this.#syncing;
   }
 
   async #read(hub: Pick<RunnerHub, "command">): Promise<void> {
+    const resets = this.#resets;
     let budget = ACCESS_LOG_READ_LIMIT_BYTES + ACCESS_LOG_PIECE_BYTES;
     for (;;) {
       const piece = (await hub.command(
@@ -111,8 +120,14 @@ export class AccessLogReader {
         },
         { timeoutMs: 60_000 },
       )) as AccessLogPiece;
+      // The file was emptied or cut meanwhile: this piece may be from before that.
+      if (this.#resets !== resets) return;
       if (!piece.exists) {
-        this.reset();
+        this.#fileId = null;
+        this.#offset = null;
+        this.#held = [];
+        this.#size = 0;
+        this.limited = false;
         return;
       }
       if (this.#offset !== null && piece.fileId !== this.#fileId) {

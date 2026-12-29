@@ -1397,6 +1397,59 @@ describe("the live log (spec 11.2)", () => {
     expect(rest).not.toContain("Initializing deployment");
     expect(rest).toContain("event: end");
   });
+
+  test("a deploy that finishes while its log is being read still shows its last lines", async () => {
+    const service = await app();
+    const started = await deploy(service.id);
+    const { db } = h.services;
+    const selectFrom = db.selectFrom.bind(db);
+    let logRead = false;
+    let finished = false;
+    // The deploy writes its last line and finishes once the page has read the log so far.
+    const finish = async () => {
+      finished = true;
+      await db
+        .insertInto("deployment_log")
+        .values({ deployment_id: started.id, seq: 9_000, text: "The very last line\n" })
+        .execute();
+      await db
+        .updateTable("deployment")
+        .set({ status: "failed", finished_at: new Date() })
+        .where("id", "=", started.id)
+        .execute();
+    };
+    const waiting = (query: object): object =>
+      new Proxy(query, {
+        get(target, name) {
+          const value = Reflect.get(target, name);
+          if (typeof value !== "function") return value;
+          if (name === "executeTakeFirst") {
+            return async () => {
+              if (!finished) await finish();
+              return value.call(target);
+            };
+          }
+          return (...args: unknown[]) => waiting(value.apply(target, args) as object);
+        },
+      });
+    const patched = ((table: never) => {
+      const query = selectFrom(table);
+      if ((table as string) === "deployment_log") logRead = true;
+      return logRead && (table as string) === "deployment" ? waiting(query) : query;
+    }) as typeof db.selectFrom;
+    db.selectFrom = patched;
+    try {
+      const response = await h.app.request(`/api/v1/deployments/${started.id}/events`, {
+        headers: { cookie: [...owner.cookies].map(([k, v]) => `${k}=${v}`).join("; ") },
+      });
+      const text = await response.text();
+      expect(finished).toBe(true);
+      expect(text).toContain("The very last line");
+      expect(text.indexOf("The very last line")).toBeLessThan(text.indexOf("event: end"));
+    } finally {
+      db.selectFrom = selectFrom as typeof db.selectFrom;
+    }
+  });
 });
 
 describe("deploy webhooks (spec 6.6, G4)", () => {
