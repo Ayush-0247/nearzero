@@ -105,7 +105,9 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 4px 0;
+    padding: 6px 8px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
     cursor: pointer;
   }
 
@@ -119,6 +121,16 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+
+  .nz-choice:has(input:checked) {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-muted);
+  }
+
+  /* Dusk marks the chosen one with a blue edge on the neutral fill (spec 21.13). */
+  :root[data-theme="dusk"] .nz-choice:has(input:checked) {
+    border-color: rgb(123 155 255 / 0.45);
   }
 
   .nz-choice-extra {
@@ -822,6 +834,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    padding: 16px 20px;
   }
 
   .nz-key-head {
@@ -996,6 +1009,10 @@
   .nz-agent-policies {
     display: flex;
     flex-direction: column;
+  }
+
+  .nz-agent-group {
+    padding: 14px 20px 2px;
   }
 
   .nz-agent-group-title {

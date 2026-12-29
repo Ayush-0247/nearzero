@@ -10,7 +10,7 @@ import {
   withBuildCacheRecorded,
 } from "../src/builds/build-cache.ts";
 import { type CommandContext, CommandError, handlerFor } from "../src/commands.ts";
-import { missingImages, recordNewImages } from "../src/compose/handlers.ts";
+import { broughtImages, missingImages, recordNewImages } from "../src/compose/handlers.ts";
 import { type DockerClient, DockerError } from "../src/docker/client.ts";
 import { silentLog } from "../src/log.ts";
 import { Router } from "../src/router/router.ts";
@@ -698,6 +698,27 @@ describe("the router while Nearzero is removed (spec 32.10)", () => {
 });
 
 describe("the images a Compose stack brings (spec 32.10)", () => {
+  test("a newer image under the same name leaves the old one on the record, by its id", async () => {
+    const file = join(work, "pulled-images");
+    await writeFile(file, "redis:7\nnode:24\n");
+    const ids: Record<string, string> = { "redis:7": "sha256:r1", "node:24": "sha256:n1" };
+    const ctx = {
+      docker: {
+        json: async (_: string, path: string) => ({
+          Id: ids[decodeURIComponent(path.split("/")[2] as string)],
+        }),
+      },
+      workDirectory: work,
+    } as unknown as CommandContext;
+    const run = async () => ({ exitCode: 0, output: "redis:7\nnode:24\npostgres:18\n" });
+    const note = await broughtImages(ctx, run);
+    ids["redis:7"] = "sha256:r2";
+    await note();
+    await note();
+    expect(await readFile(file, "utf8")).toBe("redis:7\nnode:24\nsha256:r1\n");
+    await rm(file);
+  });
+
   test("those not on the server before are recorded once there; those that were, never", async () => {
     const present = new Set(["postgres:16"]);
     const ctx = {

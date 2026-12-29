@@ -61,9 +61,9 @@ What runs on a server has its own tab, **Services**, in the switcher of the serv
 
 A database's **Make public** and **Make private** are beside the line that says which it is ([65](65-closed-by-default.md) 65.1), on its Overview, not under it. The dialog that turns two-factor sign-in off has one button for each thing it does, and only the last step's is red.
 
-## 66.14 No frame around a page's content
+## 66.14 A page's sections are cards
 
-A section of a page is its heading, the space around it and a thin line between rows. Cards stay what they are for: things of which there are several, like services and servers. A choice between a few fixed values is a dropdown; radio cards stay where each choice needs its own explanation.
+A section of a page, a table and a group of folds each stand in a card: a thin edge, rounded corners and the card's own fill. Tables that are the page itself (Deployments, Tasks, SSH keys, Requests) run edge to edge. A choice between a few fixed values is a dropdown; radio cards stay where each choice needs its own explanation.
 
 ## 66.15 Said once, and only what is needed
 
@@ -85,7 +85,7 @@ When a server restarts, Nearzero starts what ran before ([46](46-first-deploy-an
 - Each of the six databases: back up, change the data, restore over it, restore into a new one, and refuse a file that is cut short or of another kind, against the real images.
 - The Backups tab lists a backup by hand and one by a schedule, and Restore opens on the one it was pressed on.
 - No list row in the console has a loose Edit or Delete button; every row's menu works with the keyboard.
-- No page has a sentence under its heading that the ⓘ could hold; no section has a frame (unit test over the pages).
+- No page has a sentence under its heading that the ⓘ could hold (unit test over the pages); every section has its card's edge.
 - Analytics' toolbar is one line from 640px up and two on a phone, with nothing wider than the screen.
 - A link clicked while the page wants to redraw itself is followed.
 - A server that restarts right after a database's container was stopped doesn't start that container again.

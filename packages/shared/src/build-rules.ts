@@ -62,6 +62,8 @@ const TOOL_PREFIXES = [
   "GIT_",
   "SSH_",
   "SSL_",
+  // Where the buildpacks tool keeps its own settings.
+  "PACK_",
 ];
 
 export function isBuildToolName(name: string): boolean {

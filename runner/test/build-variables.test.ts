@@ -15,6 +15,7 @@ import { commandParamsSchemas, NEARZERO_LABELS } from "@nearzero/shared";
 import {
   type BuildContext,
   buildApp,
+  namesFileOutside,
   nixpacksOwnArguments,
   secretsAsMounts,
   staticDockerfile,
@@ -22,6 +23,7 @@ import {
 } from "../src/builds/build.ts";
 import { looksTransient, retryTiming } from "../src/builds/transient.ts";
 import { pnpmWorkspacePatterns, workspacePlan } from "../src/builds/workspaces.ts";
+import { runCommand } from "../src/exec/command.ts";
 import {
   BUILDKIT_CONTAINER,
   BUILDKIT_IMAGE,
@@ -253,6 +255,65 @@ describe("build variables never reach a command line or the image (R2-05, B2-15)
     expect(pack?.env.DATABASE_URL).toBe(SECRET);
     expect(pack?.env.LD_PRELOAD).toBeUndefined();
     expect(output).toContain("LD_PRELOAD isn't given to the build");
+  });
+
+  test("a variable can't point a builder at files outside the source", async () => {
+    const { calls } = await build({
+      builder: { type: "heroku" },
+      buildEnv: { PACK_HOME: "/work/source/settings", BP_NODE_VERSION: "24" },
+    });
+    const pack = calls.find((call) => call.tool === "pack");
+    expect(pack?.env.PACK_HOME).toBeUndefined();
+    expect(pack?.env.BP_NODE_VERSION).toBe("24");
+    for (const [type, name] of [
+      ["nixpacks", "NIXPACKS_CONFIG_FILE"],
+      ["railpack", "RAILPACK_CONFIG_FILE"],
+    ] as const) {
+      for (const value of ["/etc/shadow", "../../secret", "a/../../b"]) {
+        const { error, calls } = await build({ builder: { type }, buildEnv: { [name]: value } });
+        expect(error?.message).toContain(`${name} names a file outside the source`);
+        expect(calls.some((call) => call.tool === type)).toBe(false);
+      }
+      const fine = await build({ builder: { type }, buildEnv: { [name]: "config/build.json" } });
+      expect(fine.error).toBeNull();
+    }
+  });
+
+  test("git never takes a folder of the code for a repository with settings of its own", async () => {
+    // Ordinary files, which git reads as a repository: its settings can name programs to run.
+    const planted = join(root, "planted");
+    await mkdir(join(planted, "objects"), { recursive: true });
+    await mkdir(join(planted, "refs", "heads"), { recursive: true });
+    await writeFile(join(planted, "HEAD"), "ref: refs/heads/main\n");
+    await writeFile(join(planted, "refs", "heads", "main"), `${"1".repeat(40)}\n`);
+    await writeFile(
+      join(planted, "config"),
+      [
+        "[core]",
+        "\trepositoryformatversion = 1",
+        "\tbare = false",
+        `\tworktree = ${planted}`,
+        "[extensions]",
+        "\tpartialClone = origin",
+        '[remote "origin"]',
+        "\tpromisor = true",
+        `\turl = ${planted}`,
+        `\tuploadpack = touch ${planted}/ran;`,
+        "",
+      ].join("\n"),
+    );
+    const show = ["git", "show", "--format=%H", "HEAD", "--quiet", "--"];
+    await runCommand({ argv: show, cwd: planted, timeoutMs: 20_000 });
+    expect(await Bun.file(join(planted, "ran")).exists()).toBe(false);
+    const told = await runCommand({
+      argv: ["sh", "-c", 'echo "$BUILDX_GIT_INFO"'],
+      env: { PATH: "/usr/bin:/bin" },
+      timeoutMs: 20_000,
+    });
+    expect(told.output.trim()).toBe("false");
+    // The same without the runner's settings, so this test keeps meaning something.
+    Bun.spawnSync(show, { cwd: planted, stdout: "ignore", stderr: "ignore" });
+    expect(await Bun.file(join(planted, "ran")).exists()).toBe(true);
   });
 
   test("the Nixpacks helpers on their own", () => {
@@ -570,6 +631,38 @@ describe("monorepo apps build from the repository root (R2-04)", () => {
 });
 
 describe("builders and their caches (B2-18, B2-22)", () => {
+  test("a buildpack in project.toml comes from the source or by its name (65.4)", () => {
+    const uri = (value: string) => `[[io.buildpacks.group]]\nuri = ${value}\n`;
+    for (const text of [
+      uri('"/etc"'),
+      uri("'/etc'"),
+      uri('"file:///etc"'),
+      uri('"FILE:///etc"'),
+      uri('"../../other"'),
+      uri('"./a/../../b"'),
+      uri('"""/etc"""'),
+      uri('"\\u002fetc"'),
+      '[[io.buildpacks.group]]\n"uri"="/etc"\n',
+      '[io.buildpacks]\ngroup = [{ uri = "/etc" }]\n',
+      '[[build.buildpacks]]\nid = "/etc"\nversion = "1"\n',
+      '[[build.buildpacks]]\nid = "a"\nversion = "../../../etc"\n',
+    ]) {
+      expect([text, namesFileOutside(text)]).toEqual([text, true]);
+    }
+    for (const text of [
+      "",
+      uri('"./buildpacks/mine"'),
+      uri('"docker://docker.io/example/pack:1"'),
+      uri('"https://example.com/a/pack.tgz"'),
+      uri('"urn:cnb:builder:example/node@1.2.3"'),
+      '[[io.buildpacks.group]]\nid = "example/node"\nversion = "1.2.3"\n',
+      '[_]\nid = "app"\nversion = "1.0.0"\n[[io.buildpacks.build.env]]\nname = "DATA"\nvalue = "/var/data"\n',
+      '[io.buildpacks]\nexclude = ["/tmp", "../notes"]\n',
+    ]) {
+      expect([text, namesFileOutside(text)]).toEqual([text, false]);
+    }
+  });
+
   test("two first Railpack builds at once on one server both build; BuildKit is started once", async () => {
     await fakes.resetStore();
     const builds = await Promise.all(

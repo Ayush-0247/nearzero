@@ -9,6 +9,7 @@ import type { Db } from "../db/database.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
+import { ON_THE_SERVER, requireFullAccess } from "../runners/level.ts";
 import { HOST_NAME } from "../servers/targets.ts";
 import type { ContainerSummary } from "../service-runtime/server-ops.ts";
 import { ServerOps } from "../service-runtime/server-ops.ts";
@@ -120,14 +121,21 @@ export function serviceLabel(
   return `${service.name}${inner ? ` · ${inner}` : ""} (${service.projectName} / ${service.environmentName})`;
 }
 
-/** Refuses with the spec's words unless the person may manage tasks in this place. */
+/**
+ * Refuses with the spec's words unless the person may manage tasks in this place, and, for a task
+ * that is to run on a server, unless the server allows it (spec 65.4). `runs: false` is for a
+ * change that starts nothing there: switching a task off or renaming it works at any level.
+ */
 export async function resolvePlace(
   services: ControlServices,
   actor: WorkspaceActor,
   input: PlaceInput,
+  options: { runs?: boolean } = {},
 ): Promise<ResolvedPlace> {
+  const runs = options.runs ?? true;
   if (input.place === "host") {
     if (!actor.isInstanceAdmin) throw new AppError("forbidden", TASK_MESSAGES.hostOnly);
+    if (runs) await requireFullAccess(services.db, HOST_TARGET, ON_THE_SERVER);
     return {
       place: "host",
       serviceId: null,
@@ -154,6 +162,7 @@ export async function resolvePlace(
       .where("workspace_id", "=", actor.workspace.id)
       .executeTakeFirst();
     if (!row) throw new AppError("not_found", SERVER_NOT_FOUND);
+    if (runs) await requireFullAccess(services.db, row.id, ON_THE_SERVER);
     return {
       place: "server",
       serviceId: null,

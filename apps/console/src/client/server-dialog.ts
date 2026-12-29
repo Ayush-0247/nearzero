@@ -23,6 +23,7 @@ import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/c
 import { cleanupDidWords, cleanupNoteWords, cleanupResult } from "../lib/docker-cleanup.ts";
 import { plainLog } from "../lib/log-text.ts";
 import {
+  accessView,
   dnsCardError,
   exactly,
   isRestarting,
@@ -61,6 +62,7 @@ import {
   updateRunner,
   watchSetup,
 } from "./server-state.ts";
+import { paintCommand } from "./shell-code.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -240,8 +242,28 @@ function renderServer(root: HTMLElement, server: ServerView): void {
     Boolean(server.hostKeyFingerprint) && Boolean(session?.canManage),
   );
   renderRunnerUpdate(root, server);
+  renderAccess(root, server);
   renderSetupButton(root);
   renderCleanupButton(root);
+}
+
+/** What the server lets Nearzero do (spec 65.4): said here, and changed only on the server. */
+function renderAccess(root: HTMLElement, server: ServerView): void {
+  const view = accessView(server);
+  show(q(root, "[data-sd-access]"), view !== null);
+  if (!view) return;
+  text(root, "[data-sd-access-level]", view.label);
+  text(root, "[data-access-change]", view.change);
+  text(root, "[data-sd-access-key-text]", view.key ?? "");
+  show(q(root, "[data-sd-access-key]"), view.key !== null);
+  // The command changes only with the level: text a person is selecting stays as it is.
+  const copy = q(root, "[data-access-copy]");
+  if (copy?.dataset.copy === view.command) return;
+  copy?.setAttribute("data-copy", view.command);
+  const command = q(root, "[data-access-command]");
+  if (command) paintCommand(command, view.command);
+  const steps = q(root, "[data-access-steps]");
+  if (steps instanceof HTMLDetailsElement) steps.open = false;
 }
 
 /**

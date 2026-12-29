@@ -29,6 +29,7 @@ on:
           - install
           - uninstall
           - restart
+          - server-setup
           - templates
           - upgrade
           - upgrade-older
@@ -52,7 +53,8 @@ jobs:
       SUITE: ${{ inputs.suite || 'all' }}
     steps:
       # Setting up an Ubuntu server and restarting it from Nearzero (spec 46.7) installs Docker's
-      # newest release there itself, so it runs once. So do the templates, each pulled, deployed
+      # newest release there itself, so it runs once, and so does everything else about servers
+      # over SSH, what a server lets Nearzero do included (65.4). So do the templates, each pulled, deployed
       # and answering (spec 56): what they test is the apps, so one Docker is enough.
       - id: pick
         run: |
@@ -61,6 +63,7 @@ jobs:
               (("runner", "deploys", "domains", "backups", "moves", "m10", "compose", "install",
                 "uninstall", "upgrade") as $name | ("newest", "29-classic") | { suite: $name, docker: . }),
               { suite: "restart", docker: "newest" },
+              { suite: "server-setup", docker: "newest" },
               { suite: "templates", docker: "newest" },
               { suite: "upgrade-older", docker: "newest" }
             ]

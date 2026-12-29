@@ -18,6 +18,7 @@ import {
   VERSION,
   wrongUserMessage,
 } from "@nearzero/shared";
+import { STEP_PRELUDE } from "@nearzero/shared/server-scripts";
 import { TOOL_RELEASES } from "../../../runner/tools/pins.ts";
 import { AUDIT_PROBE } from "../src/server-setup/audit.ts";
 import { dueCleanup, nextCleanupAt } from "../src/server-setup/cleanup.ts";
@@ -58,7 +59,6 @@ import {
   registerRunnerScript,
   remoteCommand,
   runnerEnvironmentLines,
-  STEP_PRELUDE,
   validationScript,
 } from "../src/server-setup/scripts.ts";
 import { classifyClientError, fingerprintOfHostKey } from "../src/server-setup/ssh.ts";

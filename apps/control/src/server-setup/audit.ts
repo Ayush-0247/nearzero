@@ -1,8 +1,9 @@
 import type { AuditView } from "@nearzero/shared";
+import { STEP_PRELUDE } from "@nearzero/shared/server-scripts";
 import type { ControlServices } from "../services.ts";
 import { AccessFailure, loadServerAccess, signIn } from "./connection.ts";
 import { parseAudit } from "./parse.ts";
-import { remoteCommand, STEP_PRELUDE } from "./scripts.ts";
+import { remoteCommand } from "./scripts.ts";
 
 /**
  * The security audit on a server's details (spec 09 9.4): the host firewall and whether it denies

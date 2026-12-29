@@ -43,6 +43,14 @@
   .nz-tasks-table .nz-tasks-actions-head,
   .nz-tasks-table .nz-tasks-actions-cell {
     width: 1%;
+    border-left: 1px solid var(--nz-line);
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-tasks-table .nz-tasks-actions-head,
+    .nz-tasks-table .nz-tasks-actions-cell {
+      border-left: 0;
+    }
   }
 
   /* Enabled is a filled green label with no dot; Disabled a grey one. */
@@ -496,7 +504,6 @@
 
   /* Inside a card a reading has no box of its own (spec 51.5). */
   .nz-monitoring .nz-card {
-    margin: 0;
     border: 0;
     background: none;
   }
@@ -556,7 +563,7 @@
   .nz-analytics-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 256px 256px;
-    gap: 32px;
+    gap: 12px;
   }
 
   @media (max-width: 1279.98px) {
@@ -573,13 +580,12 @@
   .nz-monitoring-charts > .nz-card {
     min-width: 0;
     margin: 0;
-    padding: 0;
-    border: 0;
   }
 
   .nz-analytics-chart,
   .nz-analytics-hosts {
     position: relative;
+    padding: 12px;
   }
 
   .nz-analytics-card-title {

@@ -621,6 +621,7 @@ export class RunnerHub {
           .updateTable("runner")
           .set({
             checks: JSON.stringify(message.checks),
+            access: message.access ?? null,
             // What runs, for commands outside this process (`nearzero migrate status`).
             containers: JSON.stringify(
               containers.map((item) => ({
@@ -755,6 +756,7 @@ export class RunnerHub {
         protocol: hello.protocol,
         system: JSON.stringify(hello.system),
         checks: JSON.stringify(hello.checks),
+        access: hello.access ?? null,
         last_seen_at: new Date(),
         refusal: agreement.ok ? null : agreement.message,
         updated_at: new Date(),

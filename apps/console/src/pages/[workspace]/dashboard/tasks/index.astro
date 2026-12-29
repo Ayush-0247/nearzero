@@ -154,7 +154,7 @@ const canCreate = list?.can.create ?? false;
         </div>
       ) : (
         <>
-          <TableWrap label="Tasks" class="nz-tasks-table">
+          <TableWrap label="Tasks" class="nz-tasks-table nz-table-wrap--flush">
             <thead>
               <tr>
                 <th scope="col" aria-sort={sortState("name")}><a class="nz-sort-link" href={sortHref("name")}>Name{arrow("name") && <Icon name={arrow("name") ?? "sort"} />}</a></th>

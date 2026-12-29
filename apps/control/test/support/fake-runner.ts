@@ -9,6 +9,7 @@ import {
   RUNNER_PROTOCOL_MIN_SUPPORTED,
   RUNNER_PROTOCOL_VERSION,
   type RunnerMessage,
+  type ServerAccess,
   VERSION,
 } from "@nearzero/shared";
 import type { Db } from "../../src/db/database.ts";
@@ -115,6 +116,8 @@ export class FakeRunner {
   runnerVersion = VERSION;
   /** The boot its hello names (spec 46.7); a runner from before 1.4.12 names none. */
   bootId: string | undefined = undefined;
+  /** What its server lets Nearzero do (spec 65.4); an older runner doesn't say. */
+  access: ServerAccess | undefined = undefined;
   readonly #hub: RunnerHub;
   readonly #runnerId: string;
   readonly #serverId: string | null;
@@ -173,6 +176,7 @@ export class FakeRunner {
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       startedAt: Date.now(),
       ...(this.bootId ? { bootId: this.bootId } : {}),
+      ...(this.access ? { access: this.access } : {}),
       system: {
         hostname: "fake",
         os: "Linux",
@@ -221,6 +225,7 @@ export class FakeRunner {
   async sendState(): Promise<void> {
     this.#send({
       type: "state",
+      ...(this.access ? { access: this.access } : {}),
       at: Date.now(),
       containers: [...this.containers.values()].map((container) => ({
         id: container.id,
@@ -252,6 +257,7 @@ export class FakeRunner {
   async sendRouterState(router: Partial<RouterState> = {}): Promise<void> {
     this.#send({
       type: "state",
+      ...(this.access ? { access: this.access } : {}),
       at: Date.now(),
       containers: [],
       router: {

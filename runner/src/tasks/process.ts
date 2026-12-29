@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { outsideTheService } from "../access/service.ts";
 import { runAsArguments, selfCommand } from "./run-as.ts";
 import { type TaskUser, taskEnvironment } from "./user.ts";
 
@@ -27,6 +28,8 @@ export interface ShellSpec {
    * it the shell runs as the runner, from "/".
    */
   user?: TaskUser;
+  /** A unit of its own to run in, outside the runner's service and its limits (spec 65.4). */
+  outside?: string;
 }
 
 export interface ShellOutcome {
@@ -64,13 +67,17 @@ export interface ShellLaunch {
  * through the runner's own `run-as`, which takes the user's groups, group and user first.
  */
 export function shellLaunch(
-  spec: Pick<ShellSpec, "shell" | "flags" | "script" | "env" | "user">,
+  spec: Pick<ShellSpec, "shell" | "flags" | "script" | "env" | "user" | "outside">,
   currentUid: number | undefined = process.getuid?.(),
   self: readonly string[] = selfCommand(),
 ): ShellLaunch {
   const program = [spec.shell, ...(spec.flags ?? []), "-c", spec.script];
   const user = spec.user;
-  if (!user) return { argv: program, env: environment(spec.env), cwd: "/" };
+  if (!user) {
+    const env = environment(spec.env);
+    const argv = spec.outside ? outsideTheService(spec.outside, program, env) : program;
+    return { argv, env, cwd: "/" };
+  }
   const env = taskEnvironment(user, spec.env);
   const home = existsSync(user.home) ? user.home : "/";
   if (user.uid === currentUid) return { argv: program, env, cwd: home };
@@ -88,6 +95,10 @@ export function shellLaunch(
     env,
     cwd: "/",
   };
+}
+
+function stopUnit(unit: string): void {
+  spawn("systemctl", ["stop", `${unit}.service`], { stdio: "ignore" }).on("error", () => {});
 }
 
 /** Starts the shell; `launch` is how (tests give their own to go through run-as). */
@@ -128,7 +139,9 @@ export function startShell(spec: ShellSpec, launch: ShellLaunch = shellLaunch(sp
   };
   const terminate = () => {
     if (child.exitCode !== null || child.signalCode !== null) return;
-    signalGroup("SIGTERM");
+    // What runs in a unit of its own isn't in this group: systemd ends it, and this one follows.
+    if (spec.outside) stopUnit(spec.outside);
+    else signalGroup("SIGTERM");
     killTimer ??= setTimeout(() => signalGroup("SIGKILL"), KILL_AFTER_MS);
   };
   const timer = setTimeout(() => {

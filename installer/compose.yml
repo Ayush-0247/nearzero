@@ -126,6 +126,9 @@ services:
     environment:
       NEARZERO_CONTROL_URL: http://nearzero-control:3000
       NEARZERO_RUNNER_CONTAINERIZED: "true"
+      # What Nearzero may do on this server: apps or full (spec 65.4). "sudo nearzero allow"
+      # writes it; empty is full.
+      NEARZERO_RUNNER_ALLOWED: ${NEARZERO_RUNNER_ALLOWED:-}
       # The host's time zone name (the installer reads it from the host), so the runner reports a
       # zone that follows daylight saving rather than its container's fixed clock offset.
       TZ: ${NEARZERO_TIME_ZONE:-}

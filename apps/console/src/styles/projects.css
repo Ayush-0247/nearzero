@@ -846,6 +846,10 @@
 
   /* ---------- A service's summary card (spec 21.10) ---------- */
   /* One row of facts (an app's Domain is wider), a hairline, then Container. */
+  .nz-summary {
+    padding: 16px 20px 18px;
+  }
+
   .nz-summary-row {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -944,8 +948,11 @@
     line-height: 16px;
   }
 
-  /* ---------- A service's backups (spec 21.10) ---------- */
   /* ---------- A database's Connection card (spec 21.10) ---------- */
+  .nz-conn {
+    padding: 16px 20px 19px;
+  }
+
   .nz-conn-rows {
     display: flex;
     flex-direction: column;
@@ -1054,6 +1061,10 @@
   }
 
   @media (max-width: 639.98px) {
+    .nz-conn {
+      padding: 14px 14px 16px;
+    }
+
     .nz-conn-row {
       grid-template-columns: minmax(0, 1fr);
       gap: 6px;
@@ -1075,9 +1086,11 @@
     }
   }
 
-  /* ---------- Folds: a service page's collapsible rows (spec 21.10), parted by hairlines ---------- */
-  :where(.nz-card, .nz-stack > *) + .nz-folds {
-    border-top: 1px solid var(--nz-line);
+  /* ---------- Folds: a service page's collapsible rows in one box (spec 21.10) ---------- */
+  .nz-folds {
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
   }
 
   .nz-folds > .nz-fold + .nz-fold,
@@ -1092,9 +1105,7 @@
     align-items: center;
     gap: 6px;
     min-height: 40px;
-    margin: 0 -8px;
-    padding: 0 8px;
-    border-radius: 6px;
+    padding: 0 12px;
     cursor: pointer;
     list-style: none;
     user-select: none;
@@ -1103,6 +1114,19 @@
 
   .nz-fold-head:hover {
     background: var(--nz-hover);
+  }
+
+  /* The fill keeps the box's rounded corners at its top and, while closed, its bottom. */
+  .nz-folds > .nz-fold:first-child > .nz-fold-head {
+    border-radius: 5px 5px 0 0;
+  }
+
+  .nz-folds > .nz-fold:last-child:not([open]) > .nz-fold-head {
+    border-radius: 0 0 5px 5px;
+  }
+
+  .nz-folds > .nz-fold:only-child:not([open]) > .nz-fold-head {
+    border-radius: 5px;
   }
 
   .nz-fold-head::-webkit-details-marker {
@@ -1157,7 +1181,7 @@
 
   /* No line between an open fold's header and what it holds (spec 51.5). */
   .nz-fold-body {
-    padding: 4px 0 16px;
+    padding: 4px 12px 12px;
   }
 
   .nz-fold--rows > .nz-fold-body {
@@ -1182,7 +1206,7 @@
     column-gap: 16px;
     row-gap: 3px;
     min-height: 56px;
-    padding: 10px 8px;
+    padding: 10px 16px 10px 20px;
     border: 0;
     border-radius: 0;
     font-size: 12px;
@@ -1296,6 +1320,10 @@
 
   /* Phones: one fact per row; a deployment's pill sits beside its time, under its title. */
   @media (max-width: 639.98px) {
+    .nz-summary {
+      padding: 16px 20px;
+    }
+
     .nz-summary-row,
     .nz-summary-row--app,
     .nz-summary-row--below.nz-summary-row--app {
@@ -1329,7 +1357,7 @@
         "desc desc"
         "sub pill";
       row-gap: 6px;
-      padding: 12px 8px;
+      padding: 12px 16px 12px 20px;
     }
   }
 

@@ -53,6 +53,53 @@ export async function readBuildCacheRecord(file: string): Promise<string[]> {
     .filter((line) => BUILD_CACHE_ID.test(line));
 }
 
+interface CacheRemover {
+  buildCacheIds: () => Promise<string[]>;
+  pruneBuildCacheRecord: (id: string) => Promise<{ SpaceReclaimed?: number }>;
+}
+
+/**
+ * Removes these records and nothing else of the builder's cache. A record another one builds on
+ * goes after it, so a few rounds; one that something still uses stays, and is answered as left.
+ * With the record's file given, only what is left stays on it.
+ */
+export async function removeBuildCache(
+  docker: CacheRemover,
+  ids: readonly string[],
+  file?: string,
+): Promise<{ removed: number; left: string[]; reclaimed: number }> {
+  let left = [...ids];
+  let removed = 0;
+  let reclaimed = 0;
+  for (let round = 0; round < 5 && left.length > 0; round++) {
+    const present = new Set(await docker.buildCacheIds().catch(() => left));
+    left = left.filter((id) => present.has(id));
+    const before = left.length;
+    for (const id of left) {
+      const freed = await docker.pruneBuildCacheRecord(id).catch(() => null);
+      reclaimed += freed?.SpaceReclaimed ?? 0;
+    }
+    const after = new Set(await docker.buildCacheIds().catch(() => left));
+    removed += left.filter((id) => !after.has(id)).length;
+    left = left.filter((id) => after.has(id));
+    if (left.length === before) break;
+  }
+  if (file && ids.length > 0) {
+    const stays = new Set(left);
+    const asked = new Set(ids);
+    // A build that ended meanwhile has added its own.
+    const write = writes.then(async () => {
+      const known = await readBuildCacheRecord(file);
+      const next = known.filter((id) => stays.has(id) || !asked.has(id));
+      if (next.length === known.length) return;
+      await writeFileAtomically(file, next.map((id) => `${id}\n`).join(""), 0o600);
+    });
+    writes = write.catch(() => {});
+    await write.catch(() => {});
+  }
+  return { removed, left, reclaimed };
+}
+
 /**
  * Runs a build and records the cache records that appeared while it ran, whether it succeeded or
  * not (a failed build leaves cache too). Recording never fails the build.

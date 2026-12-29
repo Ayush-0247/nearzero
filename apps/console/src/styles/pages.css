@@ -73,6 +73,7 @@
     position: relative;
     min-height: 20rem;
     overflow: auto;
+    border: 1px solid var(--nz-card-line);
     border-radius: 6px;
     background-color: var(--nz-panel);
     background-image: radial-gradient(
@@ -295,7 +296,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 4px 0 10px;
+    padding: 10px 6px 10px 12px;
     border-bottom: 1px solid var(--nz-line);
   }
 
@@ -656,7 +657,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* The source on one line, cut with "…" (whole on hover), with its branch at the right. */
+  /* The source on one line, cut with "…" (whole on hover), and its branch under it. */
   .nz-service-source,
   .nz-service-branch > span {
     min-width: 0;
@@ -673,7 +674,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    max-width: 9rem;
+    min-width: 0;
     color: var(--nz-text-dim);
   }
 
@@ -723,11 +724,40 @@
     margin-top: 2px;
   }
 
-  /* Visit opens the app; it sits above the card's own link, at the end of the source's row. */
-  .nz-service-visit {
+  /* Visit opens the app from the top right of its picture. It sits above the card's own link, on
+     a plate of its own so it shows on any picture, and comes up when the card is pointed at or
+     holds the focus. */
+  .nz-service-media {
     position: relative;
+  }
+
+  .nz-service-visit.nz-btn--icon {
+    position: absolute;
+    top: 8px;
+    right: 8px;
     z-index: 1;
-    margin: -5px 0;
+    border: 1px solid var(--nz-card-line);
+    background: var(--nz-card);
+    color: var(--nz-text);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .nz-service-visit.nz-btn--icon {
+      opacity: 0;
+      transform: translateY(-4px);
+      transition:
+        opacity 0.16s ease,
+        transform 0.16s ease;
+    }
+
+    .nz-service-card:is(:hover, :focus-within) .nz-service-visit.nz-btn--icon {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  [data-selecting] .nz-service-visit.nz-btn--icon {
+    display: none;
   }
 
   /* Picked cards: a blue edge and tick, no fill. */

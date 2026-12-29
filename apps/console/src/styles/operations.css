@@ -1602,7 +1602,16 @@
     justify-content: space-between;
     gap: 8px 12px;
     min-height: 44px;
+    padding: 8px 12px;
+    border: 1px dashed var(--nz-line-strong);
+    border-radius: 6px;
     color: var(--nz-text-dim);
+  }
+
+  .nz-hostnames-empty {
+    border: 1px dashed var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-card);
   }
 
   .nz-hostnames-empty .nz-empty {
@@ -1616,14 +1625,19 @@
   }
 
   /* "5 services have no domain": a closed fold with the service pages' chevron. */
+  .nz-without-domain {
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+  }
+
   .nz-without-domain > summary {
     display: flex;
     align-items: center;
     gap: 6px;
     min-height: 40px;
-    margin: 0 -8px;
-    padding: 0 8px;
-    border-radius: 6px;
+    padding: 0 12px;
+    border-radius: 5px;
     list-style: none;
     font-weight: 500;
     cursor: pointer;
@@ -1632,6 +1646,10 @@
 
   .nz-without-domain > summary:hover {
     background: var(--nz-hover);
+  }
+
+  .nz-without-domain[open] > summary {
+    border-radius: 5px 5px 0 0;
   }
 
   .nz-without-domain > summary::-webkit-details-marker {
@@ -1828,6 +1846,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 12px;
+  }
+
+  .nz-about-card {
+    padding: 20px;
+  }
+
+  .nz-about-card + .nz-about-card {
+    margin-top: 16px;
   }
 
   .nz-about-card .nz-section-head {

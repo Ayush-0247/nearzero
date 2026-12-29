@@ -3,9 +3,11 @@ import {
   HOST_DEPLOYS_WARNING,
   MONITORING_MESSAGES,
   ROUTER_FILE_MESSAGES,
+  SERVER_ACCESS_TEXT,
   VERSION,
 } from "@nearzero/shared";
 import MonitoringPanel from "../../../../components/monitoring/MonitoringPanel.astro";
+import AccessSteps from "../../../../components/servers/AccessSteps.astro";
 import CleanupNowContent from "../../../../components/servers/CleanupNowContent.astro";
 import TraefikFiles from "../../../../components/servers/TraefikFiles.astro";
 import Button from "../../../../components/ui/Button.astro";
@@ -31,6 +33,7 @@ import {
   settingsVisibility,
   sourceUrl,
 } from "../../../../lib/routes.ts";
+import { accessView } from "../../../../lib/servers.ts";
 
 // About Nearzero (spec 18.2, 32.5, 60.8): one part at a time, with the switcher in the title bar
 // (61.2). Overview is
@@ -68,6 +71,8 @@ const lastCleanup = cleanupLastLine(cleanup?.last ?? null);
 const cleaning = cleanup?.running === true;
 const serverIp = about?.serverIp.address ?? null;
 const appsHere = host?.takesServices === true;
+// What this server lets Nearzero do (spec 65.4): said here, and changed only on the server.
+const access = host?.runner ? accessView(host, true) : null;
 // The console's domain is set up under Settings → Domain, by the people who see that entry.
 const domainPage = settingsVisibility(ctx.access).domain ? settingsPath(slug, "domain") : null;
 ---
@@ -182,6 +187,21 @@ const domainPage = settingsVisibility(ctx.access).domain ? settingsPath(slug, "d
             ))}
           </div>
         )}
+      </section>
+    )
+  }
+
+  {
+    access && (
+      <section class="nz-card nz-about-card" aria-labelledby="nz-about-access">
+        <div class="nz-section-head">
+          <span class="nz-with-tip">
+            <h2 class="nz-about-heading" id="nz-about-access">{SERVER_ACCESS_TEXT.title}</h2>
+            <InfoTip label="About what Nearzero may do here" size={12} text={SERVER_ACCESS_TEXT.info} />
+          </span>
+          <span class="nz-dim">{access.label}</span>
+        </div>
+        <AccessSteps change={access.change} command={access.command} />
       </section>
     )
   }

@@ -161,6 +161,7 @@ beforeAll(async () => {
     workDirectory: join(routerDir, "work"),
     dockerSocket: "/nowhere.sock",
     containerized: false,
+    access: () => "full",
   });
   void session.run();
   await eventually("the runner to connect", () => hub.isOnline(HOST_TARGET));
@@ -458,6 +459,7 @@ describe("the version window and reports", () => {
         memoryTotalBytes: 1,
         dockerVersion: null,
         containerized: false,
+        access: () => "full",
       },
       checks: { docker: true, network: true, router: true, routerDirectory: true },
       streams: [],

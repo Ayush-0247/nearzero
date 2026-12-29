@@ -37,6 +37,7 @@ describe("the nearzero command", () => {
       "logs",
       "audit [--since DATE] [--until DATE]",
       "restart",
+      "allow [apps|full]",
       "update",
       "create-owner",
       "reset-password",
@@ -159,6 +160,97 @@ describe("nearzero runner-link (C4-10)", () => {
     const result = await run(PATHS.command, ["runner-link", "status"]);
     expect(result.code).toBe(1);
     expect(result.out).toContain("This command needs root. Run: sudo nearzero runner-link");
+  });
+});
+
+describe("nearzero allow: what Nearzero may do on its own server (spec 65.4)", () => {
+  /** Runs nzc_allow against a settings file of its own, with Docker Compose stood in for. */
+  async function allow(args: string, settings: string, composeExit = 0) {
+    const folder = await mkdtemp(join(tmpdir(), "nz1-allow-"));
+    await Bun.write(join(folder, ".env"), settings);
+    const source = (await Bun.file(PATHS.command).text()).replace(/\nnzc_main "\$@"\n$/, "\n");
+    const stubs = `nzc_compose() { echo "compose $*" >>"$NZC_DIR/ran"; return ${composeExit}; }`;
+    const result = await runBash(`${source}\n${stubs}\nnzc_read_config\nnzc_allow ${args}`, {
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", NEARZERO_INSTALL_DIR: folder },
+    });
+    const file = Bun.file(join(folder, ".env"));
+    const answer = {
+      code: result.code,
+      out: result.stdout + result.stderr,
+      settings: await file.text(),
+      mode: (await stat(join(folder, ".env"))).mode & 0o777,
+      ran: await Bun.file(join(folder, "ran"))
+        .text()
+        .catch(() => ""),
+      files: (await readdir(folder)).filter((name) => name !== "ran"),
+    };
+    await rm(folder, { recursive: true, force: true });
+    return answer;
+  }
+  const base = [
+    "# Nearzero settings",
+    "NEARZERO_IMAGE=ghcr.io/nearzerohq/nearzero:v1.4.16",
+    "NEARZERO_AUTH_SECRET=a=b&c\\d",
+    "NEARZERO_DATA_MODE=external",
+    "DATABASE_URL=postgres://user:p%40ss@db.example.com/nearzero",
+    "COMPOSE_PROFILES=router",
+    "",
+  ].join("\n");
+  const RUNNER = "compose up -d --no-build --no-deps runner\n";
+
+  test("apps saves the setting beside the others, untouched, and restarts only the runner", async () => {
+    const result = await allow("apps", base);
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(
+      "Apps only: Nearzero can manage its apps, databases and their own data here, and nothing else.\n",
+    );
+    expect(result.settings).toBe(`${base}NEARZERO_RUNNER_ALLOWED=apps\n`);
+    expect(result.mode).toBe(0o600);
+    expect(result.files).toEqual([".env"]);
+    expect(result.ran).toBe(RUNNER);
+  });
+
+  test("full changes the line it has, where it is", async () => {
+    const before = base.replace(
+      "COMPOSE_PROFILES",
+      "NEARZERO_RUNNER_ALLOWED=apps\nCOMPOSE_PROFILES",
+    );
+    const result = await allow("full", before);
+    expect(result.out).toContain("Full access: ");
+    expect(result.settings).toBe(before.replace("ALLOWED=apps", "ALLOWED=full"));
+    expect(result.ran).toBe(RUNNER);
+  });
+
+  test("without a level it says the one there is and changes nothing", async () => {
+    for (const [settings, word] of [
+      [base, "Full access"],
+      [`${base}NEARZERO_RUNNER_ALLOWED=full\n`, "Full access"],
+      [`${base}NEARZERO_RUNNER_ALLOWED=apps\n`, "Apps only"],
+      // The runner takes a word it doesn't know as the narrow level, and so does this.
+      [`${base}NEARZERO_RUNNER_ALLOWED=Full\n`, "Apps only"],
+    ] as const) {
+      const result = await allow("", settings);
+      expect(result.code).toBe(0);
+      expect(result.out).toStartWith(word);
+      expect(result.settings).toBe(settings);
+      expect(result.ran).toBe("");
+    }
+  });
+
+  test("another word is refused, and a runner that doesn't restart is said", async () => {
+    for (const args of ["everything", "apps now", "'apps\nX=1'"]) {
+      const refused = await allow(args, base);
+      expect(refused.code).toBe(1);
+      expect(refused.out).toContain(
+        'Use "sudo nearzero allow apps" or "sudo nearzero allow full".',
+      );
+      expect(refused.settings).toBe(base);
+    }
+    const stuck = await allow("apps", base, 1);
+    expect(stuck.code).toBe(1);
+    expect(stuck.out).toContain(
+      "The setting is saved, but Nearzero's runner couldn't be restarted.",
+    );
   });
 });
 

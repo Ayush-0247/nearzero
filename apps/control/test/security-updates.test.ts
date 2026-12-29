@@ -3,11 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SECURITY_UPDATES_TEXT, securitySummaryText } from "@nearzero/shared";
+import { securityRunnerScript, securityScript } from "@nearzero/shared/server-scripts";
+import SCRIPT from "../../../packages/shared/src/security-updates.sh" with { type: "text" };
 import { migrate } from "../src/db/migrate.ts";
 import { silentLogger } from "../src/log.ts";
 import { runView, STEP_ADDED_LATER } from "../src/server-setup/runs.ts";
 import { securitySummaries, storedCheck } from "../src/server-setup/security-summary.ts";
-import SCRIPT from "../src/server-setup/security-updates.sh" with { type: "text" };
 import {
   checkDue,
   checkOf,
@@ -16,8 +17,6 @@ import {
   modeFor,
   parseSecurityOutput,
   recordOutput,
-  securityRunnerScript,
-  securityScript,
   securityTick,
 } from "../src/server-setup/security-updates.ts";
 import { createTestDatabase, MIGRATIONS_DIR, type TestDatabase } from "./support/database.ts";

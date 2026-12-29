@@ -15,6 +15,7 @@ import {
   stepHeading,
   VERSION,
 } from "@nearzero/shared";
+import { securityScript } from "@nearzero/shared/server-scripts";
 import { z } from "zod";
 import { TOOL_RELEASES } from "../../../../runner/tools/pins.ts";
 import { recordAudit } from "../audit/audit.ts";
@@ -90,7 +91,6 @@ import {
   failureOf,
   parseSecurityOutput,
   recordOutput,
-  securityScript,
   setupSecurityMode,
   unsupportedText,
 } from "./security-updates.ts";

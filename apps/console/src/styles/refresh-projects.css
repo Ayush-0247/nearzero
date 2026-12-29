@@ -116,6 +116,10 @@
     min-width: 0;
   }
 
+  .nz-projects-panel {
+    padding: 12px;
+  }
+
   .nz-projects-panel-head {
     display: flex;
     align-items: center;

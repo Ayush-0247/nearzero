@@ -387,6 +387,7 @@ describe("a runner over the TLS port", () => {
         workDirectory: join(state, "work"),
         dockerSocket: "/nowhere.sock",
         containerized: false,
+        access: () => "full",
       });
       void session.run();
       const deadline = Date.now() + 15_000;

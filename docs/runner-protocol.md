@@ -105,6 +105,12 @@ Errors carry a machine `code` (`invalid`, `not_found`, `conflict`, `docker_unava
 
 The runner refuses to stop, remove or open a shell in Nearzero's own containers (control, database, runner, DNS). Every other program the runner starts goes through one command runner: arguments as an array (no shell), standard input closed unless given, a timeout (TERM, then KILL after 5 s), a minimal environment (never the runner's own, which holds its credential), and secret values cut out of the output even when split across chunks.
 
+### What the server allows
+
+A server can keep the runner to Nearzero's own apps (spec 65.4): `sudo /usr/local/bin/nearzero-runner allow apps` on it, or `sudo nearzero allow apps` on the Nearzero host. The runner reads the level before every command, from `/etc/nearzero/allowed` or `NEARZERO_RUNNER_ALLOWED`, and says it in `hello` and in each `state` as `access: "apps" | "full"`. A runner from before there was a choice leaves it out.
+
+A command the level doesn't cover fails with `reason: "not_allowed"` and a sentence with the command that allows it. `runner/src/access/gate.ts` has one line for every kind. Two of Nearzero's own scripts have kinds that carry no script, so they work at both levels: `server.security-updates { mode }` and `server.restart { step }`.
+
 ## Streams and resume
 
 - A streaming command names a `streamId` chosen by the control plane. Output goes as `stream.data { streamId, offset, data }`: `offset` is the byte position of the chunk's first byte in the whole stream, `data` is base64, at most 64 KiB before encoding. Log, build and pull output is sent in whole lines where possible.

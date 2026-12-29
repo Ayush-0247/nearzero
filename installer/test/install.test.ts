@@ -967,6 +967,7 @@ describe("0.1.x setting names (spec 03 3.5)", () => {
       NEARZERO_RAILPACK_FRONTEND_IMAGE: `ghcr.io/railwayapp/railpack-frontend@${digest}`,
       NEARZERO_STATIC_NGINX_IMAGE: `nginx@${digest}`,
       NEARZERO_METRICS_REFRESH_SECONDS: "15",
+      NEARZERO_RUNNER_ALLOWED: "apps",
       NEARZERO_METRICS_RETENTION_DAYS: "7",
       NEARZERO_DNS_BIND_ADDRESS: "127.0.0.1",
       NEARZERO_DNS_PORT: "5353",
@@ -980,6 +981,7 @@ describe("0.1.x setting names (spec 03 3.5)", () => {
       `NEARZERO_RAILPACK_FRONTEND_IMAGE=ghcr.io/railwayapp/railpack-frontend@${digest}`,
       `NEARZERO_STATIC_NGINX_IMAGE=nginx@${digest}`,
       "NEARZERO_METRICS_REFRESH_SECONDS=15",
+      "NEARZERO_RUNNER_ALLOWED=apps",
       "NEARZERO_METRICS_RETENTION_DAYS=7",
       "NEARZERO_DNS_PORT=5353",
     ]) {
@@ -1012,12 +1014,19 @@ describe("0.1.x setting names (spec 03 3.5)", () => {
     expect(auth.out).toContain("NEARZERO_EMAIL_FROM=auth@example.com");
   });
 
+  test("an upgrade keeps what this server lets Nearzero do (spec 65.4)", async () => {
+    const run = await dryRun({}, "NEARZERO_EDITION=1\nNEARZERO_RUNNER_ALLOWED=apps\n");
+    expect(run.code).toBe(0);
+    expect(run.out).toContain("NEARZERO_RUNNER_ALLOWED=apps");
+  });
+
   test("their values are checked, naming each setting", async () => {
     const run = await dryRun({
       NEARZERO_TRUSTED_ORIGINS: "a.example.com",
       NEARZERO_REGISTRATION_MODE: "everyone",
       NEARZERO_HEROKU_BUILDER_IMAGE: "heroku/builder:24",
       NEARZERO_METRICS_REFRESH_SECONDS: "0",
+      NEARZERO_RUNNER_ALLOWED: "everything",
       NEARZERO_DNS_PORT: "70000",
     });
     expect(run.code).toBe(1);
@@ -1027,6 +1036,7 @@ describe("0.1.x setting names (spec 03 3.5)", () => {
     expect(run.out).toContain(
       "NEARZERO_METRICS_REFRESH_SECONDS must be a number of seconds from 1 to 3600.",
     );
+    expect(run.out).toContain("NEARZERO_RUNNER_ALLOWED must be apps or full.");
     expect(run.out).toContain("NEARZERO_DNS_PORT must be a port from 1 to 65535.");
   });
 
@@ -1121,6 +1131,7 @@ describe("0.1.x setting names (spec 03 3.5)", () => {
       "NEARZERO_RAILPACK_FRONTEND_IMAGE",
       "NEARZERO_STATIC_NGINX_IMAGE",
       "NEARZERO_METRICS_REFRESH_SECONDS",
+      "NEARZERO_RUNNER_ALLOWED",
     ]) {
       expect(compose).toContain(`${name}: \${${name}:-}`);
     }

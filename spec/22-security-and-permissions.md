@@ -69,6 +69,7 @@ A role the workspace made for itself ([51](51-visits-one-width-and-own-roles.md)
 2. **Ownership of logs and streams**: a deployment's log belongs to its service, its server, or the host; access follows the owner. Live streams (logs, terminals, metrics) check access before sending anything.
 3. **Hide existence**: a person without access to something gets the same answer as for something that doesn't exist, except in the Agent, which resolves names only among what the person can access.
 4. **Host containers**: containers on the host map to services by their labels; Nearzero's own containers are reserved and never reachable through service actions. So are its own volumes, which no backup copies and no restore writes over: `nearzero-postgres-data`, `nearzero-runner-state`, `nearzero-runner-handoff`, `nearzero-runner-link` (the runner link's certificate and key), `nearzero-router-certificates`, `nearzero-buildkit-state` and each backup run's scratch volume (`RESERVED_VOLUMES`, C4-10).
+   On a server that only lets Nearzero manage apps, the server itself refuses everything else, whatever the control plane asks ([65](65-closed-by-default.md) 65.4).
 5. **No browser trust**: internal page-data requests go to a fixed internal address and never follow forwarded host headers.
 6. **Secrets** are encrypted, never returned, never logged, and never shown to the model ([23](23-non-functional.md) 23.4).
 7. **Constant-time** comparison for every token, signature and secret.

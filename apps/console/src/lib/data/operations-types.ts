@@ -3,6 +3,7 @@ import type {
   ControlAddressView,
   RunnerUpdateView,
   SecurityUpdatesSummary,
+  ServerAccess,
   ServerRestartView,
 } from "@nearzero/shared/browser";
 import type { ServiceKind } from "./types.ts";
@@ -467,6 +468,8 @@ export interface RunnerView {
   lastSeenAt?: string | null;
   message: string | null;
   updateNeeded: boolean;
+  /** What the server lets Nearzero do (spec 65.4); null from an older runner. */
+  access?: ServerAccess | null;
   /** HTTP/3 on the router (R3-22); null when the runner isn't connected or doesn't say. */
   http3?: { enabled: boolean; message: string | null } | null;
   /** This Nearzero's version, which an older runner is updated to (spec 32.25). */

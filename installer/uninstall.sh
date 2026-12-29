@@ -1038,6 +1038,7 @@ nzu_stop_runner() {
     fi
     if [ -f /etc/systemd/system/nearzero-runner.service ]; then
       rm -f /etc/systemd/system/nearzero-runner.service
+      rm -rf /etc/systemd/system/nearzero-runner.service.d
       systemctl daemon-reload >/dev/null 2>&1
     fi
   fi

@@ -4,6 +4,7 @@ import {
   LEGACY_REMOVAL,
   RUNNER_UPDATE_MESSAGES,
   SECURITY_UPDATES_TEXT,
+  SERVER_ACCESS_TEXT,
   SERVER_DIALOG_TABS,
   SERVER_RESTART_TEXT,
   SETUP_MESSAGES,
@@ -14,6 +15,7 @@ import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import InfoTip from "../ui/InfoTip.astro";
 import Switch from "../ui/Switch.astro";
+import AccessSteps from "./AccessSteps.astro";
 import CleanupNowContent from "./CleanupNowContent.astro";
 import ControlAddress from "./ControlAddress.astro";
 
@@ -212,6 +214,20 @@ const { domainsHref } = Astro.props;
             <InfoTip label="About databases open to the internet" size={12} text="Anyone with the password can connect to these from anywhere. After Make private, apps on this server still connect." />
           </span>
           <ul class="nz-sd-services" data-sd-open></ul>
+        </section>
+        <section class="nz-sd-group" aria-labelledby="nz-sd-access-title" data-sd-access hidden>
+          <div class="nz-sd-row">
+            <span class="nz-with-tip">
+              <h3 class="nz-sd-group-title" id="nz-sd-access-title">{SERVER_ACCESS_TEXT.title}</h3>
+              <InfoTip label="About what Nearzero may do here" size={12} text={SERVER_ACCESS_TEXT.info} />
+            </span>
+            <span class="nz-dim" data-sd-access-level></span>
+          </div>
+          <p class="nz-small nz-dim nz-with-tip" data-sd-access-key hidden>
+            <span data-sd-access-key-text></span>
+            <InfoTip label="About Nearzero's SSH key" size={12} text={SERVER_ACCESS_TEXT.keyInfo} />
+          </p>
+          <AccessSteps />
         </section>
         <div class="nz-sd-panel-head">
           <div class="min-w-0">

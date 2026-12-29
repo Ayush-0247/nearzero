@@ -1292,6 +1292,20 @@
     position: relative;
     max-width: 100%;
     overflow-x: auto;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+  }
+
+  /* Tables that span the content edge to edge, with no card (Deployments, Tasks, SSH keys). */
+  .nz-table-wrap--flush {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .nz-table-wrap--flush .nz-table tr:last-child td {
+    border-bottom: 1px solid var(--nz-line);
   }
 
   .nz-table {
@@ -1355,23 +1369,13 @@
     white-space: nowrap;
   }
 
-  /* ---------- Sections, tiles, empty states, avatars ---------- */
-  /* A section of a page has no frame (spec 66.14): its heading, the space around it and a
-     hairline above the next one set it apart. */
+  .nz-table tr:last-child td {
+    border-bottom: 0;
+  }
+
+  /* ---------- Cards, empty states, avatars ---------- */
+  /* A section of a page is a card with an edge (spec 66.14). */
   .nz-card {
-    min-width: 0;
-  }
-
-  :where(.nz-card) + .nz-card {
-    margin-top: 8px;
-    padding-top: 20px;
-    border-top: 1px solid var(--nz-line);
-  }
-
-  /* Only what opens or is handled as a whole is a tile with an edge: a project, a server, a role. */
-  .nz-tile,
-  .nz-tile + .nz-tile {
-    margin: 0;
     border: 1px solid var(--nz-card-line);
     border-radius: 6px;
     background: var(--nz-card);
@@ -1460,7 +1464,7 @@
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     gap: 20px 28px;
-    padding: 4px 0 16px;
+    padding: 16px;
   }
 
   .nz-hero-shot {
@@ -1650,7 +1654,6 @@
   @media (max-width: 1023.98px) {
     .nz-hero {
       grid-template-columns: minmax(0, 1fr);
-      padding: 0 0 12px;
     }
   }
 
@@ -1708,6 +1711,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px 24px;
+    padding: 14px 16px;
   }
 
   .nz-panel-about {
@@ -1744,13 +1748,7 @@
     gap: 6px;
   }
 
-  .nz-panel-head {
-    padding: 0 0 12px;
-  }
-
   .nz-panel-empty {
-    padding: 14px 16px;
-    border-radius: 6px;
     background: var(--nz-muted);
   }
 

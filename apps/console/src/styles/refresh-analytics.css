@@ -174,13 +174,7 @@
   .nz-an-cards {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 28px 32px;
-  }
-
-  .nz-an-cards > .nz-card {
-    margin: 0;
-    padding: 0;
-    border: 0;
+    gap: 12px;
   }
 
   .nz-an-card {
@@ -189,6 +183,7 @@
     flex-direction: column;
     min-width: 0;
     margin: 0;
+    padding: 12px;
   }
 
   .nz-an-card .nz-an-value {
@@ -229,6 +224,7 @@
 
   .nz-analytics-projects {
     position: relative;
+    padding: 12px;
   }
 
   .nz-analytics-projects > p {
@@ -387,6 +383,7 @@
     align-items: center;
     gap: 24px;
     margin: 0;
+    padding: 12px;
   }
 
   .nz-logs-stats {

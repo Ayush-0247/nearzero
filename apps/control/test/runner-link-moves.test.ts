@@ -227,6 +227,7 @@ class Rig {
       workDirectory: join(options.stateDirectory, "work"),
       dockerSocket: "/nowhere.sock",
       containerized: false,
+      access: () => "full",
     });
   }
 
