@@ -344,6 +344,7 @@
     flex-direction: column;
     gap: 12px;
     min-width: 0;
+    padding: 16px;
   }
 
   /* Whether it's public: the page's title and address, with the one thing to do at the right. */
@@ -353,6 +354,7 @@
     justify-content: space-between;
     gap: 12px 24px;
     min-width: 0;
+    padding: 16px;
   }
 
   .nz-sp-live-main {
@@ -597,6 +599,11 @@
   }
 
   @media (max-width: 767.98px) {
+    .nz-sp-card,
+    .nz-sp-live {
+      padding: 12px;
+    }
+
     .nz-sp-live {
       flex-direction: column;
       align-items: stretch;

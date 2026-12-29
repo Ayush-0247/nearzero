@@ -5,7 +5,7 @@ import { FRAMEWORK_LOGOS, frameworkLogo } from "../src/lib/framework-logos.ts";
 
 /**
  * Calm pages (spec 66.10 to 66.15): what a row can do is in its three dots, an app's framework is
- * its logo, sections have no frame around them, and what explains a page waits behind an ⓘ.
+ * its logo, sections and tables are cards with an edge, and what explains a page waits behind an ⓘ.
  */
 const src = join(import.meta.dir, "../src");
 const read = (path: string) => readFileSync(join(src, path), "utf8");
@@ -46,13 +46,34 @@ describe("an app's framework (66.11)", () => {
   });
 });
 
-describe("no frame around a section (66.14)", () => {
+describe("a section is a card with an edge (66.14)", () => {
   const css = read("styles/components.css");
 
-  test("a section and a table have no box; what is clicked as a whole keeps its edge", () => {
-    expect(rule(css, ".nz-card")).not.toMatch(/border|background/);
-    expect(rule(css, ".nz-table-wrap")).not.toMatch(/border|background/);
-    expect(rule(css, ".nz-tile + .nz-tile")).toContain("border: 1px solid");
+  test("sections, tables and folds have their box", () => {
+    for (const box of [rule(css, ".nz-card"), rule(css, ".nz-table-wrap")]) {
+      expect(box).toContain("border: 1px solid var(--nz-card-line)");
+      expect(box).toContain("background: var(--nz-card)");
+    }
+    expect(rule(read("styles/projects.css"), ".nz-folds")).toContain("border: 1px solid");
+  });
+
+  test("nothing on Analytics or the Firewall takes a card's edge away", () => {
+    for (const sheet of ["m10.css", "refresh-analytics.css", "firewall.css"]) {
+      expect(read(`styles/${sheet}`)).not.toMatch(
+        /\.nz-(?:an-cards|analytics-grid|fw-grid|fw-lists)[^{]*> \.nz-card[^{]*\{[^}]*border: 0/,
+      );
+    }
+  });
+
+  test("Deployments, Tasks, SSH keys and Requests run edge to edge", () => {
+    for (const page of [
+      "pages/[workspace]/dashboard/deployments/index.astro",
+      "pages/[workspace]/dashboard/tasks/index.astro",
+      "components/servers/SshKeys.astro",
+      "components/logs/VisitsTable.astro",
+    ]) {
+      expect(read(page)).toContain("nz-table-wrap--flush");
+    }
   });
 });
 

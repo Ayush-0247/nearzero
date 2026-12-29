@@ -19,7 +19,7 @@
     justify-content: space-between;
     gap: 14px 24px;
     align-items: center;
-    padding: 4px 0;
+    padding: 20px;
   }
 
   .nz-pv-intro-text {
@@ -47,6 +47,7 @@
   /* A note from the last change, such as a webhook that couldn't be registered. */
   .nz-pv-notice {
     margin: 0;
+    padding: 10px 14px;
     color: var(--nz-text-dim);
     line-height: 18px;
     overflow-wrap: anywhere;
@@ -58,6 +59,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 16px;
+    padding: 9px 10px 9px 14px;
   }
 
   .nz-pv-bar-facts {

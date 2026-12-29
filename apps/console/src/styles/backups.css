@@ -141,8 +141,17 @@
       grid-template-columns: minmax(0, 1fr) auto auto;
       align-items: center;
       gap: 6px 12px;
-      padding: 12px 0;
+      padding: 12px;
       border-bottom: 1px solid var(--nz-line);
+    }
+
+    /* In a service's Backups card the text lines up with the parts above it. */
+    .nz-backups-panel .nz-cards-table .nz-table tbody tr {
+      padding-inline: 16px;
+    }
+
+    .nz-cards-table .nz-table tbody tr:last-child {
+      border-bottom: 0;
     }
 
     .nz-cards-table .nz-table tbody tr td {
@@ -223,25 +232,50 @@
     color: var(--nz-text);
   }
 
-  /* The Backups tab (spec 66.9): the backups first, then what makes them. */
+  /* The Backups tab (spec 66.9) is one card: the backups first, then what makes them, each part
+     under its own heading on a hairline. */
   .nz-backups-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
     min-width: 0;
+    overflow: hidden;
   }
 
-  .nz-backups-panel > .nz-panel-head {
-    padding: 0;
+  .nz-backups-panel .nz-table-wrap {
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  @container nz-cards (min-width: 860px) {
+    .nz-backups-panel .nz-table :is(th, td):first-child {
+      padding-left: 16px;
+    }
   }
 
   .nz-backups-head,
   .nz-backups-volumes {
-    margin-top: 20px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-backups-none,
+  .nz-backups-note {
+    padding: 0 16px 14px;
+  }
+
+  .nz-backups-error {
+    margin: 0 16px 14px;
+  }
+
+  .nz-backups-volumes > .nz-fold-head {
+    padding: 0 16px;
+  }
+
+  .nz-backups-volumes > .nz-fold-body {
+    padding: 4px 16px 14px;
   }
 
   .nz-backups-older {
-    margin: 0 0 0 -8px;
+    margin: 0;
+    padding: 8px;
+    border-top: 1px solid var(--nz-line);
   }
 
   .nz-backup-made {

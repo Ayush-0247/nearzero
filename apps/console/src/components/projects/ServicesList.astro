@@ -30,8 +30,9 @@ import Time from "../ui/Time.astro";
  * project list: an application's screenshot (spec 43; other kinds show their type), then one grid
  * whose first column holds the icons and whose second starts everything at the name (spec 50.14):
  * the tile with the name and type, the status and a menu (Open service, Delete service); where
- * the code or image comes from, with Visit; its branch; and the last deploy's message with how it
- * went and when under it. The page
+ * the code or image comes from with its branch under it; and the last deploy's message with how
+ * it went and when under it. Visit is at the top right of the picture, and comes up when the card
+ * is pointed at or reached with the keyboard; where nothing can point, it is always there. The page
  * header's "Select" button (`id` names this list for it) turns the rows into
  * selectable ones: a tap anywhere on a row picks it, its tile becomes a round tick, and a
  * floating bar shows the count, "Select all", "Cancel" and "Delete N services", which opens the
@@ -213,6 +214,16 @@ const runningText = (running: NonNullable<NonNullable<ServiceView["deploy"]>["in
                     </span>
                   </span>
                 )}
+                {visit && (
+                  <Button
+                    variant="icon"
+                    icon="external"
+                    href={visit}
+                    target="_blank"
+                    class="nz-service-visit"
+                    label={`Visit ${service.name}`}
+                  />
+                )}
               </div>
               <div class="nz-service-card-body">
                 <div class="nz-service-card-head">
@@ -229,26 +240,20 @@ const runningText = (running: NonNullable<NonNullable<ServiceView["deploy"]>["in
                   {menu}
                 </div>
                 <div class="nz-service-facts">
-                  {(source || branch || visit) && (
+                  {(source || branch) && (
                     <div class="nz-service-fact">
-                      <Icon name={source?.icon ?? "link"} size={14} />
-                      <span class="nz-service-source" title={source?.text}>{source?.text ?? ""}</span>
-                      {branch && (
-                        <span class="nz-service-branch" title={`Branch ${branch}`}>
-                          <Icon name="branch" size={12} />
-                          <span>{branch}</span>
-                        </span>
-                      )}
-                      {visit && (
-                        <Button
-                          variant="icon"
-                          icon="external"
-                          href={visit}
-                          target="_blank"
-                          class="nz-service-visit"
-                          label={`Visit ${service.name}`}
-                        />
-                      )}
+                      <Icon name={source?.icon ?? "repo"} size={14} />
+                      <span class="nz-service-fact-text">
+                        {source && (
+                          <span class="nz-service-source" title={source.text}>{source.text}</span>
+                        )}
+                        {branch && (
+                          <span class="nz-service-branch" title={`Branch ${branch}`}>
+                            <Icon name="branch" size={12} />
+                            <span>{branch}</span>
+                          </span>
+                        )}
+                      </span>
                     </div>
                   )}
                   <div class="nz-service-fact">

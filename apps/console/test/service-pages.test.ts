@@ -110,10 +110,10 @@ describe("the Services page (spec 42.5)", () => {
     const head = between(list, '<div class="nz-service-card-head">', "{menu}");
     expect(head).toContain("nz-service-dot");
     const facts = between(list, '<div class="nz-service-facts">', "{pick}");
-    expect(facts).toContain('{source?.text ?? ""}');
-    // The branch is on the source's own line, which is cut with "…" and whole on hover.
-    expect(facts.indexOf("nz-service-branch")).toBeLessThan(facts.indexOf("nz-service-visit"));
-    expect(facts).toContain("title={source?.text}");
+    // The source is one line, cut with "…" and whole on hover, with the branch under it.
+    expect(facts).toContain("title={source.text}>{source.text}</span>");
+    expect(facts.indexOf("nz-service-source")).toBeLessThan(facts.indexOf("nz-service-branch"));
+    expect(facts).not.toContain("nz-service-visit");
     expect(facts).not.toContain("nz-service-dot");
   });
 
@@ -147,6 +147,14 @@ describe("the Services page (spec 42.5)", () => {
     expect(link).toContain('target="_blank"');
     expect(link).toMatch(/Visit \$\{service\.name\}/);
     expect(list).not.toContain(">Visit<");
+  });
+
+  test("Visit is on the picture and comes up with the pointer or the keyboard (spec 50.14)", () => {
+    const media = between(list, '<div class="nz-service-media">', "nz-service-card-body");
+    expect(media).toContain("nz-service-visit");
+    const hover = between(pages, "@media (hover: hover) and (pointer: fine) {", "[data-selecting]");
+    expect(hover).toMatch(/\.nz-service-visit\.nz-btn--icon \{[^}]*opacity: 0;/);
+    expect(hover).toContain(".nz-service-card:is(:hover, :focus-within) .nz-service-visit");
   });
 });
 
