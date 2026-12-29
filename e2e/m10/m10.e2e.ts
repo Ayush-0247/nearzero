@@ -318,18 +318,30 @@ describe("M10 on a real server", () => {
     expect((await owner.post("/analytics/delete-all", {})).body.message).toBe(
       "Deleted every recorded request",
     );
-    await HOST.must(
-      `for i in $(seq 1 80); do curl -s -o /dev/null -H 'Host: ${APP_HOST}' http://127.0.0.1/; done; for i in $(seq 1 20); do curl -s -o /dev/null -H 'Host: ${APP_HOST}' http://127.0.0.1/missing-$i; done`,
+    const curl = `curl -s -m 10 -o /dev/null -w '%{http_code}\\n' -H 'Host: ${APP_HOST}'`;
+    const answers = await HOST.must(
+      `for i in $(seq 1 80); do ${curl} http://127.0.0.1/; done; for i in $(seq 1 20); do ${curl} http://127.0.0.1/missing-$i; done; true`,
     );
+    // Checked first, so a router that didn't answer isn't taken for a request that wasn't counted.
+    const answered: Record<string, number> = {};
+    for (const code of answers.trim().split("\n")) answered[code] = (answered[code] ?? 0) + 1;
+    expect(answered).toEqual({ "200": 80, "404": 20 });
+    let last: unknown = null;
     const page = await eventually(
       "100 requests in Analytics",
       async () => {
         const reply = await owner.get(`/analytics?q=${APP_HOST}`);
+        last = { status: reply.status, stats: reply.body.stats, recording: reply.body.recording };
         return reply.body.stats?.requests >= 100 ? reply.body : null;
       },
       30_000,
       1000,
-    );
+    ).catch(async (error: unknown) => {
+      const router = await HOST.exec(
+        "docker inspect nearzero-router --format '{{.State.StartedAt}} restarts={{.RestartCount}}'; find / -xdev -name access.log -path '*nearzero*' 2>/dev/null | xargs wc -l",
+      );
+      throw new Error(`${(error as Error).message}: ${JSON.stringify(last)}; ${router.out}`);
+    });
     await log(
       "analytics",
       JSON.stringify(

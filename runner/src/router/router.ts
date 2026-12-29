@@ -186,6 +186,11 @@ function publishesUdp(container: ContainerDetails | null): boolean {
 export class Router {
   readonly settings: RouterSettings;
   readonly files: RouteFiles;
+  /**
+   * False when another runner on this machine keeps the router (NEARZERO_ROUTER_MANAGED=false, for
+   * tests): this one has its folder and the network, and never touches the container.
+   */
+  managed = true;
   readonly #docker: DockerClient;
   readonly #log: Log;
   readonly #lookup: Resolve4;
@@ -363,6 +368,10 @@ export class Router {
       await this.files.prepare();
       if (this.accessLogEnabled) await this.#prepareAccessLog();
       await this.ensureNetwork(this.settings.network);
+      if (!this.managed) {
+        this.#lastError = null;
+        return;
+      }
       await this.#readGateways();
       if (!(await this.#docker.findVolume(ROUTER_CERTIFICATES_VOLUME))) {
         await this.#docker.createVolume(ROUTER_CERTIFICATES_VOLUME, {

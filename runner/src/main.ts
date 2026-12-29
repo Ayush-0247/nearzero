@@ -375,6 +375,7 @@ async function serve(options: {
     },
     log,
   );
+  router.managed = config.manageRouter;
   // Certificates' back-off, uploaded certificates and the built-in DNS server (spec 10.7, 10.8).
   const domains = new DomainsRuntime({
     docker,

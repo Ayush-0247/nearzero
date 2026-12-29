@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type RouteSpec, routeSpecSchema } from "@nearzero/shared";
+import { AccessLogRuntime } from "../src/access-log/runtime.ts";
 import type { DockerClient } from "../src/docker/client.ts";
 import { silentLog } from "../src/log.ts";
 import {
@@ -407,6 +408,46 @@ describe("the certificate hold (spec 10.7)", () => {
     expect(router.state().held).toEqual([
       { hostname: "app.example.com", reason: "points_elsewhere" },
     ]);
+  });
+
+  test("a runner that leaves the router to another one never replaces it, whatever setting it gets", async () => {
+    const asked: string[] = [];
+    // Docker as the other runner left it: its router runs, made with other settings.
+    const docker = {
+      findNetwork: async () => ({ IPAM: { Config: [] } }),
+      findContainer: async (name: string) => {
+        asked.push(name);
+        return null;
+      },
+      findVolume: async (name: string) => {
+        asked.push(name);
+        return null;
+      },
+    } as unknown as DockerClient;
+    const router = new Router(
+      docker,
+      {
+        directory: dir,
+        hostDirectory: dir,
+        image: "traefik:v3.7.18",
+        acmeEmail: "",
+        httpPort: 80,
+        httpsPort: 443,
+        network: "nearzero-edge",
+      },
+      silentLog,
+    );
+    router.managed = false;
+    const accessLog = new AccessLogRuntime({
+      router,
+      docker,
+      log: silentLog,
+      stateDirectory: join(dir, "state"),
+    });
+    expect(await accessLog.configure(true)).toEqual({ enabled: true, changed: true });
+    await router.ensure();
+    expect(asked).toEqual([]);
+    expect((await stat(join(dir, "access-log"))).isDirectory()).toBe(true);
   });
 
   test("a held hostname is released once DNS points here, and its file is rewritten", async () => {
