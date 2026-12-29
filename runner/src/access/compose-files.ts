@@ -12,15 +12,16 @@ import {
   parseAllDocuments,
   type Scalar,
   type YAMLMap,
+  type YAMLSeq,
 } from "yaml";
 import { isInside, resolvePath } from "../sources/links.ts";
 
 /**
  * The Compose files of a stack as Docker Compose reads them on a server with "apps" (spec 65.4).
  *
- * Compose opens the files `include`, `extends` and `label_file` name before it says anything about
- * them, and its errors quote what it found, so a path in there could be used to read any file of the
- * server. Each file is therefore read here first and written out again in one plain form, with
+ * Compose opens the files `include`, `extends`, `label_file` and, before version 5, `env_file` name
+ * before it says anything about them, and its errors quote what it found, so a path in there could
+ * be used to read any file of the server. Each file is therefore read here first and written out again in one plain form, with
  * those paths made absolute, and Compose is given only that: what was checked is what it reads,
  * however either of them takes an odd piece of YAML.
  */
@@ -252,6 +253,24 @@ async function plain(state: State, text: string, base: string): Promise<string> 
           const node = document.createNode(files) as Node;
           if (labels.tag && COMPOSE_TAGS.has(labels.tag)) node.tag = labels.tag;
           entries.set("label_file", node);
+        }
+        const variables = writer.target(entries.get("env_file"));
+        if (variables && variables.tag !== "!reset") {
+          const node = document.createNode([]) as YAMLSeq;
+          for (const item of isSeq(variables) ? variables.items : [variables]) {
+            const entry = writer.target(item as Value);
+            // An entry is a path, or a map with the path and how to read the file.
+            const settings = isMap(entry) ? writer.entries(entry, 4) : null;
+            const file = settings ? writer.target(settings.get("path")) : entry;
+            if (!isScalar(file)) throw new ComposeFileError("An env file isn't a path.");
+            if (file.value === null || file.value === "") continue;
+            const { full } = await placeInside(state, base, String(file.value), "An env file");
+            const path = document.createNode(full) as Node;
+            if (settings) settings.set("path", path);
+            node.items.push(settings && isMap(entry) ? mapNode(document, settings, entry) : path);
+          }
+          if (variables.tag && COMPOSE_TAGS.has(variables.tag)) node.tag = variables.tag;
+          entries.set("env_file", node);
         }
         const extended = writer.target(entries.get("extends"));
         const given = isMap(extended) ? writer.entries(extended, 3) : null;

@@ -27,6 +27,11 @@ import { runCommand } from "../src/exec/command.ts";
  */
 
 const compose = Bun.spawnSync(["docker", "compose", "version", "--short"], { stderr: "ignore" });
+/**
+ * Compose before version 5 takes --no-env-resolution but reads the env files anyway and leaves them
+ * out of its answer, as version 5 does without the flag: each check of an env file runs both ways.
+ */
+let oldCompose = false;
 const available = compose.exitCode === 0;
 const SECRET = "nz-the-servers-own-secret";
 const PROJECT = "shop-a1b2c3";
@@ -54,6 +59,7 @@ beforeEach(async () => {
   await writeFile(join(outside, "compose.yml"), `services: {a: {image: "${SECRET}"}}\n`);
   await writeFile(join(outside, "Dockerfile"), `FROM ${SECRET}\n`);
   printed = "";
+  oldCompose = false;
   containers = [];
   volumes = [];
 });
@@ -138,7 +144,7 @@ async function deploy(
     { folder: stack, engineFolder: stack },
     (argv, cwd) =>
       runCommand({
-        argv,
+        argv: oldCompose ? argv.filter((flag) => flag !== "--no-env-resolution") : argv,
         cwd,
         env: ENV,
         timeoutMs: 30_000,
@@ -200,6 +206,12 @@ const ATTACKS: Record<string, string> = {
   ),
   "an env file in a variable": service("    env_file: $" + "{PLACE}/secret\n"),
   "an env file that climbs out": service("    env_file: ../../../server/secret\n"),
+  "an env file of the server, after an own one": service(
+    "    env_file: ['./own.yml', {path: OUT/secret, format: raw}]\n",
+  ),
+  "an env file through an alias": `x-a: &a {path: OUT/secret}\n${service("    env_file: [*a]\n")}`,
+  "an env file merged into a service": `x-a: &a {env_file: OUT/secret}\n${service("    <<: *a\n")}`,
+  "an env file in a home folder": service("    env_file: ~/../../../../server/secret\n"),
   "a label file of the server": service("    label_file: OUT/secret\n"),
   "label files of the server": service("    label_file: [OUT/secret]\n"),
   "a label file in a variable": service("    label_file: $" + "{PLACE}/secret\n"),
@@ -331,8 +343,17 @@ describe.skipIf(!available && !process.env.CI)("stacks that ask for the server",
     volumes = [{ Name: "other-data", Labels: {} }];
   });
 
-  for (const [what, text] of Object.entries(ATTACKS)) {
+  const everyVersion = Object.entries(ATTACKS).flatMap(([what, text]) =>
+    /env file|label file|include|extend/.test(what)
+      ? [
+          { what, text, old: false },
+          { what: `${what}, on an older Compose`, text, old: true },
+        ]
+      : [{ what, text, old: false }],
+  );
+  for (const { what, text, old } of everyVersion) {
     test(what, async () => {
+      oldCompose = old;
       const file = text.replaceAll("OUT", outside);
       const env = `PLACE=${outside}\nON=true\n`;
       const said = await refused(await deploy(file, { env }));
@@ -345,40 +366,49 @@ describe.skipIf(!available && !process.env.CI)("stacks that ask for the server",
     });
   }
 
-  test("the same, hidden in a file of the repository", async () => {
-    await mkdir(join(source, "deep"), { recursive: true });
-    for (const [what, text] of Object.entries(ATTACKS)) {
-      if (/include|variable/.test(what)) continue;
-      const file = text.replaceAll("OUT", outside);
-      await writeFile(join(source, "deep", "own.yml"), file);
-      await refused(await deploy("include: [deep/own.yml]\n", { directory: "repo" }));
-      await writeFile(join(source, "deep", "own.yml"), file);
-      if (/^(volumes|networks|configs|secrets):/m.test(file)) continue;
-      await refused(
-        await deploy("services: {x: {extends: {file: deep/own.yml, service: web}}}\n", {
-          directory: "repo",
-        }),
-      );
-    }
-  }, 120_000);
+  test.each([false, true])(
+    "the same, hidden in a file of the repository (older Compose: %p)",
+    async (old) => {
+      oldCompose = old;
+      await mkdir(join(source, "deep"), { recursive: true });
+      for (const [what, text] of Object.entries(ATTACKS)) {
+        if (/include|variable/.test(what)) continue;
+        const file = text.replaceAll("OUT", outside);
+        await writeFile(join(source, "deep", "own.yml"), file);
+        await refused(await deploy("include: [deep/own.yml]\n", { directory: "repo" }));
+        await writeFile(join(source, "deep", "own.yml"), file);
+        if (/^(volumes|networks|configs|secrets):/m.test(file)) continue;
+        await refused(
+          await deploy("services: {x: {extends: {file: deep/own.yml, service: web}}}\n", {
+            directory: "repo",
+          }),
+        );
+      }
+    },
+    120_000,
+  );
 
-  test("links in the repository that lead out are never followed", async () => {
-    await mkdir(source, { recursive: true });
-    await symlink(join(outside, "secret"), join(source, "link"));
-    await symlink(outside, join(source, "folder"));
-    for (const file of [
-      service("    env_file: ./link\n"),
-      service("    label_file: ./link\n"),
-      service("    build: ./folder\n"),
-      service("    build: {context: ., dockerfile: folder/Dockerfile}\n"),
-      `include: [folder/compose.yml]\n${service("")}`,
-      service("    extends: {file: folder/compose.yml, service: a}\n"),
-    ]) {
-      await refused(await deploy(file, { directory: "repo" }));
-    }
-    await refused(await deploy(service(""), { directory: "repo", extraEnvFiles: ["link"] }));
-    await refused(await deploy(service(""), { directory: "repo/folder" }));
-  });
+  test.each([false, true])(
+    "links in the repository that lead out are never followed (older Compose: %p)",
+    async (old) => {
+      oldCompose = old;
+      await mkdir(source, { recursive: true });
+      await symlink(join(outside, "secret"), join(source, "link"));
+      await symlink(outside, join(source, "folder"));
+      for (const file of [
+        service("    env_file: ./link\n"),
+        service("    label_file: ./link\n"),
+        service("    build: ./folder\n"),
+        service("    build: {context: ., dockerfile: folder/Dockerfile}\n"),
+        `include: [folder/compose.yml]\n${service("")}`,
+        service("    extends: {file: folder/compose.yml, service: a}\n"),
+      ]) {
+        await refused(await deploy(file, { directory: "repo" }));
+      }
+      await refused(await deploy(service(""), { directory: "repo", extraEnvFiles: ["link"] }));
+      await refused(await deploy(service(""), { directory: "repo/folder" }));
+    },
+  );
 
   test("a link a container left in the stack's folder is never mounted", async () => {
     await symlink(outside, join(stack, "data"));
@@ -411,6 +441,46 @@ describe.skipIf(!available && !process.env.CI)("stacks that ask for the server",
 });
 
 describe.skipIf(!available && !process.env.CI)("stacks that stay with their own", () => {
+  test.each([false, true])(
+    "their env files are read as Compose reads them (older Compose: %p)",
+    async (old) => {
+      oldCompose = old;
+      await mkdir(join(source, "site", "deep"), { recursive: true });
+      await writeFile(join(source, "site", "a.env"), "A=1\nBOTH=a\n");
+      await writeFile(join(source, "site", "b.env"), "B=2\nBOTH=b\nOWN=file\n");
+      await writeFile(join(source, "site", "raw.env"), "RAW='kept'\n");
+      await writeFile(join(source, "site", "deep", "c.env"), "C=3\n");
+      await writeFile(
+        join(source, "site", "deep", "base.yml"),
+        "services: {base: {image: nginx, env_file: c.env}}\n",
+      );
+      const file = [
+        "x-files: &files [a.env, {path: ./b.env}, {path: gone.env, required: false}]",
+        "services:",
+        "  web: {image: nginx, env_file: *files, environment: {OWN: here}}",
+        "  raw: {image: nginx, env_file: [{path: raw.env, format: raw}]}",
+        "  more: {extends: {file: deep/base.yml, service: base}, env_file: a.env}",
+        "  none: {image: nginx, env_file: []}",
+        "  replaced: {image: nginx, env_file: a.env}",
+        "  dropped: {image: nginx, env_file: a.env}",
+      ].join("\n");
+      const over = [
+        "services:",
+        "  replaced: {env_file: !override [b.env]}",
+        "  dropped: {env_file: !reset null}",
+      ].join("\n");
+      const got = (await model(
+        await deploy(file, { directory: "repo/site", more: [over] }),
+      )) as never as { services: Record<string, { environment?: Record<string, string> }> };
+      expect(got.services.web?.environment).toEqual({ A: "1", B: "2", BOTH: "b", OWN: "here" });
+      expect(got.services.raw?.environment).toEqual({ RAW: "'kept'" });
+      expect(got.services.more?.environment).toEqual({ A: "1", BOTH: "a", C: "3" });
+      expect(got.services.none?.environment ?? {}).toEqual({});
+      expect(got.services.replaced?.environment).toEqual({ B: "2", BOTH: "b", OWN: "file" });
+      expect(got.services.dropped?.environment ?? {}).toEqual({});
+    },
+  );
+
   test("their paths, files, builds and values come through as they were", async () => {
     await mkdir(join(source, "site", "conf"), { recursive: true });
     await writeFile(join(source, "site", "Dockerfile"), "FROM nginx\n");
