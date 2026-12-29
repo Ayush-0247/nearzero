@@ -63,8 +63,6 @@ A database's **Make public** and **Make private** are beside the line that says 
 
 ## 66.14 A page's sections are cards
 
-(1.4.15 took the edge off sections, tables and folds. The owner asked for it back everywhere on 2026-12-29.)
-
 A section of a page, a table and a group of folds each stand in a card: a thin edge, rounded corners and the card's own fill. Tables that are the page itself (Deployments, Tasks, SSH keys, Requests) run edge to edge. A choice between a few fixed values is a dropdown; radio cards stay where each choice needs its own explanation.
 
 ## 66.15 Said once, and only what is needed
