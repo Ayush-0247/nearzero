@@ -7,10 +7,13 @@ import {
   serverAccessRefusal,
 } from "@nearzero/shared";
 import { stackFolder } from "../compose/folder.ts";
+import { firstLink } from "../sources/links.ts";
 import {
+  containerNameProblem,
   containerProblem,
-  containersProblem,
+  imageRemovalProblem,
   isClockFile,
+  isOwnImage,
   mountsInside,
   networkProblem,
   type Place,
@@ -19,6 +22,7 @@ import {
   startProblem,
   volumeProblem,
 } from "./ours.ts";
+import { ownNames } from "./record.ts";
 
 /**
  * The gate every command passes on a server that only lets Nearzero manage apps (spec 65.4).
@@ -49,14 +53,31 @@ async function first(...checks: (() => Promise<string | null>)[]): Promise<strin
 
 /** Built and copied images carry Nearzero's own names, so none takes the name of another's. */
 function imageNames(names: readonly string[]): string | null {
-  const other = names.find((name) => !name.startsWith("nearzero/"));
+  const other = names.find((name) => !name.startsWith("nearzero/") || isOwnImage(name));
   return other ? `name an image ${other}` : null;
+}
+
+/** Labels that say what a container is to Nearzero or to Docker Compose, which nobody may set. */
+function labelProblem(labels: Readonly<Record<string, string>>): string | null {
+  if (labels[NEARZERO_LABELS.component]) return "make containers that pass for its own";
+  return Object.keys(labels).some((name) => name.startsWith("com.docker.compose."))
+    ? "make containers that pass for a stack's"
+    : null;
 }
 
 function remoteGit(url: string): string | null {
   return /^(https?|ssh|git):\/\/[^/]/i.test(url) || /^[^\s/:@]+@[^\s/:]+:/.test(url)
     ? null
     : "take code from a folder of the server";
+}
+
+/** Containers that are stopped for a while: they have to be Nearzero's and fine to start again. */
+async function restartsProblem(ids: readonly string[], place: Place): Promise<string | null> {
+  for (const id of ids) {
+    const problem = (await use(id, place)) ?? (await startProblem(id, place));
+    if (problem) return problem;
+  }
+  return null;
 }
 
 async function database(
@@ -85,19 +106,41 @@ async function foldersInUse(projects: readonly string[], place: Place): Promise<
   return null;
 }
 
+/**
+ * The new version of a repository is copied over the old one while its containers run. A link in
+ * the place of a folder one of them has mounted would be followed the next time Docker starts it,
+ * to wherever a container has made it lead by then.
+ */
+async function linkOverMount(
+  params: { project: string; repository?: { appKey: string } | null | undefined },
+  place: Place,
+): Promise<string | null> {
+  if (!params.repository) return null;
+  const repository = `${await stacksFolder(place)}/${params.project}/repo`;
+  const source = posix.join(place.workDirectory, "apps", params.repository.appKey, "source");
+  for (const mount of await mountsInside(place.docker, repository)) {
+    const path = mount.source.slice(repository.length + 1);
+    const link = path === "" ? null : await firstLink(source, path);
+    if (link) {
+      return `put a link in the place of ./${link}, a folder ${mount.container} uses. Deploy once without that mount, or keep it a folder`;
+    }
+  }
+  return null;
+}
+
 const RULES: { [K in CommandKind]: Rule<K> } = {
   "system.info": "allowed",
 
   "image.pull": (params) => (params.ownTag ? imageNames([params.ownTag]) : null),
   // From before app.build; nothing sends it any more.
   "image.build": { refuse: "build from a folder of the server" },
-  "image.remove": "allowed",
+  "image.remove": (params, place) => imageRemovalProblem(params.image, place),
   "image.list": "allowed",
 
   "container.create": (params, place) =>
     first(
-      async () =>
-        params.labels[NEARZERO_LABELS.component] ? "make containers that pass for its own" : null,
+      async () => containerNameProblem(params.name),
+      async () => labelProblem(params.labels),
       async () => networkProblem(params.network, place),
       async () => {
         for (const mount of params.mounts) {
@@ -140,16 +183,25 @@ const RULES: { [K in CommandKind]: Rule<K> } = {
   "volume.create": (params, place) => volumeProblem(params.name, place),
   "volume.remove": (params, place) => volumeProblem(params.name, place),
   "volume.list": "allowed",
-  // The containers it may remove aren't Nearzero's, so its handler leaves them all at this level.
+  // Its handler keeps to the images and the build cache that are Nearzero's at this level.
   "system.prune": "allowed",
 
   // From before compose.deploy; nothing sends it any more.
   "compose.up": { refuse: "start a stack without checking it" },
   "compose.down": (params, place) => projectProblem(params.project, place),
-  "compose.prepare": (params) =>
-    params.repository && params.repository.appKey !== params.project
-      ? "use another app's code in a stack"
-      : null,
+  "compose.prepare": (params, place) =>
+    first(
+      // What was here before is on record before a new stack gets a folder.
+      async () => {
+        await ownNames(place.docker, place.workDirectory);
+        return null;
+      },
+      async () =>
+        params.repository && params.repository.appKey !== params.project
+          ? "use another app's code in a stack"
+          : null,
+      () => linkOverMount(params, place),
+    ),
   // What the file asks for is checked by its handler, once Docker Compose has read it.
   "compose.deploy": (params, place) =>
     first(
@@ -166,7 +218,8 @@ const RULES: { [K in CommandKind]: Rule<K> } = {
   "router.remove": "allowed",
   "router.sync": "allowed",
   "router.files": "allowed",
-  "router.file-write": "allowed",
+  // Traefik opens whatever file its configuration names and works out templates in it.
+  "router.file-write": { refuse: "save a Traefik file of your own" },
   "router.check-holds": "allowed",
   "router.ensure": "allowed",
   "router-firewall.apply": "allowed",
@@ -193,12 +246,12 @@ const RULES: { [K in CommandKind]: Rule<K> } = {
   "backup.volume": (params, place) =>
     first(
       () => volumeProblem(params.volume, place),
-      () => containersProblem(params.stop, "use", place),
+      () => restartsProblem(params.stop, place),
     ),
   "restore.volume": (params, place) =>
     first(
       () => volumeProblem(params.volume, place),
-      () => containersProblem(params.allowedContainers, "use", place),
+      () => restartsProblem(params.allowedContainers, place),
     ),
 
   "task.check": (params, place) =>

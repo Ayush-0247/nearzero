@@ -1,4 +1,3 @@
-import { hostname } from "node:os";
 import { join as joinPath } from "node:path";
 import { PRODUCT_NAME, VERSION } from "@nearzero/shared";
 import {
@@ -9,6 +8,7 @@ import {
   readAccess,
   writeAccess,
 } from "./access/level.ts";
+import { startProblem } from "./access/ours.ts";
 import { ownNames } from "./access/record.ts";
 import { limitService, type ServiceDeps, systemService } from "./access/service.ts";
 import { AccessLogRuntime, attachAccessLog } from "./access-log/runtime.ts";
@@ -26,6 +26,7 @@ import {
   saveCredential,
 } from "./credentials.ts";
 import { DockerClient } from "./docker/client.ts";
+import { findSelf } from "./docker/self.ts";
 import { attachDomains, DomainsRuntime, domainsSettings } from "./domains/runtime.ts";
 import { type ControlLink, linkFetch } from "./link/link.ts";
 import { createLog, type Log } from "./log.ts";
@@ -253,7 +254,7 @@ export function enrollLinks(
 /** The router folder as the Docker host sees it, found from the runner's own container. */
 async function routerHostDirectory(config: RunnerConfig, docker: DockerClient): Promise<string> {
   if (config.router.hostDirectory) return config.router.hostDirectory;
-  const self = await docker.findContainer(process.env.HOSTNAME ?? hostname()).catch(() => null);
+  const self = await findSelf(docker).catch(() => null);
   const mount = self?.Mounts.find((item) => item.Destination === config.router.directory);
   if (!mount) {
     throw new Error(
@@ -453,7 +454,14 @@ async function serve(options: {
   const helpers = await removeLeftHelpers(docker).catch(() => 0);
   if (helpers > 0) log.info("removed helpers of unfinished backups", { containers: helpers });
   // Containers a backup or restore stopped before this runner was last stopped (C2-02).
-  const restarted = await startLeftStopped(docker, config.workDirectory, log).catch(() => []);
+  const place = {
+    docker,
+    workDirectory: config.workDirectory,
+    containerized: config.containerized,
+  };
+  const restarted = await startLeftStopped(docker, config.workDirectory, log, async (id) =>
+    readAccess(access) === "apps" ? startProblem(id, place) : null,
+  ).catch(() => []);
   if (restarted.length > 0) {
     log.info("started containers a backup had stopped", { containers: restarted.length });
   }

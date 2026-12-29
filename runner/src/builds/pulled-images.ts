@@ -21,14 +21,25 @@ export const PULLED_IMAGES_FILE = "pulled-images";
 export async function recordPulledImages(file: string, references: readonly string[]) {
   const wanted = references.filter((reference) => /^[^\s]+$/.test(reference));
   if (wanted.length === 0) return;
-  const known = (await readFile(file, "utf8").catch(() => ""))
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const known = await readPulledImages(file);
   const next = [...new Set([...known, ...wanted])];
   if (next.length === known.length) return;
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   await writeFileAtomically(file, `${next.join("\n")}\n`, 0o600);
+}
+
+/** The references recorded so far. */
+export async function readPulledImages(file: string): Promise<string[]> {
+  return (await readFile(file, "utf8").catch(() => ""))
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** Takes references that have been removed off the record: pulled again by hand, they aren't ours. */
+export async function forgetPulledImages(file: string, references: readonly string[]) {
+  const left = (await readPulledImages(file)).filter((item) => !references.includes(item));
+  await writeFileAtomically(file, left.map((item) => `${item}\n`).join(""), 0o600);
 }
 
 /**

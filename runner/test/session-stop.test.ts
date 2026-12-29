@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { backupCommandSchemas, RUNNER_PROTOCOL_VERSION, VERSION } from "@nearzero/shared";
@@ -247,6 +247,14 @@ describe("services a backup stopped when the runner was killed (C2-02)", () => {
     expect(
       await startLeftStopped(docker as unknown as DockerClient, workDirectory, silentLog),
     ).toEqual([]);
+    // One that mustn't start, on a server that only lets Nearzero manage apps, stays down.
+    await writeFile(join(ledger, noted as string), JSON.stringify({ containers: ["web"] }));
+    containers.set("web", { running: false } as never);
+    const refused = async () => "start web";
+    expect(
+      await startLeftStopped(docker as unknown as DockerClient, workDirectory, silentLog, refused),
+    ).toEqual([]);
+    expect(containers.get("web")?.running).toBe(false);
     hang();
     await rm(workDirectory, { recursive: true, force: true });
   });

@@ -10,7 +10,8 @@ import {
   type RunnerErrorCode,
   type ServerAccess,
 } from "@nearzero/shared";
-import { forgetOwnVolume, noteOwn } from "./access/record.ts";
+import { pruneOwn } from "./access/cleanup.ts";
+import { forgetGoneStack, forgetOwnVolume, noteOwn } from "./access/record.ts";
 import { accessLogHandlers } from "./access-log/handlers.ts";
 import { backupHandlers } from "./backups/handlers.ts";
 import { BuildError, buildApp, pruneRailpackCache } from "./builds/build.ts";
@@ -432,15 +433,15 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
           }
         : {}),
     };
-    const volumes = params.mounts.filter((mount) => mount.type === "volume");
-    await noteOwn(context.docker, context.workDirectory, {
-      volumes: volumes.map((mount) => mount.source),
-    });
     const id = await context.docker.createContainer(params.name, {
       ...config,
       ...(params.stopTimeoutSeconds === undefined
         ? {}
         : { StopTimeout: params.stopTimeoutSeconds }),
+    });
+    // Docker made the ones that weren't there. A name nothing was made of is nobody's.
+    await noteOwn(context.docker, context.workDirectory, {
+      volumes: params.mounts.flatMap((mount) => (mount.type === "volume" ? [mount.source] : [])),
     });
     if (params.files.length > 0) {
       try {
@@ -722,6 +723,22 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
           : await removeStoppedContainers(context.docker, params.containers);
     const unused = params.images === "unused";
     const keepLabel = params.keepLabel;
+    // Other software's unused images and build cache are its own business (spec 65.4).
+    if (context.access === "apps") {
+      const own = await pruneOwn(context, {
+        unused,
+        ...(keepLabel ? { keepLabel } : {}),
+        buildCache: params.buildCache,
+      });
+      const railpack = params.buildCache
+        ? await pruneRailpackCache(builderEnv(context), context.signal)
+        : 0;
+      return {
+        reclaimedBytes: own + railpack,
+        ...(keepLabel ? { keepLabel } : {}),
+        ...(containers ?? {}),
+      };
+    }
     let images: { SpaceReclaimed: number };
     if (unused && keepLabel) {
       // Unused images go unless they carry the label; untagged ones go whatever their labels,
@@ -829,6 +846,7 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
       await context.docker.removeVolume(volume).catch(() => {});
     }
     await removeTree(context.docker, context.containerized, directory, context.signal);
+    await forgetGoneStack(context.docker, context.workDirectory, params.project);
     return {};
   },
 

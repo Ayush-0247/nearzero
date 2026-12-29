@@ -165,8 +165,11 @@ describe("folders a container took over (B2-06, spec 23.1)", () => {
     await writeFile(join(locked, "base", "1"), "data");
     await chmod(locked, 0o000);
     const calls: { kind: string; value: unknown }[] = [];
+    const before = process.env.HOSTNAME;
+    process.env.HOSTNAME = "0123456789ab";
     const docker = {
-      findContainer: async () => ({
+      findContainer: async (id: string) => ({
+        Id: id.padEnd(64, "0"),
         Image: "sha256:runner-image",
         Mounts: [{ Source: "/srv/nearzero/work", Destination: work }],
       }),
@@ -190,7 +193,10 @@ describe("folders a container took over (B2-06, spec 23.1)", () => {
       await expect(removeTree(docker, false, stack)).rejects.toThrow();
       expect(calls).toEqual([]);
     }
-    await removeTree(docker, true, stack);
+    await removeTree(docker, true, stack).finally(() => {
+      if (before === undefined) delete process.env.HOSTNAME;
+      else process.env.HOSTNAME = before;
+    });
     expect(await stat(stack).catch(() => null)).toBeNull();
     const create = calls[0]?.value as { name: string; config: Record<string, unknown> };
     expect(create.name).toStartWith("nearzero-cleanup-");

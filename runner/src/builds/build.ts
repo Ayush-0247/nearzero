@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import {
   BUILD_CACHE_COMPONENT,
   editionLabels,
@@ -160,6 +160,10 @@ interface BuildValues {
   toolLeftOut: string[];
 }
 
+function leavesSource(path: string): boolean {
+  return isAbsolute(path) || path.split("/").includes("..");
+}
+
 function buildValues(params: BuildParams): BuildValues {
   const values: BuildValues = { secret: {}, public: {}, tool: {}, toolLeftOut: [] };
   for (const [name, value] of Object.entries(params.buildEnv)) {
@@ -167,6 +171,12 @@ function buildValues(params: BuildParams): BuildValues {
     if (isBuildToolName(name)) {
       values.toolLeftOut.push(name);
       continue;
+    }
+    // The builder reads the file this names as root, so it has to be one of the source's own.
+    if (/^(NIXPACKS|RAILPACK)_CONFIG_FILE$/.test(name) && leavesSource(value)) {
+      throw new BuildError(
+        `${name} names a file outside the source. Give its path inside the repository, like config/build.json.`,
+      );
     }
     values.tool[name] = value;
     if (isPublicBuildVariable(name)) values.public[name] = value;
@@ -884,6 +894,22 @@ export async function packCaches(
   return caches;
 }
 
+/**
+ * Whether a project.toml names a buildpack by a file that isn't in the source: by its `uri`, or
+ * by an `id` and `version` that pack tries as a path first. pack reads it on the server, as
+ * root. One written in a way that hides what it says (`\u002f`) counts as such.
+ */
+export function namesFileOutside(descriptor: string): boolean {
+  if (/\\[uUx]/.test(descriptor)) return true;
+  const named = /\b(?:uri|id|version)["']?\s*=\s*("""|'{3}|["'])([\s\S]*?)\1/g;
+  for (const [, , value] of descriptor.matchAll(named)) {
+    const path = (value as string).trim();
+    if (/^file:/i.test(path) || path.startsWith("/")) return true;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(path) && path.split("/").includes("..")) return true;
+  }
+  return false;
+}
+
 async function buildBuildpacks(
   params: BuildParams,
   sourceRoot: string,
@@ -895,6 +921,12 @@ async function buildBuildpacks(
 ) {
   const refused = amd64OnlyBuilder(builderImage, context.arch ?? process.arch);
   if (refused) throw new BuildError(refused);
+  const descriptor = await readFile(join(folder, "project.toml"), "utf8").catch(() => null);
+  if (descriptor !== null && namesFileOutside(descriptor)) {
+    throw new BuildError(
+      "project.toml names a buildpack by a path outside the source. Use one inside the repository, like ./buildpacks/mine, or one by its name.",
+    );
+  }
   const pack = await ensureTool("pack", null, context, context.out);
   if (params.commands.start) {
     // Never through a link: the runner is root, and a link could lead anywhere on the server.

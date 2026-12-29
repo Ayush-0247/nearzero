@@ -125,6 +125,36 @@ export async function forgetOwnVolume(
   }
 }
 
+/**
+ * After a stack is taken down: its volumes that are gone aren't Nearzero's any more, and neither
+ * is its name once nothing of it is left. Somebody who later uses the same name by hand keeps
+ * what they made.
+ */
+export async function forgetGoneStack(
+  docker: DockerClient,
+  workDirectory: string,
+  project: string,
+): Promise<void> {
+  try {
+    const names = await ownNames(docker, workDirectory);
+    let changed = false;
+    for (const name of [...names.volumes]) {
+      if ((await docker.findVolume(name)) === null) {
+        names.volumes.delete(name);
+        changed = true;
+      }
+    }
+    const label = `${COMPOSE_PROJECT}=${project}`;
+    const left =
+      (await docker.listContainers({ all: true, labels: [label] })).length +
+      (await docker.listVolumes([label])).length;
+    if (left === 0 && names.projects.delete(project)) changed = true;
+    if (changed) await save(workDirectory, names);
+  } catch {
+    // Kept a little longer: only names nobody uses.
+  }
+}
+
 /** For tests, which use one folder after another as if the runner had restarted. */
 export function forgetLoaded(): void {
   loaded.clear();

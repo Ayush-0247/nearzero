@@ -1,8 +1,8 @@
 import { mkdir, readFile } from "node:fs/promises";
-import { hostname as machineName } from "node:os";
 import { dirname, join } from "node:path";
 import { type CertificateStatus, ROUTER_CONTAINER } from "@nearzero/shared";
 import type { DockerClient } from "../docker/client.ts";
+import { findSelf } from "../docker/self.ts";
 import type { Log } from "../log.ts";
 import { writeFileAtomically } from "../router/files.ts";
 import type { Router } from "../router/router.ts";
@@ -110,9 +110,7 @@ export class DomainsRuntime {
       hostDirectory: async () => {
         if (dnsSettings.hostDirectory) return dnsSettings.hostDirectory;
         if (!options.containerized) return dnsSettings.directory;
-        const self = await options.docker
-          .findContainer(process.env.HOSTNAME ?? machineName())
-          .catch(() => null);
+        const self = await findSelf(options.docker).catch(() => null);
         const mount = self?.Mounts.find((item) => item.Destination === dnsSettings.directory);
         if (!mount) {
           throw new Error(

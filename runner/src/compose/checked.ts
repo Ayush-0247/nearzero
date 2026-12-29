@@ -11,7 +11,7 @@ import {
   writeModel,
 } from "../access/compose.ts";
 import { ComposeFileError, plainComposeFiles } from "../access/compose-files.ts";
-import { type FolderMount, mountsInside, type Place } from "../access/ours.ts";
+import { type FolderMount, mountsInside, type Place, startProblem } from "../access/ours.ts";
 import type { CommandContext } from "../commands.ts";
 import type { CommandResult } from "../exec/command.ts";
 import { isInside, resolvePath } from "../sources/links.ts";
@@ -124,7 +124,7 @@ async function check(
   await writeFile(variables, params.envFile, { mode: 0o600 });
   envFiles.push(variables);
 
-  const command = (composeFiles: readonly string[]) => [
+  const command = (composeFiles: readonly string[], variableFiles = envFiles) => [
     "docker",
     "compose",
     "--ansi",
@@ -134,7 +134,7 @@ async function check(
     "--project-directory",
     directory,
     ...composeFiles.flatMap((file) => ["--file", file]),
-    ...envFiles.flatMap((file) => ["--env-file", file]),
+    ...variableFiles.flatMap((file) => ["--env-file", file]),
   ];
   const workedOut = async (composeFiles: string[], to: string, flags: string[]) => {
     const output = join(work, to);
@@ -168,6 +168,7 @@ async function check(
   }
   const places: StackPlaces = {
     root,
+    directory,
     prefix: repository ? REPOSITORY : "",
     engineFolder: stack.engineFolder,
   };
@@ -217,9 +218,12 @@ async function check(
   let letGo = () => {};
   const final = join(work, "stack.json");
   await writeFile(final, writeModel(second.model), { mode: 0o600 });
+  // Every variable is in the file by now, and some would steer Compose or what it starts.
+  const none = join(work, "none");
+  await writeFile(none, "", { mode: 0o600 });
   return {
     deploy: {
-      argv: command([final]),
+      argv: command([final], [none]),
       directory,
       volumes: checked.volumes,
       beforeUp: async () => {
@@ -235,7 +239,10 @@ async function check(
           : await folders();
         if (problem === null) return { problem, touched: running.length > 0 };
         letGo();
-        for (const id of running) await context.docker.startContainer(id).catch(() => {});
+        for (const id of running) {
+          if ((await startProblem(id, context)) !== null) continue;
+          await context.docker.startContainer(id).catch(() => {});
+        }
         return { problem, touched: false };
       },
       remove: async () => {

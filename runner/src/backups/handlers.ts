@@ -9,8 +9,10 @@ import {
   isReservedVolume,
   NEARZERO_LABELS,
   type ParsedCommandParams,
+  serverAccessRefusal,
   type VolumeUserContainer,
 } from "@nearzero/shared";
+import { startProblem } from "../access/ours.ts";
 import type { CommandContext } from "../commands.ts";
 import type { DockerClient } from "../docker/client.ts";
 import {
@@ -251,13 +253,17 @@ async function stopContainers(
 
 /** Starts the containers again; every one is tried, and failures are reported together. */
 async function startContainers(
-  docker: DockerClient,
+  context: CommandContext,
   ids: string[],
   out: (text: string) => void,
 ): Promise<string | null> {
+  const { docker } = context;
   const problems: string[] = [];
   for (const id of ids) {
     try {
+      // Looked at again: something may have changed in its folders while it was down (spec 65.4).
+      const refused = context.access === "apps" ? await startProblem(id, context) : null;
+      if (refused) throw new Error(serverAccessRefusal(refused, context.containerized));
       await docker.startContainer(id);
       const details = await docker.findContainer(id);
       out(`Started ${details?.Name.replace(/^\//, "") ?? id} again\n`);
@@ -296,6 +302,8 @@ export async function startLeftStopped(
   docker: DockerClient,
   workDirectory: string,
   log: { warn(message: string, fields?: Record<string, unknown>): void },
+  /** Why one mustn't start, on a server that only lets Nearzero manage apps. */
+  refused: (id: string) => Promise<string | null> = async () => null,
 ): Promise<string[]> {
   const directory = stoppedLedgerDirectory(workDirectory);
   const names = await readdir(directory).catch(() => [] as string[]);
@@ -313,6 +321,8 @@ export async function startLeftStopped(
       try {
         const details = await docker.findContainer(id);
         if (!details || details.State.Running) continue;
+        const problem = await refused(id);
+        if (problem) throw new Error(problem);
         await docker.startContainer(id);
         started.push(id);
       } catch (error) {
@@ -367,7 +377,7 @@ export function usersOf(
  * work folder, so a runner stopped in between starts them at its next start (C2-02).
  */
 async function whileStopped<T>(
-  docker: DockerClient,
+  context: CommandContext,
   ids: string[],
   out: (text: string) => void,
   work: (stopped: string[]) => Promise<T>,
@@ -377,12 +387,12 @@ async function whileStopped<T>(
   let failure: unknown = null;
   let result: T | undefined;
   try {
-    await stopContainers(docker, ids, out, stopped, (now) => writeLedger(ledger, now));
+    await stopContainers(context.docker, ids, out, stopped, (now) => writeLedger(ledger, now));
     result = await work(stopped);
   } catch (error) {
     failure = error;
   }
-  const problem = await startContainers(docker, stopped, out);
+  const problem = await startContainers(context, stopped, out);
   await rm(ledger, { force: true }).catch(() => {});
   if (failure) {
     if (problem) out(`${problem}\n`);
@@ -420,6 +430,7 @@ const FORMAT_WORDS: Record<BackupFormat, string> = {
  * once the snapshot has loaded.
  */
 async function restoreSnapshot(
+  context: CommandContext,
   helpers: HelperContext,
   image: string,
   target: Awaited<ReturnType<typeof databaseTarget>>,
@@ -449,7 +460,7 @@ async function restoreSnapshot(
       : "Redis isn't running, so it stays off. Start it to use the restored data.\n",
   );
   await whileStopped(
-    docker,
+    context,
     (await users()).map((user) => user.id),
     helpers.out,
     async () => {
@@ -513,7 +524,7 @@ async function restoreDatabase(
       }
       const unpacked = measured(checked?.stdout ?? "")?.bytes ?? 0;
       const ledger = ledgerFile(context.workDirectory, params.runId);
-      await restoreSnapshot(helpers, image, target, params, unpacked, scratch, ledger);
+      await restoreSnapshot(context, helpers, image, target, params, unpacked, scratch, ledger);
       return { bytes: size, format };
     }
     if (format === "tar") {
@@ -527,7 +538,7 @@ async function restoreDatabase(
       const users = usersOf(docker, volume, [target.details.Id]);
       helpers.out("Stopping the database while its data folder is replaced.\n");
       await whileStopped(
-        docker,
+        context,
         (await users()).map((user) => user.id),
         helpers.out,
         () =>
@@ -694,7 +705,7 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
         await guardVolume(docker, volume);
         helpers.out("Stopping the database while its data folder is copied.\n");
         await whileStopped(
-          docker,
+          context,
           [target.details.Id],
           helpers.out,
           () => steps(helpers, [archiveStep(image, volume, scratch)]),
@@ -757,7 +768,7 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
     try {
       // The service starts again whether the copy worked or not (spec 17.3).
       const stopped = await whileStopped(
-        docker,
+        context,
         params.stop,
         helpers.out,
         async (ids) => {
@@ -812,7 +823,7 @@ export const backupHandlers: { [K in BackupCommandKind]: Handler<K> } = {
       // Downloading took a while: the containers that use it now are the ones to stop.
       const users = await volumeUsers();
       const restarted = await whileStopped(
-        docker,
+        context,
         users.map((user) => user.id),
         helpers.out,
         async (stopped) => {

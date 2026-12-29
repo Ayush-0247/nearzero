@@ -130,6 +130,7 @@ export interface ContainerDetails {
     VolumesFrom?: string[] | null;
     Devices?: unknown[] | null;
     DeviceCgroupRules?: string[] | null;
+    DeviceRequests?: unknown[] | null;
   };
   Mounts: { Type: string; Source: string; Destination: string; Name?: string; RW?: boolean }[];
   NetworkSettings: { Networks: Record<string, { IPAddress: string; Aliases: string[] | null }> };

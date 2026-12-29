@@ -12,6 +12,7 @@ import {
 } from "@nearzero/shared";
 import type { CommandContext } from "../commands.ts";
 import { type DockerClient, DockerError } from "../docker/client.ts";
+import { findSelf } from "../docker/self.ts";
 import { createTar } from "../docker/tar.ts";
 import { ACME_STORE_PATH, firstTarFile } from "../domains/acme.ts";
 
@@ -299,13 +300,8 @@ export async function startStackFromFiles(
   if (outside) await allowedEnvFile(outside, params, context);
   let argv = ["docker", ...compose];
   if (context.containerized) {
-    const self = await docker
-      .json<{ Config?: { Image?: string } }>(
-        "GET",
-        `/containers/${encodeURIComponent(process.env.HOSTNAME ?? "")}/json`,
-      )
-      .catch(() => null);
-    const image = self?.Config?.Image;
+    const self = await findSelf(docker).catch(() => null);
+    const image = self?.Config.Image;
     if (!image)
       throw new Error("The runner couldn't tell its own image to run Docker Compose with.");
     argv = [

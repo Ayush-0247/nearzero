@@ -13,7 +13,7 @@ import {
   type UninstallCommandKind,
 } from "@nearzero/shared";
 import { outsideTheService, outsideUnit, serviceIsLimited } from "../access/service.ts";
-import { BUILD_CACHE_FILE, readBuildCacheRecord } from "../builds/build-cache.ts";
+import { BUILD_CACHE_FILE, readBuildCacheRecord, removeBuildCache } from "../builds/build-cache.ts";
 import { PULLED_IMAGES_FILE } from "../builds/pulled-images.ts";
 import { type CommandContext, CommandError } from "../commands.ts";
 import { DockerError } from "../docker/client.ts";
@@ -407,19 +407,9 @@ export async function uninstallServer(
     }
   }
 
-  // The build cache its builds made. A record another one builds on goes after it, so a few
-  // rounds; a record something still uses stays.
-  let left = cache;
-  for (let round = 0; round < 5 && left.length > 0; round++) {
-    const present = new Set(await docker.buildCacheIds().catch(() => left));
-    left = left.filter((id) => present.has(id));
-    const before = left.length;
-    for (const id of left) await docker.pruneBuildCacheRecord(id).catch(() => {});
-    const after = new Set(await docker.buildCacheIds().catch(() => left));
-    removed.buildCache += left.filter((id) => !after.has(id)).length;
-    left = left.filter((id) => after.has(id));
-    if (left.length === before) break;
-  }
+  // The build cache its builds made. A record something still uses stays.
+  const { removed: cleared, left } = await removeBuildCache(docker, cache);
+  removed.buildCache = cleared;
   if (left.length > 0) {
     kept.push(
       `${left.length} build cache record${left.length === 1 ? "" : "s"} that another build still uses`,

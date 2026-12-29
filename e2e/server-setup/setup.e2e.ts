@@ -1045,6 +1045,30 @@ describe("(a) a cloud image that refuses root", () => {
     expect((await deleteService(app.id, "narrow")).state).toBe("succeeded");
     expect(await UBUNTU.must("ufw status")).not.toContain("9000/udp");
 
+    // A cleanup leaves another person's unused image and the cache of their build.
+    await UBUNTU.must(
+      "printf 'FROM nginx:alpine\\nRUN echo theirs > /theirs\\n' | docker build -t theirs/app:1 - 2>&1",
+    );
+    const caches = async () =>
+      (await UBUNTU.must("docker buildx du --format '{{.ID}}' 2>/dev/null || true")).trim();
+    const theirCache = await caches();
+    const cleaned = await owner.post(`/servers/${id}/docker-cleanup/run`, {});
+    if (cleaned.status !== 202) throw new Error(JSON.stringify(cleaned.body));
+    const earlier = cleaned.body.cleanup.last?.at ?? null;
+    const cleanup = await eventually(
+      "the cleanup",
+      async () => {
+        const view = (await owner.get(`/servers/${id}/docker-cleanup`)).body.cleanup;
+        return !view.running && (view.last?.at ?? null) !== earlier ? view : null;
+      },
+      300_000,
+    );
+    expect(cleanup.last.error).toBeNull();
+    expect(await UBUNTU.must("docker image inspect --format ok theirs/app:1")).toContain("ok");
+    expect(await caches()).toBe(theirCache);
+    expect(await curl(UBUNTU, "nginx.test.localhost")).toContain("Welcome to nginx!");
+    await UBUNTU.must("docker image rm theirs/app:1");
+
     // Nearzero's own work on the server runs outside those limits: the updates' check…
     const asked = await owner.post(`/servers/${id}/security-updates/check`, {});
     if (asked.status !== 202) throw new Error(JSON.stringify(asked.body));

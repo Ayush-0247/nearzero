@@ -1,15 +1,19 @@
+import { lstat } from "node:fs/promises";
 import { posix } from "node:path";
 import { NEARZERO_LABELS, PRIVATE_NETWORK } from "@nearzero/shared";
 import { resolvePath } from "../sources/links.ts";
 import {
+  containerNameProblem,
   containerProblem,
   type FolderMount,
   imagesProblem,
   isClockFile,
+  isImageName,
   isUnder,
   keepsProtections,
   networkProblem,
   type Place,
+  readsLikeAnId,
   riskyCapabilities,
   serverFolderOf,
   volumeProblem,
@@ -28,6 +32,8 @@ type Settings = Record<string, unknown>;
 export interface StackPlaces {
   /** The private copy of the stack's files, where Compose reads. */
   root: string;
+  /** Where in it Compose and the builder run: what isn't an absolute path starts from here. */
+  directory: string;
   /** What `root` is in the stack's folder: "repo" for a repository, "" for a pasted file. */
   prefix: string;
   /** The stack's folder as the Docker Engine sees it. */
@@ -70,9 +76,23 @@ const RUNTIMES = new Set(["", "runc", "nvidia", "runsc", "kata", "kata-runtime"]
 
 const isRemote = (value: string) =>
   /^(https?|ssh|git):\/\/[^/]/i.test(value) ||
-  /^(docker-image|target|service):/i.test(value) ||
   value.startsWith("github.com/") ||
   /^git@[^\s/:]+:/.test(value);
+
+/** A context that is an image, or another target or service of the same build. */
+const isOtherBuild = (value: string) => {
+  const name = /^(?:docker-image:\/\/|target:|service:)(.*)$/.exec(value)?.[1];
+  return name !== undefined && isImageName(name);
+};
+
+/** Where a build may keep its cache: everywhere but a folder of the server. */
+const CACHES = new Set(["registry", "inline", "gha", "s3", "azblob"]);
+
+/** How a secret is called that only a build gets, beside the one of the same file for containers. */
+const BUILD_SECRET = "nearzero-build-";
+
+/** What the builder reads as a list of its own, `type=…,src=…`, from a name or a path in it. */
+const ADDS_FIELDS = /[,"'\r\n]/;
 
 /** `path` within `folder`, relative to it, or null when it is somewhere else. */
 function within(folder: string, path: string): string | null {
@@ -129,6 +149,67 @@ export async function envFilesProblem(
   return null;
 }
 
+/**
+ * The first text in a build's settings that Docker's builder would work out once more: it reads
+ * `${…}` and `%{…}` in them as expressions, so what was checked wouldn't be what is used. Compose
+ * itself takes care of the arguments and an inline Dockerfile, which are only given to the build.
+ */
+function workedOutLater(value: unknown, top = true): string | null {
+  if (typeof value === "string") return /[$%]\{/.test(value) ? value : null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = workedOutLater(item, false);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  for (const [key, item] of Object.entries(object(value))) {
+    if (top && (key === "args" || key === "dockerfile_inline")) continue;
+    const found = workedOutLater(key, false) ?? workedOutLater(item, false);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * Whether an address of another machine is that and nothing else. The builder looks for a folder
+ * of the same name first, so a stack with a folder called `https:` could make one lead anywhere.
+ */
+async function isOnlyRemote(places: StackPlaces, address: string): Promise<boolean> {
+  const parts = address.split("/");
+  if (parts.includes("..")) return false;
+  for (const folder of new Set([places.directory, places.root])) {
+    if (await lstat(posix.join(folder, parts[0] as string)).catch(() => null)) return false;
+  }
+  return true;
+}
+
+async function dockerfileProblem(
+  context: string,
+  dockerfile: string,
+  places: StackPlaces,
+): Promise<boolean> {
+  if (!isRemote(context)) {
+    const file = posix.isAbsolute(dockerfile) ? dockerfile : posix.join(context, dockerfile);
+    return !(await mayRead(places, file));
+  }
+  // A file of the repository the builder fetches, unless one here has the same name.
+  if (posix.isAbsolute(dockerfile) || dockerfile.split("/").includes("..")) return true;
+  const here = posix.join(places.directory, dockerfile);
+  return (await lstat(here).catch(() => null)) !== null && !(await mayRead(places, here));
+}
+
+/** `type=registry,ref=…`, or only the image's name. Anything unclear isn't a cache we know. */
+function keepsCacheAway(entry: string): boolean {
+  if (!entry.includes("=")) return isImageName(entry);
+  if (/["'\r\n]/.test(entry)) return false;
+  const types = entry.split(",").flatMap((field) => {
+    const [key, ...rest] = field.split("=");
+    return (key as string).trim().toLowerCase() === "type" ? [rest.join("=").trim()] : [];
+  });
+  return types.length === 1 && CACHES.has(types[0] as string);
+}
+
 async function buildProblem(
   name: string,
   value: unknown,
@@ -136,20 +217,27 @@ async function buildProblem(
   places: StackPlaces,
 ): Promise<string | null> {
   const build = object(value);
+  const later = workedOutLater(build);
+  if (later !== null) {
+    return `build ${name} with "${later.slice(0, 120)}", which Docker's builder would read as an expression`;
+  }
+  const context = String(build.context ?? "");
   const contexts: [string, unknown][] = [
     ["", build.context],
     ...Object.entries(object(build.additional_contexts)),
   ];
-  for (const [, context] of contexts) {
-    if (typeof context !== "string" || isRemote(context)) continue;
-    if (!(await mayRead(places, context))) return `build ${name} from the server's ${context}`;
+  for (const [key, from] of contexts) {
+    if (typeof from !== "string") continue;
+    if (key !== "" && !isImageName(key)) return `build ${name} with a context named ${key}`;
+    if (key !== "" && isOtherBuild(from)) continue;
+    const fine = isRemote(from) ? await isOnlyRemote(places, from) : await mayRead(places, from);
+    if (!fine) return `build ${name} from the server's ${from}`;
   }
-  const context = String(build.context ?? "");
-  if (typeof build.dockerfile === "string" && !isRemote(context)) {
-    const file = posix.isAbsolute(build.dockerfile)
-      ? build.dockerfile
-      : posix.join(context, build.dockerfile);
-    if (!(await mayRead(places, file))) return `build ${name} from the server's ${file}`;
+  if (
+    typeof build.dockerfile === "string" &&
+    (await dockerfileProblem(context, build.dockerfile, places))
+  ) {
+    return `build ${name} from the server's ${build.dockerfile}`;
   }
   if (isOn(build.privileged) || list(build.entitlements).length > 0) {
     return `build ${name} with extra rights on the server`;
@@ -157,18 +245,25 @@ async function buildProblem(
   if (String(build.network ?? "") === "host") return `build ${name} on the server's own network`;
   if (list(build.ssh).length > 0) return `build ${name} with the server's SSH keys`;
   for (const cache of [...list(build.cache_from), ...list(build.cache_to)]) {
-    if (/(^|,)\s*type\s*=\s*local\b/i.test(String(cache))) {
-      return `build ${name} with a cache in a folder of the server`;
+    if (!keepsCacheAway(String(cache))) {
+      return `build ${name} with the cache ${String(cache)}, which can be a folder of the server`;
     }
   }
   // A build reads a secret's file itself, so it gets the private copy's, under a name of its own.
   const secrets = object(model.secrets);
+  for (const entry of list(build.secrets)) {
+    const given = typeof entry === "string" ? { source: entry } : object(entry);
+    const secret = object(secrets[String(given.source ?? "")]);
+    const texts = [given.source, given.target, secret.file, secret.environment];
+    const unclear = texts.find((text) => text !== undefined && ADDS_FIELDS.test(String(text)));
+    if (unclear !== undefined) return `build ${name} with a secret named ${String(unclear)}`;
+  }
   build.secrets = list(build.secrets).map((entry) => {
     const given: Settings = typeof entry === "string" ? { source: entry } : { ...object(entry) };
     const source = String(given.source ?? "");
     const secret = object(secrets[source]);
     if (typeof secret.file !== "string") return given;
-    const own = `nearzero-build-${source}`;
+    const own = `${BUILD_SECRET}${source}`;
     secrets[own] ??= { ...secret, name: own };
     return { ...given, source: own, target: given.target ?? source };
   });
@@ -181,6 +276,10 @@ function serviceProblem(name: string, service: Settings): string | null {
   if (isOn(service.privileged)) return `run ${name} in privileged mode`;
   if (service.provider !== undefined) return `run a program on the server for ${name}`;
   if (isOn(service.use_api_socket)) return `give ${name} the server's Docker`;
+  if (service.container_name !== undefined) {
+    const taken = containerNameProblem(String(service.container_name));
+    if (taken) return taken;
+  }
   for (const [key, what] of [
     ["network_mode", "network"],
     ["pid", "processes"],
@@ -196,7 +295,12 @@ function serviceProblem(name: string, service: Settings): string | null {
   if (service.cgroup_parent) return `put ${name} in a process group of the server`;
   const added = riskyCapabilities(list(service.cap_add).map(String));
   if (added.length > 0) return `give ${name} extra rights on the server (${added.join(", ")})`;
-  if (list(service.devices).length > 0 || list(service.device_cgroup_rules).length > 0) {
+  const reserved = object(object(object(service.deploy).resources).reservations);
+  if (
+    [service.devices, service.device_cgroup_rules, service.gpus, reserved.devices].some(
+      (devices) => list(devices).length > 0,
+    )
+  ) {
     return `give ${name} the server's devices`;
   }
   const weaker = list(service.security_opt)
@@ -216,9 +320,14 @@ function serviceProblem(name: string, service: Settings): string | null {
     if (isOn(object(hook).privileged)) return `run a command in ${name} in privileged mode`;
   }
   const options = Object.values(object(object(service.logging).options)).map(String);
-  if (options.some((option) => /^unix/i.test(option))) {
-    return `send the logs of ${name} into a socket of the server`;
+  if (options.some((option) => /^\s*(unix|\/)/i.test(option))) {
+    return `send the logs of ${name} to a file or socket of the server`;
   }
+  // Runtimes read their own settings from these, some of them about the server.
+  const note = Object.keys(object(service.annotations)).find(
+    (key) => !key.startsWith("org.opencontainers."),
+  );
+  if (note) return `start ${name} with the annotation ${note}`;
   const labels = object(service.labels);
   if (labels[NEARZERO_LABELS.component] !== undefined)
     return `make ${name} pass for one of its own containers`;
@@ -244,6 +353,8 @@ export async function checkStack(
   if (Object.keys(object(model.models)).length > 0) return answer("run models on the server");
   const early = await envFilesProblem(model, places);
   if (early) return answer(early);
+  const kept = Object.keys(object(model.secrets)).find((key) => key.startsWith(BUILD_SECRET));
+  if (kept) return answer(`use a secret named ${kept}, a name it keeps for builds`);
 
   const declared = object(model.volumes);
   for (const [key, value] of Object.entries(declared)) {
@@ -264,10 +375,17 @@ export async function checkStack(
     if (!["", "bridge"].includes(String(network.driver ?? ""))) {
       return answer(`make the network ${name} with the driver ${String(network.driver)}`);
     }
+    const addresses = String(object(network.ipam).driver ?? "");
+    if (!["", "default"].includes(addresses)) {
+      return answer(`make the network ${name} with the address driver ${addresses}`);
+    }
     const option = Object.keys(object(network.driver_opts)).find(
       (item) => !NETWORK_OPTIONS.has(item),
     );
     if (option) return answer(`make the network ${name} with the option ${option}`);
+    if (readsLikeAnId(name)) {
+      return answer(`make the network ${name}, which reads like another network's id`);
+    }
     if (name !== PRIVATE_NETWORK) {
       const problem = await networkProblem(name, place);
       if (problem) return answer(problem);
@@ -332,7 +450,7 @@ export async function checkStack(
       const item = object(value);
       if (isOn(item.external)) return answer(`use ${key}, which is kept outside the stack`);
       if (typeof item.file !== "string") continue;
-      if (kind === "secrets" && key.startsWith("nearzero-build-")) {
+      if (kind === "secrets" && key.startsWith(BUILD_SECRET)) {
         if (!(await mayRead(places, item.file))) {
           return answer(`read the server's ${item.file} for a build`);
         }

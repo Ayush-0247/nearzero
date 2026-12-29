@@ -98,8 +98,22 @@ export function redact(text: string, secrets: readonly string[]): string {
   return redactor.push(text) + redactor.flush();
 }
 
+/**
+ * Docker's builder asks git about the folder it builds, in that folder. Git takes an ordinary
+ * folder with the right files in it for a repository and does what that repository's settings
+ * say, which includes starting programs: code that is only being built would run on the server.
+ * The builder doesn't ask, and git takes no such folder for a repository.
+ */
+const NO_GIT_SETTINGS_FROM_SOURCES = {
+  BUILDX_GIT_INFO: "false",
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "safe.bareRepository",
+  GIT_CONFIG_VALUE_0: "explicit",
+};
+
 function baseEnvironment(): Record<string, string> {
   return {
+    ...NO_GIT_SETTINGS_FROM_SOURCES,
     PATH: process.env.PATH ?? "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
     HOME: process.env.HOME ?? "/root",
     LANG: "C.UTF-8",

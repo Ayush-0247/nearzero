@@ -229,7 +229,55 @@ const ATTACKS: Record<string, string> = {
   ),
   "a build with extra rights": service("    build: {context: ., privileged: true}\n"),
   "a build on the server's network": service("    build: {context: ., network: host}\n"),
+  "a build cache on the server, in quotes": service(
+    `    build: {context: ., cache_to: ['"type=local",dest=OUT']}\n`,
+  ),
+  "a build cache on the server, after another": service(
+    "    build: {context: ., cache_from: ['type=registry,ref=a/b,type=local,src=OUT']}\n",
+  ),
+  "a build folder that looks like an address": service(
+    "    build: {context: 'https://x/../../../../../../server'}\n",
+  ),
+  "a build folder that looks like a repository": service(
+    "    build: {context: 'github.com/../../../../../server'}\n",
+  ),
+  "a second build folder that looks like a target": service(
+    "    build: {context: ., additional_contexts: {other: 'target:x/../../../../../server'}}\n",
+  ),
+  "a Dockerfile of the server for a repository elsewhere": service(
+    "    build: {context: 'https://example.com/a.git', dockerfile: OUT/Dockerfile}\n",
+  ),
+  "a Dockerfile that climbs out of a repository elsewhere": service(
+    "    build: {context: 'https://example.com/a.git', dockerfile: ../../../../../server/Dockerfile}\n",
+  ),
+  "a build folder that is worked out later": service(
+    `    build: {context: './$$` + `{join("/",["..","..",".."])}'}\n`,
+  ),
+  "a Dockerfile that is worked out later": service(
+    `    build: {context: ., dockerfile: '%{ if true }OUT/Dockerfile%{ endif }'}\n`,
+  ),
+  "an image name that is worked out later": service(
+    `    build: {context: ., tags: ['nearzero/a$$` + `{"x"}']}\n`,
+  ),
+  "a build secret with a path in its name": `${service("    build: {context: ., secrets: [{source: c, target: 'c,src=OUT/secret'}]}\n")}secrets: {c: {file: ./own.yml}}\n`,
+  "a build secret with a path in its file's name": `${service("    build: {context: ., secrets: [c]}\n")}secrets: {c: {file: './a,src=OUT/secret'}}\n`,
+  "a build secret with a path in its variable": `${service("    build: {context: ., secrets: [c]}\n")}secrets: {c: {environment: 'A,src=OUT/secret'}}\n`,
+  "a secret by the name of a build's": `${service("    secrets: [nearzero-build-c]\n")}secrets: {nearzero-build-c: {file: ./own.yml}}\n`,
   "an image Nearzero runs": service("    build: .\n").replace("nginx", "traefik:v3.7.18"),
+  "an image a builder runs": service("    build: .\n").replace("nginx", "heroku/builder:24"),
+  "an image a builder runs, by its long name": service(
+    "    build: {context: ., tags: ['docker.io/paketobuildpacks/builder-jammy-full']}\n",
+  ),
+  "Nearzero's own builder": service("    build: .\n").replace("nginx", "nearzero/buildkit:v0.34.1"),
+  "the name of Nearzero's router": service("    container_name: nearzero-router\n"),
+  "a name like a container's id": service("    container_name: 0123456789ab\n"),
+  "a network with a name like an id": `${service("    networks: [n]\n")}networks: {n: {name: 0123456789ab}}\n`,
+  "a note to the runtime": service(
+    "    annotations: {io.katacontainers.config.hypervisor.path: OUT/run}\n",
+  ),
+  "logs by a file of the server": service(
+    "    logging: {driver: splunk, options: {splunk-capath: OUT/secret}}\n",
+  ),
   "an image another program runs": service("    build: {context: ., tags: ['other/app']}\n"),
   "privileged mode": service("    privileged: true\n"),
   "privileged mode in a variable": service("    privileged: $" + "{ON}\n"),
@@ -255,6 +303,11 @@ const ATTACKS: Record<string, string> = {
   "another container's variables": service("    external_links: ['other:o']\n"),
   "a runtime of its own": service("    runtime: sysbox-runc\n"),
   "Docker's own socket by a setting": service("    use_api_socket: true\n"),
+  "every graphics card": service("    gpus: all\n"),
+  "a device by a reservation": service(
+    "    deploy: {resources: {reservations: {devices: [{capabilities: [gpu], driver: cdi, device_ids: ['example.com/dev=0']}]}}}\n",
+  ),
+  "an address driver of its own": `${service("")}networks: {default: {ipam: {driver: plugin}}}\n`,
   "a program on the server": "services: {web: {provider: {type: OUT/run}}}\n",
   "a command with extra rights": service("    post_start: [{command: id, privileged: true}]\n"),
   "logs into a socket": service(
@@ -415,6 +468,54 @@ describe.skipIf(!available && !process.env.CI)("stacks that stay with their own"
     expect(got.secrets.token?.file).toBe(join(stack, "repo", "site", "conf", "token"));
     expect(got.configs.settings?.content).toBe("cost $5");
     expect(web.labels).toMatchObject({ team: "shop" });
+  });
+
+  test("the usual ways to build an image still work", async () => {
+    await mkdir(join(source, "docker"), { recursive: true });
+    await writeFile(join(source, "docker", "web.Dockerfile"), "FROM scratch\n");
+    for (const build of [
+      "{context: ., dockerfile: docker/web.Dockerfile, target: run}",
+      "{context: ./docker, args: {A: 'x$" + "{X}', B: '%{b}'}}",
+      "{context: ., dockerfile_inline: 'FROM scratch\\nENV A=$$" + "{B}'}",
+      "{context: 'https://github.com/example/app.git#main:web'}",
+      "{context: 'git@github.com:example/app.git', dockerfile: docker/other.Dockerfile}",
+      "{context: ., additional_contexts: {base: 'docker-image://node:24-alpine', more: ./docker}}",
+      "{context: ., cache_from: [example/app, 'type=registry,ref=ghcr.io/example/app:cache']}",
+      "{context: ., cache_to: ['type=inline'], tags: ['example/app:1', 'ghcr.io/example/app']}",
+      "{context: ., secrets: [{source: token, target: NPM_TOKEN}]}",
+    ]) {
+      const file = `${service(`    build: ${build}\n`).replace("nginx", "example/web:1")}secrets: {token: {environment: X}}\n`;
+      expect(
+        Object.keys(await model(await deploy(file, { directory: "repo", env: "X=1\n" }))),
+      ).toContain("services");
+    }
+  });
+
+  test("limits, copies and addresses of its own are fine", async () => {
+    const file = `${service("    deploy: {replicas: 2, resources: {limits: {cpus: '0.5', memory: 128M}, reservations: {memory: 64M}}}\n")}networks: {default: {ipam: {driver: default, config: [{subnet: 172.29.9.0/24}]}}}\n`;
+    expect(Object.keys(await model(await deploy(file)))).toContain("services");
+  });
+
+  test("a container may be called db, which only looks like the start of an id", async () => {
+    for (const name of ["db", "cafe", "shop-db", "web"]) {
+      const file = service(`    container_name: ${name}\n`);
+      expect(Object.keys(await model(await deploy(file)))).toContain("services");
+    }
+  });
+
+  test("no variable of the stack reaches Compose's own settings", async () => {
+    const answer = await deploy(service("    environment: {A: '$" + "{COMPOSE_PROFILES}'}\n"), {
+      env: "COMPOSE_PROFILES=x\nLD_PRELOAD=/x.so\n",
+    });
+    if (!("deploy" in answer)) throw new Error("refused");
+    const files = answer.deploy.argv.flatMap((part, index, all) =>
+      part === "--env-file" ? [all[index + 1] as string] : [],
+    );
+    expect(files).toHaveLength(1);
+    expect(await readFile(files[0] as string, "utf8")).toBe("");
+    expect((await model(answer)) as object).toMatchObject({
+      services: { web: { environment: { A: "x" } } },
+    });
   });
 
   test("the file that was checked is the one that runs, and Compose reads it the same", async () => {

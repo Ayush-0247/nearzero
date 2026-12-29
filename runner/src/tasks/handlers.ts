@@ -1,4 +1,3 @@
-import { hostname } from "node:os";
 import {
   NEARZERO_LABELS,
   type ParsedCommandParams,
@@ -11,6 +10,7 @@ import { outsideUnit } from "../access/service.ts";
 import { type CommandContext, CommandError } from "../commands.ts";
 import type { DockerClient } from "../docker/client.ts";
 import { demuxDockerStream } from "../docker/demux.ts";
+import { findSelf } from "../docker/self.ts";
 import type { RunnerStream } from "../streams/stream.ts";
 import { hostHelperConfig } from "./host-helper.ts";
 import { KILL_AFTER_MS, type ShellOutcome, startShell } from "./process.ts";
@@ -175,7 +175,7 @@ let ownImage: string | null = null;
 /** The image this runner runs from (its own container's), which has nsenter (BusyBox). */
 async function runnerImage(docker: DockerClient): Promise<string> {
   if (ownImage) return ownImage;
-  const self = await docker.findContainer(process.env.HOSTNAME ?? hostname()).catch(() => null);
+  const self = await findSelf(docker).catch(() => null);
   const image = self?.Image || self?.Config.Image;
   if (!image) {
     throw new CommandError(

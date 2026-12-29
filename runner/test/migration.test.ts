@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mergeRouterStores } from "../src/migration/handlers.ts";
 
 /**
@@ -373,6 +373,15 @@ describe('0.1.x workloads never include 1.0\'s own (spec 29.5 "Finalize")', () =
 });
 
 describe("a moved stack's 0.1.x copy comes back from its own files (spec 29.5)", () => {
+  const SELF = "0123456789ab";
+  const before = process.env.HOSTNAME;
+  beforeAll(() => {
+    process.env.HOSTNAME = SELF;
+  });
+  afterAll(() => {
+    if (before === undefined) delete process.env.HOSTNAME;
+    else process.env.HOSTNAME = before;
+  });
   const params = {
     action: "start" as const,
     kind: "compose-project" as const,
@@ -400,7 +409,10 @@ describe("a moved stack's 0.1.x copy comes back from its own files (spec 29.5)",
         removeContainer: async (id: string) => {
           removed.push(id);
         },
-        json: async () => ({ Config: { Image: "ghcr.io/nearzerohq/nearzero:1.0.0" } }),
+        findContainer: async () => ({
+          Id: SELF.padEnd(64, "0"),
+          Config: { Image: "ghcr.io/nearzerohq/nearzero:1.0.0" },
+        }),
       },
     };
     const run = async (spec: { argv: string[]; cwd?: string }) => {
@@ -498,7 +510,7 @@ describe("a moved stack's 0.1.x copy comes back from its own files (spec 29.5)",
       expect(ok.ran[0]?.argv).toEqual(expect.arrayContaining(["--env-file", env]));
       // Under a data volume's folder on this server.
       const volume = fake(false);
-      (volume.context.docker as { json: unknown }).json = async () => ({ Mountpoint: root });
+      (volume.context.docker as { json?: unknown }).json = async () => ({ Mountpoint: root });
       await startStackFromFiles(
         { ...params, envFile: env, dataVolumes: ["nearzero_data"] },
         volume.context as never,

@@ -69,6 +69,18 @@ export async function linkStaysInside(root: string, path: string): Promise<boole
   return destination !== null && isInside(root, destination);
 }
 
+/** The first part of `path` below `root` that is a link, as a path below `root`, or null. */
+export async function firstLink(root: string, path: string): Promise<string | null> {
+  let at = "";
+  for (const part of path.split("/").filter(Boolean)) {
+    at = posix.join(at, part);
+    const info = await lstat(join(root, at)).catch(() => null);
+    if (!info) return null;
+    if (info.isSymbolicLink()) return at;
+  }
+  return null;
+}
+
 /**
  * Removes every link under `root` that leads outside it (or whose end can't be told), and
  * answers their paths relative to `root`. Repeats until nothing changes, since removing one

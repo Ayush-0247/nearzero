@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createWriteStream } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rm, statfs } from "node:fs/promises";
-import { hostname } from "node:os";
+import { lstat, mkdir, readdir, rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -26,12 +25,14 @@ import {
 import type { CommandContext } from "../commands.ts";
 import {
   engineView,
+  readInside,
   realFolders,
   removeTree,
   stackFolder,
   writeInside,
 } from "../compose/folder.ts";
 import { type DockerClient, DockerError } from "../docker/client.ts";
+import { findSelf } from "../docker/self.ts";
 
 /**
  * Copying a service's data to another server through the control plane (spec 55.3). A volume or
@@ -114,7 +115,7 @@ async function sizeFromContainer(
 ): Promise<number | null> {
   if (signal.aborted) return null;
   const { docker } = context;
-  const self = await docker.findContainer(process.env.HOSTNAME ?? hostname());
+  const self = await findSelf(docker);
   if (!self) return null;
   const id = await docker.createContainer(`nearzero-measure-${crypto.randomUUID().slice(0, 12)}`, {
     Image: self.Image,
@@ -188,9 +189,11 @@ async function freeBytes(context: CommandContext): Promise<number | null> {
   return known.length > 0 ? Math.min(...known) : null;
 }
 
+/** The move a stack's folder came with. What was copied could have a link in its place. */
 async function stackMark(folder: string): Promise<string | null> {
-  const text = await readFile(join(folder, STACK_MARK), "utf8").catch(() => null);
-  return text?.trim() || null;
+  const text = await readInside(folder, STACK_MARK, 1024).catch(() => null);
+  const id = text?.trim() ?? "";
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }
 
 const measure: Handler<"data.measure"> = async (params, context): Promise<DataMeasure> => {

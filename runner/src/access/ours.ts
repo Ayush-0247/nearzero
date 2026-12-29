@@ -1,13 +1,19 @@
-import { lstat } from "node:fs/promises";
 import { posix } from "node:path";
 import {
   BACKUP_TOOLS_IMAGE,
   NEARZERO_LABELS,
   PRIVATE_NETWORK,
   ROUTER_CERTIFICATES_VOLUME,
+  ROUTER_CONTAINER,
   STOPPED_CONTAINER_STATES,
 } from "@nearzero/shared";
-import { BUILDKIT_VOLUME } from "../../tools/pins.ts";
+import {
+  BUILDKIT_CONTAINER,
+  BUILDKIT_IMAGE,
+  BUILDKIT_OWN_TAG,
+  BUILDKIT_VOLUME,
+} from "../../tools/pins.ts";
+import { BUILDER_OVERRIDES } from "../builds/overrides.ts";
 import { engineView } from "../compose/folder.ts";
 import { DEFAULT_ROUTER_IMAGE } from "../config.ts";
 import {
@@ -16,7 +22,10 @@ import {
   type DockerClient,
   DockerError,
 } from "../docker/client.ts";
+import { DNS_CONTAINER } from "../domains/dns-server.ts";
 import { DEFAULT_DNS_IMAGE } from "../domains/runtime.ts";
+import { UDP_HOLDER_CONTAINER } from "../router/udp-port.ts";
+import { firstLink } from "../sources/links.ts";
 import { ownNames } from "./record.ts";
 import { ranBeforeRestart } from "./running.ts";
 
@@ -104,6 +113,42 @@ function isComponent(item: Labelled): boolean {
   return Boolean(item.labels?.[NEARZERO_LABELS.component]);
 }
 
+/** The containers Nearzero keeps under a name of its own and finds by it again. */
+const RESERVED_CONTAINERS: ReadonlySet<string> = new Set([
+  "nearzero-control",
+  "nearzero-runner",
+  "nearzero1-postgres",
+  DNS_CONTAINER,
+  ROUTER_CONTAINER,
+  UDP_HOLDER_CONTAINER,
+  BUILDKIT_CONTAINER,
+]);
+
+/** Docker finds things by the start of their id as well, so a name mustn't read like one. */
+export function readsLikeAnId(name: string): boolean {
+  return /^[0-9a-f]+$/.test(name);
+}
+
+/** Why an app's container can't have this name, or null when it can. */
+export function containerNameProblem(name: string): string | null {
+  if (RESERVED_CONTAINERS.has(name)) return `make a container named ${name}, which is its own`;
+  // Twelve characters and more are how Docker shortens an id; `db` is only a name.
+  if (readsLikeAnId(name) && name.length >= 12) {
+    return `make a container named ${name}, which reads like another container's id`;
+  }
+  return null;
+}
+
+/**
+ * Whether this could mean another container a moment later: a few characters are a container's
+ * name while it exists, and after that the start of any other one's id. What has been checked has
+ * to be what is used, so a command names a container by its whole id or by a name that can't be
+ * the start of one.
+ */
+export function mayMeanAnother(reference: string): boolean {
+  return readsLikeAnId(reference) && reference.length < 64;
+}
+
 /** Where the stacks' folders are, as the Docker Engine sees them. */
 export async function stacksFolder(place: Place): Promise<string> {
   return engineView(place.docker, place.containerized, `${place.workDirectory}/compose`);
@@ -128,7 +173,11 @@ export async function reachesServer(
     return "uses the server's own namespaces";
   }
   if (riskyCapabilities(host.CapAdd ?? []).length > 0) return "has extra rights on the server";
-  if ((host.Devices?.length ?? 0) > 0 || (host.DeviceCgroupRules?.length ?? 0) > 0) {
+  if (
+    (host.Devices?.length ?? 0) > 0 ||
+    (host.DeviceCgroupRules?.length ?? 0) > 0 ||
+    (host.DeviceRequests?.length ?? 0) > 0
+  ) {
     return "uses the server's devices";
   }
   if ((host.SecurityOpt ?? []).some((option) => !keepsProtections(option))) {
@@ -161,6 +210,7 @@ export async function containerProblem(
   what: "use" | "inside",
   place: Place,
 ): Promise<string | null> {
+  if (mayMeanAnother(id)) return `use a container by the start of its id, ${id}`;
   let details: ContainerDetails;
   try {
     details = await place.docker.inspectContainer(id);
@@ -175,23 +225,33 @@ export async function containerProblem(
   }
   if (!isNearzeros(item)) return `use ${name}, a container it didn't make`;
   if (what === "use") return null;
-  const reach = await reachesServer(details, place);
+  const reach = (await reachesServer(details, place)) ?? (await swapsFolders(details, place));
   return reach ? `run commands in ${name}, which ${reach}` : null;
 }
 
-export async function containersProblem(
-  ids: readonly string[],
-  what: "use" | "inside",
-  place: Place,
-): Promise<string | null> {
-  for (const id of ids) {
-    const problem = await containerProblem(id, what, place);
-    if (problem) return problem;
+/**
+ * Whether this container can put a link in the place of a folder that a container has mounted.
+ * Docker follows it when it starts that one again, by itself after a crash too.
+ */
+async function swapsFolders(details: ContainerDetails, place: Place): Promise<string | null> {
+  const writable = (details.Mounts ?? [])
+    .filter((mount) => mount.Type === "bind" && mount.RW !== false)
+    .map((mount) => posix.normalize(mount.Source))
+    .filter((source) => !isClockFile(source, true));
+  if (writable.length === 0) return null;
+  for (const mount of await mountsInside(place.docker, await stacksFolder(place))) {
+    if (writable.some((source) => source !== mount.source && isUnder(source, mount.source))) {
+      return `can swap a folder of ${mount.container} for the server's files`;
+    }
   }
   return null;
 }
 
-/** Whether a Compose project's name is free or Nearzero's: never another stack on the server. */
+/**
+ * Whether a Compose project's name is free or Nearzero's: never another stack on the server. Only
+ * the runner's own record says which are Nearzero's: a container takes labels from its image too,
+ * so one of an app's could name any stack there is.
+ */
 export async function projectProblem(project: string, place: Place): Promise<string | null> {
   const containers = await place.docker.listContainers({
     all: true,
@@ -200,11 +260,12 @@ export async function projectProblem(project: string, place: Place): Promise<str
   const other = containers.find(
     (item) => !isNearzeros({ labels: item.Labels }) || isComponent({ labels: item.Labels }),
   );
-  if (other) return `change the stack ${project}, which it didn't make`;
-  if (containers.length > 0) return null;
-  // Nothing runs under that name: a volume left by somebody else's stack still has it.
   const own = await ownNames(place.docker, place.workDirectory);
+  if (other || (containers.length > 0 && !own.projects.has(project))) {
+    return `change the stack ${project}, which it didn't make`;
+  }
   if (own.projects.has(project)) return null;
+  // Nothing runs under that name: a volume left by somebody else's stack still has it.
   const [left] = await place.docker.listVolumes([`${COMPOSE_PROJECT}=${project}`]);
   return left ? `take the volumes of the stack ${project}, which it didn't make` : null;
 }
@@ -218,10 +279,54 @@ export function plainImage(reference: string): string {
   return /:[^/]+$/.test(short) ? short : `${short}:latest`;
 }
 
-/** Images Nearzero runs for its own work on a server. */
-const OWN_IMAGES = [DEFAULT_ROUTER_IMAGE, DEFAULT_DNS_IMAGE, BACKUP_TOOLS_IMAGE].map(
-  (name) => plainImage(name).split(":")[0] as string,
-);
+/** Images Nearzero runs for its own work on a server, and those its builders run with Docker. */
+const OWN_IMAGES = [
+  DEFAULT_ROUTER_IMAGE,
+  DEFAULT_DNS_IMAGE,
+  BACKUP_TOOLS_IMAGE,
+  BUILDKIT_IMAGE,
+  BUILDKIT_OWN_TAG,
+  ...Object.values(BUILDER_OVERRIDES).filter((name) => name !== null),
+].map(repositoryOf);
+
+/** Whole names to stay away from: Nearzero's own images, and the builders' with all they bring. */
+const OWN_IMAGE_GROUPS = ["ghcr.io/nearzerohq/", "heroku/", "paketobuildpacks/", "buildpacksio/"];
+
+function repositoryOf(name: string): string {
+  return plainImage(name).replace(/:[^/]*$/, "");
+}
+
+/** Whether Nearzero starts containers from an image of this name for its own work. */
+export function isOwnImage(name: string): boolean {
+  const repository = repositoryOf(name);
+  return (
+    OWN_IMAGES.includes(repository) ||
+    OWN_IMAGE_GROUPS.some((group) => repository.startsWith(group))
+  );
+}
+
+/** An image's name and nothing else, so that every tool reads the same one in it. */
+export function isImageName(name: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._:@/-]*$/.test(name) && !name.split("/").includes("..");
+}
+
+/** Removing an image is for Nearzero's own: ones it built, and copies it made. */
+export async function imageRemovalProblem(reference: string, place: Place): Promise<string | null> {
+  let image: { RepoTags?: string[] | null; Config?: { Labels?: Record<string, string> | null } };
+  try {
+    image = await place.docker.json("GET", `/images/${encodeURIComponent(reference)}/json`);
+  } catch (error) {
+    if (missing(error)) return null;
+    throw error;
+  }
+  if (isNearzeros({ labels: image.Config?.Labels })) return null;
+  // From before Nearzero labelled what it builds: the names it gives are its own.
+  const tags = image.RepoTags ?? [];
+  const other = tags.find((tag) => !tag.startsWith("nearzero/"));
+  return tags.length > 0 && !other
+    ? null
+    : `remove the image ${other ?? reference}, which it didn't make`;
+}
 
 /**
  * Whether a build may give its image one of these names: not one that Nearzero itself or other
@@ -231,12 +336,11 @@ export async function imagesProblem(
   names: readonly string[],
   place: Place,
 ): Promise<string | null> {
+  const unclear = names.find((name) => !isImageName(name));
+  if (unclear !== undefined) return `build an image named ${unclear}`;
   const wanted = new Set(names.map(plainImage));
   for (const name of wanted) {
-    const repository = name.replace(/:[^/]*$/, "");
-    if (OWN_IMAGES.includes(repository) || repository.startsWith("ghcr.io/nearzerohq/")) {
-      return `build an image named ${name}, which it runs itself`;
-    }
+    if (isOwnImage(name)) return `build an image named ${name}, which it runs itself`;
   }
   if (wanted.size === 0) return null;
   for (const item of await place.docker.listContainers({ all: true })) {
@@ -335,6 +439,7 @@ export async function networkProblem(
   place: Place,
 ): Promise<string | null> {
   if (!name || ["none", "bridge", "default", PRIVATE_NETWORK].includes(name)) return null;
+  if (mayMeanAnother(name)) return `use a network by the start of its id, ${name}`;
   if (name === "host") return "put an app on the server's own network";
   if (name.startsWith("container:")) return "put an app in another container's network";
   const network = (await place.docker.findNetwork(name)) as {
@@ -367,6 +472,7 @@ export interface FolderMount {
  * around it could have put a link to anywhere in its place meanwhile.
  */
 export async function startProblem(id: string, place: Place): Promise<string | null> {
+  if (mayMeanAnother(id)) return `use a container by the start of its id, ${id}`;
   let details: ContainerDetails;
   try {
     details = await place.docker.inspectContainer(id);
@@ -394,24 +500,11 @@ export async function startProblem(id: string, place: Place): Promise<string | n
     if (writer) {
       return `start ${details.Name.replace(/^\//, "")} with a folder that ${writer.container} can swap for the server's files`;
     }
-    const own = `${place.workDirectory}/compose/${source.slice(stacks.length + 1)}`;
-    if (await throughLink(`${place.workDirectory}/compose`, own)) {
+    if (await firstLink(`${place.workDirectory}/compose`, source.slice(stacks.length + 1))) {
       return `start ${details.Name.replace(/^\//, "")} with a folder that leads somewhere else`;
     }
   }
   return null;
-}
-
-/** Whether any part of `path` below `root` is a symbolic link. */
-async function throughLink(root: string, path: string): Promise<boolean> {
-  let at = root;
-  for (const part of path.slice(root.length + 1).split("/")) {
-    at = posix.join(at, part);
-    const info = await lstat(at).catch(() => null);
-    if (!info) return false;
-    if (info.isSymbolicLink()) return true;
-  }
-  return false;
 }
 
 /** Every mount, in any container, of something inside this folder (as the engine sees it). */

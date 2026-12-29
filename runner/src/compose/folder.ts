@@ -11,10 +11,10 @@ import {
   symlink,
   unlink,
 } from "node:fs/promises";
-import { hostname } from "node:os";
 import { isAbsolute, join, posix, relative, sep } from "node:path";
 import { NEARZERO_LABELS } from "@nearzero/shared";
 import type { DockerClient } from "../docker/client.ts";
+import { findSelf } from "../docker/self.ts";
 import { linkStaysInside } from "../sources/links.ts";
 
 /**
@@ -239,7 +239,7 @@ export async function engineView(
 ): Promise<string> {
   if (!containerized) return path;
   if (!ownMounts) {
-    const self = await docker.findContainer(process.env.HOSTNAME ?? hostname());
+    const self = await findSelf(docker);
     // Not a container of this Docker Engine (a server that is itself a container, with the
     // engine beside the runner): the engine sees the runner's own paths.
     ownMounts = self
@@ -290,7 +290,7 @@ export async function removeTree(
   } catch (error) {
     if (!containerized || !denied(error)) throw error;
   }
-  const self = await docker.findContainer(process.env.HOSTNAME ?? hostname());
+  const self = await findSelf(docker);
   if (!self) {
     throw new Error(`${path} holds files a container made, and the runner can't remove them.`);
   }

@@ -12,7 +12,11 @@ import {
 } from "@nearzero/shared";
 import { noteOwn } from "../access/record.ts";
 import { BUILD_CACHE_FILE, withBuildCacheRecorded } from "../builds/build-cache.ts";
-import { PULLED_IMAGES_FILE, recordPulledImages } from "../builds/pulled-images.ts";
+import {
+  PULLED_IMAGES_FILE,
+  readPulledImages,
+  recordPulledImages,
+} from "../builds/pulled-images.ts";
 import type { CommandContext } from "../commands.ts";
 import { DockerError, repoDigestFor } from "../docker/client.ts";
 import { type CommandResult, runCommand } from "../exec/command.ts";
@@ -245,9 +249,18 @@ type ComposeRun = (
 
 /** The images a stack names (`docker compose config --images`) that aren't on the server. */
 export async function missingImages(context: CommandContext, run: ComposeRun): Promise<string[]> {
+  const missing: string[] = [];
+  for (const reference of await stackImages(run)) {
+    if (!(await context.docker.imageExists(reference).catch(() => true))) missing.push(reference);
+  }
+  return missing;
+}
+
+/** The images a stack uses, as Compose names them; none when it can't say. */
+async function stackImages(run: ComposeRun): Promise<string[]> {
   const listed = await run(["config", "--images"], 2 * 60_000).catch(() => null);
   if (listed?.exitCode !== 0) return [];
-  const references = [
+  return [
     ...new Set(
       listed.output
         .split("\n")
@@ -255,11 +268,33 @@ export async function missingImages(context: CommandContext, run: ComposeRun): P
         .filter((line) => /^[a-z0-9][^\s]*$/i.test(line)),
     ),
   ];
-  const missing: string[] = [];
-  for (const reference of references) {
-    if (!(await context.docker.imageExists(reference).catch(() => true))) missing.push(reference);
+}
+
+/**
+ * The stack's images that Nearzero brought here earlier. A newer one under the same name leaves
+ * the old one without a name, so that one is recorded by its id: a cleanup still knows it.
+ */
+export async function broughtImages(
+  context: CommandContext,
+  run: ComposeRun,
+): Promise<() => Promise<void>> {
+  const file = join(context.workDirectory, PULLED_IMAGES_FILE);
+  const recorded = new Set(await readPulledImages(file));
+  const idOf = (reference: string) =>
+    context.docker
+      .json<{ Id?: string }>("GET", `/images/${encodeURIComponent(reference)}/json`)
+      .then((image) => image.Id ?? null)
+      .catch(() => null);
+  const before = new Map<string, string>();
+  for (const reference of recorded.size > 0 ? await stackImages(run) : []) {
+    const id = recorded.has(reference) ? await idOf(reference) : null;
+    if (id) before.set(reference, id);
   }
-  return missing;
+  return async () => {
+    const replaced: string[] = [];
+    for (const [reference, id] of before) if ((await idOf(reference)) !== id) replaced.push(id);
+    await recordPulledImages(file, replaced);
+  };
 }
 
 /** Records those of them that are on the server now. */
@@ -414,7 +449,11 @@ export const composeHandlers: { [K in ComposeCommandKind]: Handler<K> } = {
       // Nearzero's, and recorded so uninstalling removes them (spec 32.10). Images that were here
       // before are never recorded.
       const newImages = await missingImages(context, run).catch(() => []);
-      const noteNewImages = () => recordNewImages(context, newImages).catch(() => {});
+      const noteReplaced = await broughtImages(context, run).catch(() => async () => {});
+      const noteNewImages = async () => {
+        await recordNewImages(context, newImages).catch(() => {});
+        await noteReplaced().catch(() => {});
+      };
 
       if (params.pull) {
         stream.text("Pulling images\n");
@@ -441,6 +480,8 @@ export const composeHandlers: { [K in ComposeCommandKind]: Handler<K> } = {
       stream.text("Starting the stack\n");
       const before = await checked?.beforeUp();
       if (before?.problem) return fail("validate", before.problem);
+      // Before Compose makes anything: a deploy that is cut short leaves things that are Nearzero's.
+      await noteOwn(context.docker, context.workDirectory, { projects: [params.project] });
       const up = await run(composeUpArgs(params.removeOrphans), 15 * 60_000);
       await noteNewImages();
       // Whatever level the server has now: a later one finds what is Nearzero's (spec 65.4).

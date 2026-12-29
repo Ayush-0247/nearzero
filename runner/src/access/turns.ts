@@ -66,6 +66,7 @@ export function filesOf(kind: CommandKind, params: unknown): string[] {
     case "data.send":
     case "data.receive":
       return given.place?.project ? [given.place.project] : [];
+    case "data.measure":
     case "data.forget":
       return given.stacks ?? [];
     default:
