@@ -57,7 +57,7 @@ To upgrade, run the same command again. Your settings and data stay, and each se
 Pick any version from [Releases](https://github.com/nearzerohq/nearzero/releases):
 
 ```bash
-VERSION=1.4.14
+VERSION=1.4.15
 curl -fsSLO "https://cdn.nearzero.dev/v$VERSION/install.sh"
 curl -fsSLO "https://cdn.nearzero.dev/v$VERSION/install.sh.sha256"
 sha256sum -c install.sh.sha256 && sudo bash install.sh
@@ -76,7 +76,7 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 - One click rollbacks, and a failed build never replaces the version that's running
 - Live status for every service, and server restarts that start everything that was running again
 - A command before each new version goes live, like a database migration, that stops the deploy when it fails
-- Postgres, MySQL, MariaDB, MongoDB, Redis and libSQL next to your apps
+- Postgres, MySQL, MariaDB, MongoDB, Redis and libSQL next to your apps, private until you open them
 - Database and volume backups, scheduled or right now, to any S3 compatible storage, Azure Blob Storage or your own server over SFTP, tested by a real restore every week, with restores from the dashboard over the live database or into a new one
 - 20 ready templates, WordPress, Ghost, Nextcloud and n8n among them, with their passwords made for you
 - Docker Compose stacks, with domains and logs for each service

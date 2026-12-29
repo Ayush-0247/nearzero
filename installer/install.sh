@@ -22,7 +22,7 @@ set -o pipefail
 
 # --- Release constants (the release script stamps the first two) ------------------------------
 
-NZ_VERSION="1.4.14"
+NZ_VERSION="1.4.15"
 NZ_IMAGE_REPOSITORY="ghcr.io/nearzerohq/nearzero"
 
 # Where the official image was published up to 1.4.10, and where it is published now. An install
