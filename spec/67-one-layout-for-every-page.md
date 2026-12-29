@@ -15,6 +15,8 @@ The owner's requests after using 1.4.16: no green dot beside Analytics, and ever
 - A page in parts has them as **tabs under the heading**: words over a thin line as wide as the page. The open one is brighter, with a line under it in the accent that fades out at both ends. Choosing another one slides that line there.
 - This is how all of them look: Analytics, a project's Logs, Servers, Domains, Firewall, Members & access, About Nearzero, a service's sections, a server's window, a Source card's providers and the Agent's forms.
 - What belongs to every part is at the right of the tabs (the Firewall's state). On phones it is under them.
+- A tab's count follows what is added or removed on the page, without a reload.
+- Phones: nothing beside a name squeezes it out. A Compose page's server and status go under its name, a preview keeps its number and shortens the app's name, and a boxed switch in a line of controls takes a line of its own above the search.
 - Phones: tabs that don't fit scroll sideways inside their own line. The project's menu there (Overview, Services, Logs) looks as Settings' menu does, so it isn't taken for the page's tabs.
 - The boxed switch stays for small choices inside a toolbar: All, Errors and Warnings over a log, and the range of the Firewall's Traffic.
 - Someone who may not see a page's parts has no tabs and no line where they would be.

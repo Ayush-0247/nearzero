@@ -430,6 +430,74 @@ describe("a service that goes down (spec 5.2)", () => {
     }
   }, 120_000);
 
+  test("a builder picked and not saved keeps its fields when the page redraws itself", async () => {
+    const { context, page } = await newPage("dark", 1440);
+    const website = services.Website as string;
+    try {
+      await open(page, servicePath(workspace, environment.project, environment.id, website));
+      await says(page, "Website", "Running", "ok");
+      const builder = page.locator("#nz-build-type");
+      const path = page.locator("#nz-build-dockerfile");
+      await page.locator("details", { has: builder }).last().locator("summary").first().click();
+      await builder.selectOption("dockerfile");
+      await path.fill("docker/web.Dock");
+      const redrawn = page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            document.addEventListener("astro:page-load", () => resolve(), { once: true });
+          }),
+      );
+      await api.call("POST", `/services/${website}/stop`);
+      await redrawn;
+      await page.keyboard.type("erfile");
+      expect(await builder.inputValue()).toBe("dockerfile");
+      expect(await path.isVisible()).toBe(true);
+      expect(await path.inputValue()).toBe("docker/web.Dockerfile");
+      expect(await same(page)).toBe(true);
+    } finally {
+      await api.call("POST", `/services/${website}/start`);
+      await server.runner.sendState();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("saving a port keeps a mount that is still being filled in", async () => {
+    const { context, page } = await newPage("light", 1440);
+    const website = services.Website as string;
+    try {
+      await open(
+        page,
+        `${servicePath(workspace, environment.project, environment.id, website)}/advanced`,
+      );
+      const ports = page.locator("[data-ports-form]");
+      const mounts = page.locator("[data-mounts-form]");
+      await mounts.locator('[data-row-add="mount"]:visible').first().click();
+      await mounts.locator('[data-row="mount"] [name="name"]').fill("uploads");
+      await ports.locator('[data-row-add="port"]:visible').first().click();
+      await ports.locator('[data-row="port"] [name="containerPort"]').fill("25565");
+      await ports.locator('[data-row="port"] [name="publishedPort"]').fill("25565");
+      await ports.locator("[data-rows-save]:visible").click();
+      // Saved, and drawn again as the page has it now; the mount is still there to go on with.
+      await ports.locator("[data-rows-save]").waitFor({ state: "hidden" });
+      await page.waitForFunction(
+        () =>
+          !document.querySelector("[data-ports-form][data-changed], [data-ports-form][data-busy]"),
+      );
+      expect(await same(page)).toBe(true);
+      expect(await mounts.locator('[data-row="mount"] [name="name"]').inputValue()).toBe("uploads");
+      await mounts.locator('[data-row="mount"] [name="containerPath"]').fill("/app/uploads");
+      await mounts.locator("[data-rows-save]:visible").click();
+      await mounts.locator("[data-rows-save]").waitFor({ state: "hidden" });
+      const saved = await api.call<{
+        service: { settings: { ports: unknown[]; mounts: unknown[] } };
+      }>("GET", `/services/${website}`);
+      expect(saved.service.settings.ports).toHaveLength(1);
+      expect(saved.service.settings.mounts).toHaveLength(1);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("its own page offers Start only while it is down, and Start brings it back", async () => {
     const { context, page } = await newPage("light", 1440);
     try {
@@ -691,4 +759,81 @@ describe("a database and who can reach it (spec 65.2)", () => {
       }
     }
   }, 180_000);
+
+  test("variables being typed when its page redraws itself stay as they are, and save", async () => {
+    const { context, page } = await newPage("dusk", 1440);
+    const reports = services.Reports as string;
+    const drawn = () =>
+      page.evaluate(
+        () =>
+          new Promise<string>((resolve) => {
+            document.addEventListener("astro:page-load", () => resolve("drawn"), { once: true });
+            window.setTimeout(() => resolve("not drawn again"), 25_000);
+          }),
+      );
+    try {
+      await open(page, servicePath(workspace, environment.project, environment.id, reports));
+      await says(page, "Reports", "Running", "ok");
+      const own = page.locator("[data-vars]").first();
+      await own.locator("[data-vars-edit]:visible").first().click();
+      await own.locator("[data-row-name]").first().waitFor();
+      await page.keyboard.type("API_URL");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("https://api.exa");
+      // Stopped somewhere else: the page draws itself again, under the person typing.
+      let redrawn = drawn();
+      await api.call("POST", `/services/${reports}/stop`);
+      expect(await redrawn).toBe("drawn");
+      expect(await same(page)).toBe(true);
+      await page.keyboard.type("mple.com");
+      expect(await own.locator("[data-row-name]").inputValue()).toBe("API_URL");
+      expect(await own.locator("[data-row-value]").inputValue()).toBe("https://api.example.com");
+      // The same in the text box, with the cursor in the middle of the text.
+      await own.getByRole("button", { name: "Edit as .env" }).click();
+      const text = own.locator("[data-vars-text]");
+      await text.fill("API_URL=https://api.example.com\nRETRIES=\nLOG_LEVEL=info\n");
+      await text.evaluate((area: HTMLTextAreaElement) => {
+        const at = area.value.indexOf("RETRIES=") + "RETRIES=".length;
+        area.focus();
+        area.setSelectionRange(at, at);
+      });
+      redrawn = drawn();
+      await api.call("POST", `/services/${reports}/start`);
+      await server.runner.sendState();
+      expect(await redrawn).toBe("drawn");
+      await page.keyboard.type("3");
+      const typed = "API_URL=https://api.example.com\nRETRIES=3\nLOG_LEVEL=info\n";
+      expect(await text.inputValue()).toBe(typed);
+      await own.getByRole("button", { name: "Save variables" }).click();
+      await page.locator('[data-var-name="RETRIES"]').waitFor();
+      expect(await own.locator("[data-vars-editor]").isHidden()).toBe(true);
+      const saved = await api.call<{ text: string }>(
+        "POST",
+        `/services/${reports}/variables/reveal`,
+      );
+      expect(saved.text).toBe(typed);
+      // An edit in the Compose file goes on while a variable for it is saved, and saves after it.
+      const file = page.locator("#nz-compose-raw");
+      const before = await file.inputValue();
+      await file.fill(`${before}# reads RETRIES\n`);
+      await own.locator("[data-vars-edit]:visible").first().click();
+      await own.locator('[data-row-value="1"]').fill("5");
+      redrawn = drawn();
+      await own.getByRole("button", { name: "Save variables" }).click();
+      expect(await redrawn).toBe("drawn");
+      expect(await file.inputValue()).toBe(`${before}# reads RETRIES\n`);
+      const form = page.locator("form", { has: file });
+      redrawn = drawn();
+      await form.getByRole("button", { name: "Save" }).click();
+      expect(await redrawn).toBe("drawn");
+      const service = await api.call<{
+        service: { settings: { source: { composeFile: string } } };
+      }>("GET", `/services/${reports}`);
+      expect(service.service.settings.source.composeFile).toContain("# reads RETRIES");
+      expect(await file.inputValue()).toContain("# reads RETRIES");
+      expect(problems).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
 });

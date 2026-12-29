@@ -807,6 +807,15 @@ describe("M10 through the console", () => {
     await settle();
     await bar.waitFor({ state: "visible" });
     await page.screenshot({ path: resolve(SHOTS, "e2e-firewall-draft.png"), fullPage: true });
+    // Addresses says how many it has as soon as one is added or removed.
+    const inTab = () =>
+      page.locator('nav a[href*="/firewall/addresses"] .nz-count').textContent().then(Number);
+    const before = await inTab();
+    const blocked = page.locator('[data-fw-list="blocked"]');
+    await blocked.locator('[name="value"]').fill("203.0.113.77");
+    await blocked.locator('button[type="submit"]').click();
+    await blocked.locator("[data-fw-list-rows]", { hasText: "203.0.113.77" }).waitFor();
+    expect(await inTab()).toBe(before + 1);
 
     const sentBefore = server.commands.filter((kind) => kind === "router-firewall.apply").length;
     await bar.locator("[data-fw-publish]").click();

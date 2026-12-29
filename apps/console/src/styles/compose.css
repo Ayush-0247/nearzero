@@ -609,6 +609,16 @@
       gap: 16px;
     }
 
+    /* The name keeps its line; the server and the status go under it when they don't fit. */
+    .nz-compose .nz-pagehead-line {
+      flex-wrap: wrap;
+    }
+
+    .nz-compose .nz-pagehead-line > .nz-page-actions {
+      min-width: 0;
+      max-width: 100%;
+    }
+
     /* Phones: the levels, then the search on its own line, then Show and the rest. */
     .nz-logs-tools > .nz-logs-levels,
     .nz-logs-tools-right {

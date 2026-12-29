@@ -35,7 +35,7 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
 
 <div class="nz-folds">
   <Fold title="Ports" info={`Container ports published on the server, for traffic other than the web, like a game server or a message broker. Web traffic needs none: it reaches ${service.name} through its domains.`} open>
-    <form class="nz-form nz-form--flush" data-ports-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
+    <form class="nz-form nz-form--flush" id="nz-ports" data-ports-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
       <div class="nz-panel-empty nz-rows-none" data-rows-empty="port" hidden={ports.length > 0}>
         <p class="nz-panel-about nz-dim">No ports published</p>
         {edit && <Button variant="outline" data-row-add="port">Add port</Button>}
@@ -103,7 +103,7 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
   </Fold>
 
   <Fold title="Mounts" info={`Files ${service.name} writes are lost on its next deploy. Mount a volume to keep them, a folder from the server, or a secret file it can read.`} open>
-    <form class="nz-form nz-form--flush" data-mounts-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
+    <form class="nz-form nz-form--flush" id="nz-mounts" data-mounts-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
       <div class="nz-panel-empty nz-rows-none" data-rows-empty="mount" hidden={mounts.length > 0}>
         <p class="nz-panel-about nz-dim">No mounts</p>
         {edit && <Button variant="outline" data-row-add="mount">Add mount</Button>}

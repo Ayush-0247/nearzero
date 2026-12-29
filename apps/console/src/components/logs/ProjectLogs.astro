@@ -234,7 +234,7 @@ const refreshedText = page
   : "";
 ---
 
-<PageHead title="Logs" text={environmentTexts(environment.name).logs}>
+<PageHead title="Logs" text={environmentTexts(environment.name)[can.requests ? "logs" : "output"]}>
   {view === "requests" && page && (
     <span class="nz-refresh">
       <span class="nz-analytics-refreshed" id="nz-logs-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt}>{refreshedText}</span>

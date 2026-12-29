@@ -96,10 +96,11 @@ function follow(page: HTMLElement): void {
 
 function reloadSoon(): void {
   window.clearTimeout(reloadTimer);
-  reloadTimer = window.setTimeout(
-    () => whenNoDialog(() => void refreshPage({ keepTyped: true })),
-    800,
-  );
+  reloadTimer = window.setTimeout(() => {
+    // They may have gone on to another page by then.
+    if (!document.querySelector("[data-deployments-page]")) return;
+    whenNoDialog(() => void refreshPage({ keepTyped: true }));
+  }, 800);
 }
 
 function stop(): void {

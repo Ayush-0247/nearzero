@@ -68,7 +68,7 @@ async function createUrl(button: HTMLElement): Promise<void> {
     if (answer.missingRecord)
       showToast(answer.missingRecord.message, { tone: "info", persist: true });
     rememberLiveAt(serviceId, answer.hostname.url);
-    await refreshPage();
+    await refreshPage({ saved: null });
   } catch (error) {
     const problem = asApiError(error);
     // A Compose file that doesn't say which service answers the web: the person picks it.
@@ -174,7 +174,7 @@ function upload(form: HTMLFormElement): void {
     if (request.status >= 200 && request.status < 300) {
       if (status) status.textContent = "";
       showToast(body.message ?? "Archive uploaded", { tone: "success" });
-      void refreshPage();
+      void refreshPage({ saved: null });
     } else {
       if (progress) progress.hidden = true;
       if (status) status.textContent = "";
@@ -263,6 +263,12 @@ function removeRow(row: HTMLElement): void {
   markChanged(form);
 }
 
+/** The fields of the builder that is picked (spec 6.6). */
+function showBuilderFields(picker: HTMLSelectElement): void {
+  for (const group of picker.form?.querySelectorAll<HTMLElement>("[data-builder-fields]") ?? [])
+    group.hidden = group.dataset.builderFields !== picker.value;
+}
+
 async function savePorts(form: HTMLFormElement): Promise<void> {
   clearErrors(form);
   const checked = checkPortRows(
@@ -283,7 +289,7 @@ async function savePorts(form: HTMLFormElement): Promise<void> {
   if (answer) {
     form.removeAttribute("data-changed");
     offerSavedDeploy(form, answer.notes ?? []);
-    await refreshPage();
+    await refreshPage({ saved: form });
   }
 }
 
@@ -331,7 +337,7 @@ async function saveMounts(form: HTMLFormElement): Promise<void> {
     if (answer.needsApproval) {
       showToast((answer.notes ?? []).join(" "), { tone: "info", persist: true });
     } else offerSavedDeploy(form, answer.notes ?? []);
-    await refreshPage();
+    await refreshPage({ saved: form });
   }
 }
 
@@ -438,7 +444,7 @@ async function replaceWebhook(box: HTMLElement): Promise<void> {
       `/services/${encodeURIComponent(box.dataset.serviceId ?? "")}/webhook`,
     );
     showToast(answer.message ?? "Webhook URL created", { tone: "success" });
-    await refreshPage();
+    await refreshPage({ saved: null });
   } catch (error) {
     showToast(asApiError(error).message, { tone: "error", persist: true });
   }
@@ -569,13 +575,15 @@ export function initServicePage(): void {
     } else if (target?.matches("[data-mount-kind]")) {
       const row = target.closest<HTMLElement>("[data-row]");
       if (row) syncMountKind(row);
-    } else if (target?.matches("[data-builder-type]")) {
-      const form = target.closest<HTMLFormElement>("form");
-      const type = (target as HTMLSelectElement).value;
-      for (const group of form?.querySelectorAll<HTMLElement>("[data-builder-fields]") ?? []) {
-        group.hidden = group.dataset.builderFields !== type;
-      }
+    } else if (target instanceof HTMLSelectElement && target.matches("[data-builder-type]")) {
+      showBuilderFields(target);
     }
+  });
+  // A page drawn again keeps the builder that was picked and not saved yet, so its fields too.
+  document.addEventListener("nz:picked-again", (event) => {
+    const picker = event.target;
+    if (picker instanceof HTMLSelectElement && picker.matches("[data-builder-type]"))
+      showBuilderFields(picker);
   });
 
   // Typing in a row or picking another choice brings out Save.
@@ -620,7 +628,7 @@ export function initServicePage(): void {
           } else {
             showToast("Build settings saved. They apply on the next deploy.", { tone: "success" });
           }
-          await refreshPage();
+          await refreshPage({ saved: form });
         }
       })();
     } else if (form.matches("[data-ports-form]")) {

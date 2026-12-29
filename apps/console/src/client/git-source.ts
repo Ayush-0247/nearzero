@@ -94,6 +94,7 @@ function addWatchPath(input: HTMLInputElement): void {
     remove.textContent = "×";
     chip.append(remove);
     list.append(chip);
+    form.dataset.changed = "";
   }
   input.value = "";
 }
@@ -102,6 +103,9 @@ async function simple(method: string, path: string, fallback: string): Promise<v
   try {
     const answer = await callApi<{ message?: string; push?: { message?: string } }>(method, path);
     showToast(answer.message ?? answer.push?.message ?? fallback, { tone: "success" });
+    // The form shows the repository as it is connected now.
+    for (const form of document.querySelectorAll("[data-git-source-form][data-changed]"))
+      form.removeAttribute("data-changed");
     await refreshPage();
   } catch (error) {
     showToast(asApiError(error).message, { tone: "error", persist: true });
@@ -155,7 +159,9 @@ export function initGitSource(): void {
     const target = event.target as Element | null;
     const remove = target?.closest<HTMLElement>("[data-git-watch-remove]");
     if (remove && tabOf(remove)) {
+      const form = remove.closest<HTMLFormElement>("form");
       remove.closest("[data-git-watch-path]")?.remove();
+      if (form) form.dataset.changed = "";
       return;
     }
     const disconnect = target?.closest<HTMLElement>("[data-git-disconnect]");

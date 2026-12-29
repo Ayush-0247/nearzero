@@ -1067,6 +1067,7 @@
     padding: 2px;
     border: 1px solid var(--nz-line-strong);
     border-radius: 6px;
+    background: none;
     overflow: visible;
   }
 

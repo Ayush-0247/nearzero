@@ -90,6 +90,7 @@ const push = source ? view?.push : null;
         data-api-manual
         data-api-toast="Source saved"
         data-git-source-form={kind}
+        id={`${prefix}-form`}
         data-deploy-on-save={service.can.deploy ? service.id : undefined}
         novalidate
       >

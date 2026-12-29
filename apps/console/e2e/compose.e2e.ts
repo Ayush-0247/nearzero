@@ -138,6 +138,26 @@ describe("a pasted Compose stack through the console", () => {
       expect(card).toEqual({ left: edges.section.left + 20, right: edges.section.right - 20 });
     }
 
+    // On a phone a longer name keeps its line: the server and the status go under it.
+    const wide = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 800 });
+    const heading = await page.evaluate(() => {
+      const title = document.querySelector<HTMLElement>(".nz-service-head h1");
+      const marks = document.querySelector<HTMLElement>(".nz-cs-marks");
+      if (!title || !marks) throw new Error("The Compose page's heading isn't there.");
+      const name = title.textContent;
+      title.textContent = "observability-stack";
+      const measured = {
+        cut: title.scrollWidth - title.clientWidth,
+        under: marks.getBoundingClientRect().top >= title.getBoundingClientRect().bottom,
+        over: document.documentElement.scrollWidth - innerWidth,
+      };
+      title.textContent = name;
+      return measured;
+    });
+    expect(heading).toEqual({ cut: 0, under: true, over: 0 });
+    if (wide) await page.setViewportSize(wide);
+
     // Preview before the first deploy: the file as it is and Nearzero's additions.
     await page.locator("[data-compose-preview]").click();
     await page

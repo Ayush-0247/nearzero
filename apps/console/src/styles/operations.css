@@ -2726,6 +2726,16 @@
 
 /* Phone rules that must win over the shell's own breakpoints (which sit outside the layer). */
 @media (max-width: 639.98px) {
+  /* The switch between kinds of hostname takes a line of its own; the search and Show share the
+     next. */
+  .nz-toolbar.nz-hostnames-tools {
+    flex-wrap: wrap;
+  }
+
+  .nz-hostnames-tools > .nz-segmented {
+    flex: 1 1 100%;
+  }
+
   .nz-hostnames-tools > .nz-toolbar-search {
     flex: 1 1 0;
   }

@@ -317,18 +317,20 @@ async function reveal(root: HTMLElement): Promise<RevealedVariables> {
   return callApi<RevealedVariables>("POST", `${root.dataset.apiPath ?? ""}/reveal`);
 }
 
-async function openEditor(root: HTMLElement, addRow: boolean, asText = false): Promise<void> {
-  const host = root.querySelector<HTMLElement>("[data-vars-editor]");
-  const view = root.querySelector<HTMLElement>("[data-vars-view]");
-  const actions = root.querySelector<HTMLElement>("[data-vars-actions]");
-  if (!host || !view) return;
+async function openEditor(pressed: HTMLElement, addRow: boolean, asText = false): Promise<void> {
   let revealed: RevealedVariables;
   try {
-    revealed = await reveal(root);
+    revealed = await reveal(pressed);
   } catch (error) {
     showToast(asApiError(error).message, { tone: "error" });
     return;
   }
+  // The page may have been drawn again while the values were on their way.
+  const root = pressed.isConnected ? pressed : document.getElementById(pressed.id);
+  const host = root?.querySelector<HTMLElement>("[data-vars-editor]");
+  const view = root?.querySelector<HTMLElement>("[data-vars-view]");
+  const actions = root?.querySelector<HTMLElement>("[data-vars-actions]");
+  if (!root || !host || !view || editors.has(root)) return;
   const start = startEditing(revealed.text);
   const control = revealControlOf(root);
   const editor: Editor = {
@@ -348,6 +350,8 @@ async function openEditor(root: HTMLElement, addRow: boolean, asText = false): P
   };
   if (addRow && editor.mode === "form") editor.rows.push({ name: "", value: "", above: [] });
   editors.set(root, editor);
+  // Until it is saved or closed, the editor stays through a refresh of the page (client/api.ts).
+  root.dataset.editing = "";
   view.hidden = true;
   if (actions) actions.hidden = true;
   host.hidden = false;
@@ -361,6 +365,7 @@ async function openEditor(root: HTMLElement, addRow: boolean, asText = false): P
 
 function closeEditor(editor: Editor): void {
   editors.delete(editor.root);
+  delete editor.root.dataset.editing;
   editor.host.hidden = true;
   editor.host.replaceChildren();
   const view = editor.root.querySelector<HTMLElement>("[data-vars-view]");
@@ -427,7 +432,7 @@ async function save(editor: Editor): Promise<void> {
     );
     announceSaved(editor.root, answer);
     closeEditor(editor);
-    await refreshPage();
+    await refreshPage({ saved: editor.root });
   } catch (error) {
     const problem = asApiError(error);
     editor.problems = apiProblems(problem.fields, problem.message);

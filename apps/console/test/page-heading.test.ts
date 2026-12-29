@@ -66,6 +66,48 @@ describe("a page's heading (spec 67.1)", () => {
   });
 });
 
+describe("what a line promises is on the page", () => {
+  test("a project's Logs speak of requests only to those who see them", () => {
+    const { logs, output } = environmentTexts("production");
+    expect(logs).toContain("Requests");
+    expect(output).not.toMatch(/request/i);
+    expect(read("components/logs/ProjectLogs.astro")).toContain(
+      'environmentTexts(environment.name)[can.requests ? "logs" : "output"]',
+    );
+  });
+
+  test("an app's Settings don't send anyone there for what is on its Overview", () => {
+    // Source and Build are on Overview (AppOverview.astro); Settings has the deploys and domains.
+    expect(serviceText("overview", false)).toMatch(/code or image/);
+    expect(serviceText("settings", false)).not.toMatch(/code|built|image/);
+    expect(serviceText("settings", false)).toMatch(/domains/);
+  });
+
+  test("Deployments doesn't say it lists all of them, since a member may see some", () => {
+    expect(PAGE_TEXTS.deployments).not.toMatch(/every|all/i);
+  });
+});
+
+describe("the browser's code and the pages agree", () => {
+  test("every class it looks up is written by a page or by the code itself", () => {
+    const sources = (readdirSync(SRC, { recursive: true }) as string[]).filter((name) =>
+      /\.(astro|tsx?)$/.test(name),
+    );
+    const selector = /(?<![\w-])\.(nz-[a-z0-9-]+)/g;
+    const written = new Set<string>();
+    for (const name of sources)
+      for (const [word] of read(name)
+        .replace(selector, " ")
+        .matchAll(/nz-[a-z0-9-]+/g))
+        written.add(word);
+    const missing: string[] = [];
+    for (const name of sources.filter((path) => path.startsWith("client/")))
+      for (const [, looked = ""] of read(name).matchAll(selector))
+        if (!written.has(looked)) missing.push(`${name}: .${looked}`);
+    expect([...new Set(missing)]).toEqual([]);
+  });
+});
+
 describe("a page's parts (spec 67.2)", () => {
   test("are underlined tabs on the line under the heading, not a boxed switch", () => {
     for (const path of [

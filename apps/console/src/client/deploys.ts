@@ -88,7 +88,7 @@ function openLiveLog(deploymentId: string): void {
 export async function redeployAndFollow(serviceId: string): Promise<void> {
   const result = await deployAndTell(serviceId, true);
   if (result.status !== "started") return;
-  await refreshPage();
+  await refreshPage({ saved: null });
   openLiveLog(result.deploymentId);
 }
 
@@ -106,7 +106,7 @@ export function offerDeploy(serviceId: string, message: string, deployed: boolea
       ? { label: "Redeploy now", run: () => void redeployAndFollow(serviceId) }
       : {
           label: "Deploy now",
-          run: () => void deployAndTell(serviceId).then(() => refreshPage()),
+          run: () => void deployAndTell(serviceId).then(() => refreshPage({ saved: null })),
         },
   });
   void watchOffer(toast, serviceId);
@@ -246,7 +246,7 @@ async function startFromDeployment(
       await navigate(`${base}${encodeURIComponent(answer.deployment.id)}`);
       return;
     }
-    await refreshPage();
+    await refreshPage({ saved: null });
   } catch (error) {
     showToast(asApiError(error).message, { tone: "error", persist: true });
   } finally {
@@ -277,17 +277,18 @@ async function run(opener: HTMLElement): Promise<void> {
   const serviceId = opener.dataset.serviceId ?? "";
   if (action === "deploy" || action === "redeploy") {
     const result = await deployAndTell(serviceId, action === "redeploy");
-    if (result.status === "started") await refreshPage();
+    if (result.status === "started") await refreshPage({ saved: null });
   } else if (action === "start" || action === "stop" || action === "reload") {
-    if (await runtime(serviceId, action)) await refreshPage();
+    if (await runtime(serviceId, action)) await refreshPage({ saved: null });
   } else if (action === "cancel") {
-    if (await cancelDeployment(opener.dataset.deploymentId ?? "")) await refreshPage();
+    if (await cancelDeployment(opener.dataset.deploymentId ?? ""))
+      await refreshPage({ saved: null });
   } else if (action === "redeploy-deployment") {
     await startFromDeployment(opener.dataset.deploymentId ?? "", opener, "redeploy");
   } else if (action === "rollback") {
     await startFromDeployment(opener.dataset.deploymentId ?? "", opener, "rollback");
   } else if (action === "resume-push") {
-    if (await resumePushDeploys(serviceId)) await refreshPage();
+    if (await resumePushDeploys(serviceId)) await refreshPage({ saved: null });
   } else if (action === "make-public" || action === "make-private") {
     // Make public / Make private (spec 8.2): the API restarts a deployed database by itself.
     try {
@@ -301,7 +302,7 @@ async function run(opener: HTMLElement): Promise<void> {
       });
       // A server's window stays open and reads its list again (client/server-services.ts).
       if (opener.dataset.stay === "true") document.dispatchEvent(new Event("nz:service-changed"));
-      else await refreshPage();
+      else await refreshPage({ saved: null });
     } catch (error) {
       showToast(asApiError(error).message, { tone: "error", persist: true });
     }
@@ -344,7 +345,12 @@ function watchDeploys(): void {
         } else if (detail.status === "active" || detail.status === "not_running") {
           showToast("Deployment complete", { tone: "success" });
         }
-        window.setTimeout(() => whenNoDialog(() => void refreshPage({ keepTyped: true })), 600);
+        // Not once the page was drawn again since (a save, another page): that one is up to date, or
+        // follows the deploy itself.
+        window.setTimeout(() => {
+          if (!watch.isConnected) return;
+          whenNoDialog(() => void refreshPage({ keepTyped: true }));
+        }, 600);
       },
       { once: true },
     );

@@ -134,7 +134,7 @@ const keyOptions = [
     }
   </div>
   <label class="nz-check">
-    <input type="checkbox" name="submodules" checked={git?.submodules ?? false} disabled={!service.can.configure} />
+    <input type="checkbox" id={`${prefix}-submodules`} name="submodules" checked={git?.submodules ?? false} disabled={!service.can.configure} />
     <span>Fetch submodules</span>
   </label>
   <FormError />

@@ -6,7 +6,7 @@ import type { ServiceTab, SettingsKey } from "./routes.ts";
  */
 export const PAGE_TEXTS = {
   projects: "Your apps and databases, grouped into projects.",
-  deployments: "Every deploy in this workspace, newest first.",
+  deployments: "Deploys across your projects, newest first.",
   tasks: "Commands that run by themselves on a schedule.",
   analytics: "Requests to your apps, where they come from and how fast they are answered.",
   servers: "The machines your apps run on.",
@@ -23,17 +23,19 @@ export const environmentTexts = (environment: string) =>
     overview: `Everything that runs in ${environment}, and how it is connected.`,
     services: `The apps and databases in ${environment}.`,
     logs: `Requests to the apps in ${environment}, and what the apps write.`,
+    // For those who see no requests, which come with Analytics (projectLogsViews).
+    output: `What the apps in ${environment} write while they run.`,
     variables: `Every service in ${environment} gets these on each deploy.`,
   }) as const;
 
 const APP_TEXTS: Record<ServiceTab, string> = {
-  overview: "Its address, how it is doing and its last deploy.",
+  overview: "Its address, its last deploy, and the code or image it runs.",
   previews: "A copy of this app for each pull request, to try before you merge.",
   logs: "What this app writes while it runs.",
   variables: "Settings and secrets this app reads when it starts.",
   advanced: "Ports and files, for apps that need more than a web address.",
   backups: "Copies of what this app stores, and bringing one back.",
-  settings: "Where the code comes from, how it is built and how it goes live.",
+  settings: "When and how this app deploys, its domains, and deleting it.",
 };
 
 const DATABASE_TEXTS: Partial<Record<ServiceTab, string>> = {
@@ -42,7 +44,7 @@ const DATABASE_TEXTS: Partial<Record<ServiceTab, string>> = {
   variables: "Settings this database reads when it starts.",
   advanced: "Ports and files, for databases that need more than the usual.",
   backups: "Copies of this database, and bringing one back.",
-  settings: "The version it runs, where it runs and who can reach it.",
+  settings: "The version this database runs, where it runs, and deleting it.",
 };
 
 export function serviceText(tab: ServiceTab, database: boolean): string {

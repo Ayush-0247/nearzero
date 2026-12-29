@@ -889,6 +889,23 @@ describe("deploys, domains, servers and deployments, end to end", () => {
         .textContent()
         .then((text) => text?.replace(/\s+/g, " ").trim()),
     ).toBe("Custom domains 2");
+    // On a phone the switch has its own line and the search has room beside Show (the workspace's
+    // own zone puts the switch in the same row as both).
+    const wide = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 800 });
+    const tools = await page.locator(".nz-hostnames-tools").evaluate((bar) => {
+      const box = (selector: string) => {
+        const element = bar.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`${selector} isn't in the toolbar.`);
+        const { top, bottom, width } = element.getBoundingClientRect();
+        return { top, bottom, width, cut: element.scrollWidth - element.clientWidth };
+      };
+      return { switcher: box("[data-hostname-views]"), search: box("input[type=search]") };
+    });
+    expect(tools.switcher.cut).toBe(0);
+    expect(tools.search.width).toBeGreaterThan(120);
+    expect(tools.search.top).toBeGreaterThanOrEqual(tools.switcher.bottom);
+    if (wide) await page.setViewportSize(wide);
   }, 120_000);
 
   test("App Settings → Domains: the Hostnames block runs the card's width, left-aligned (B3-05)", async () => {

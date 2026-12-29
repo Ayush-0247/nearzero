@@ -81,7 +81,7 @@ const disabled = !service.can.configure;
     </div>
     <div data-builder-fields="static" hidden={type !== "static"}>
       <label class="nz-check">
-        <input type="checkbox" name="spa" checked={build.spa === true} disabled={disabled} />
+        <input type="checkbox" id="nz-build-spa" name="spa" checked={build.spa === true} disabled={disabled} />
         <span>Single-page app (serve index.html for unknown paths)</span>
       </label>
     </div>

@@ -333,6 +333,8 @@ describe("projects, environments, services and variables, end to end", () => {
       .locator(".nz-fact", { hasText: "Status" })
       .locator("span", { hasText: /^Running$/ })
       .waitFor({ timeout: 60_000 });
+    // The page draws itself again a moment after the deploy ends, without the deploy's log.
+    await page.locator("[data-deploy-watch]").waitFor({ state: "detached" });
   }, 120_000);
 
   test("Show password reveals it in the rows and URLs, percent-encoded", async () => {
