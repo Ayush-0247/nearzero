@@ -1046,12 +1046,14 @@ describe("(a) a cloud image that refuses root", () => {
     expect(await UBUNTU.must("ufw status")).not.toContain("9000/udp");
 
     // A cleanup leaves another person's unused image and the cache of their build.
+    const caches = async () =>
+      (await UBUNTU.must("docker buildx du --format '{{.ID}}'")).split("\n").filter(Boolean);
+    const already = new Set(await caches());
     await UBUNTU.must(
       "printf 'FROM nginx:alpine\\nRUN echo theirs > /theirs\\n' | docker build -t theirs/app:1 - 2>&1",
     );
-    const caches = async () =>
-      (await UBUNTU.must("docker buildx du --format '{{.ID}}' 2>/dev/null || true")).trim();
-    const theirCache = await caches();
+    const theirCache = (await caches()).filter((record) => !already.has(record));
+    expect(theirCache.length).toBeGreaterThan(0);
     const cleaned = await owner.post(`/servers/${id}/docker-cleanup/run`, {});
     if (cleaned.status !== 202) throw new Error(JSON.stringify(cleaned.body));
     const earlier = cleaned.body.cleanup.last?.at ?? null;
@@ -1065,7 +1067,12 @@ describe("(a) a cloud image that refuses root", () => {
     );
     expect(cleanup.last.error).toBeNull();
     expect(await UBUNTU.must("docker image inspect --format ok theirs/app:1")).toContain("ok");
-    expect(await caches()).toBe(theirCache);
+    const left = await caches();
+    expect(theirCache.filter((record) => !left.includes(record))).toEqual([]);
+    await log(
+      "cleanup-at-apps",
+      JSON.stringify({ already: already.size, theirCache, left, cleanup }),
+    );
     expect(await curl(UBUNTU, "nginx.test.localhost")).toContain("Welcome to nginx!");
     await UBUNTU.must("docker image rm theirs/app:1");
 
@@ -1660,198 +1667,211 @@ describe("(d) spec 32.25: servers' runners update themselves after an upgrade", 
  * which is newer. To run it alone:
  *
  *   bun run --cwd e2e test:server-setup -t "owner rehearsal"
+ *
+ * It needs the v1.0.0-dev tag, so a checkout without it, like GitHub's, leaves it out.
  */
-describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is updated by itself, and Railpack deploys work again", () => {
-  const TAG = "v1.0.0-dev";
-  const TAG_VERSION = "1.0.0-dev";
-  const OWNER = new TestServer(e2eName("nz1-m6-ubuntu-e"), UBUNTU.image, true);
-  const tagRunners = join(
-    resolve(process.env.NZ1_E2E_TAG_RUNNERS ?? join(ROOT, "e2e", ".work", "tag-runners")),
-    TAG,
-  );
-  const tagBinary = join(tagRunners, `nearzero-runner-linux-${ARCH}`);
-  const current = join(WORK, "runners");
-  const APP_TEXT = "hello from the owner's app";
-  let tagSha = "";
-  let serverId = "";
-  let appId = "";
-
-  beforeAll(async () => {
-    const built =
-      await $`bun ${join(import.meta.dir, "tag-runner.ts")} ${TAG} ${ARCH} glibc ${tagRunners}`
-        .cwd(ROOT)
-        .nothrow()
-        .quiet();
-    if (built.exitCode !== 0) {
-      throw new Error(`Building ${TAG}'s runner failed:\n${built.stdout}${built.stderr}`);
-    }
-    tagSha = new Bun.CryptoHasher("sha256")
-      .update(await Bun.file(tagBinary).arrayBuffer())
-      .digest("hex");
-    await OWNER.start();
-    const key = await harness.test.db
-      .selectFrom("ssh_key")
-      .select("public_key")
-      .where("id", "=", keyId)
-      .executeTakeFirstOrThrow();
-    await OWNER.write("/home/ubuntu/.ssh/authorized_keys", `${key.public_key}\n`, "ubuntu");
-  }, 900_000);
-
-  afterAll(async () => {
-    carry(current, VERSION);
-    await OWNER.exec("journalctl -u nearzero-runner --no-pager")
-      .then((result) => log(`${OWNER.name}-runner`, result.out))
-      .catch(() => {});
-    if (KEEP) {
-      console.log(`Kept ${OWNER.name}; remove it with: docker rm -fv ${OWNER.name}`);
-      return;
-    }
-    await OWNER.remove();
-  }, 300_000);
-
-  test("the owner's server: set up on Docker 29 with the containerd image store, running the 1.0.0-dev runner built from the v1.0.0-dev tag", async () => {
-    carry(current, VERSION);
-    serverId = await addServer("owner-1", OWNER, "ubuntu");
-    const { view, log: text } = await runSetup(serverId);
-    if (view.run.state !== "succeeded")
-      throw new Error(`${view.run.failure?.message}\n\n${text.slice(-4000)}`);
-    expect((await OWNER.must("docker version --format '{{.Server.Version}}'")).trim()).toStartWith(
-      "29.",
+const hasOwnerTag =
+  (await $`git -C ${ROOT} rev-parse --verify --quiet ${"v1.0.0-dev^{commit}"}`.nothrow().quiet())
+    .exitCode === 0;
+describe.skipIf(!hasOwnerTag)(
+  "(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is updated by itself, and Railpack deploys work again",
+  () => {
+    const TAG = "v1.0.0-dev";
+    const TAG_VERSION = "1.0.0-dev";
+    const OWNER = new TestServer(e2eName("nz1-m6-ubuntu-e"), UBUNTU.image, true);
+    const tagRunners = join(
+      resolve(process.env.NZ1_E2E_TAG_RUNNERS ?? join(ROOT, "e2e", ".work", "tag-runners")),
+      TAG,
     );
-    expect(await OWNER.must("docker info --format '{{json .DriverStatus}}'")).toContain(
-      "io.containerd.snapshotter.v1",
-    );
+    const tagBinary = join(tagRunners, `nearzero-runner-linux-${ARCH}`);
+    const current = join(WORK, "runners");
+    const APP_TEXT = "hello from the owner's app";
+    let tagSha = "";
+    let serverId = "";
+    let appId = "";
 
-    // Nearzero as it was before the upgrade: 1.0.0-dev, carrying the tag's runner.
-    carry(tagRunners, TAG_VERSION);
-    // The tag's runner, put where setup puts the runner and restarted as setup restarts it.
-    const before = Date.now();
-    await $`docker cp ${tagBinary} ${OWNER.name}:/tmp/nearzero-runner.tag`.quiet();
-    await OWNER.must(
-      "install -m 0755 /tmp/nearzero-runner.tag /usr/local/bin/nearzero-runner.tag && mv -f /usr/local/bin/nearzero-runner.tag /usr/local/bin/nearzero-runner && rm -f /tmp/nearzero-runner.tag && systemctl restart nearzero-runner",
-    );
-    const connected = await eventually(
-      "the 1.0.0-dev runner to connect",
-      async () => {
-        const connection = hub().connection(serverId);
-        return connection && connection.connectedAt > before ? connection : null;
-      },
-      120_000,
-      500,
-    );
-    expect(connected).toMatchObject({ runnerVersion: TAG_VERSION, protocol: 1 });
-    expect((await OWNER.must("sha256sum /usr/local/bin/nearzero-runner")).split(" ")[0]).toBe(
-      tagSha,
-    );
-    expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${TAG_VERSION}`);
-    // Nearzero still carries 1.0.0-dev here: nothing updates it yet.
-    await Bun.sleep(2_000);
-    expect(await updatesOf(serverId)).toEqual([]);
-  }, 1_800_000);
+    beforeAll(async () => {
+      const built =
+        await $`bun ${join(import.meta.dir, "tag-runner.ts")} ${TAG} ${ARCH} glibc ${tagRunners}`
+          .cwd(ROOT)
+          .nothrow()
+          .quiet();
+      if (built.exitCode !== 0) {
+        throw new Error(`Building ${TAG}'s runner failed:\n${built.stdout}${built.stderr}`);
+      }
+      tagSha = new Bun.CryptoHasher("sha256")
+        .update(await Bun.file(tagBinary).arrayBuffer())
+        .digest("hex");
+      await OWNER.start();
+      const key = await harness.test.db
+        .selectFrom("ssh_key")
+        .select("public_key")
+        .where("id", "=", keyId)
+        .executeTakeFirstOrThrow();
+      await OWNER.write("/home/ubuntu/.ssh/authorized_keys", `${key.public_key}\n`, "ubuntu");
+    }, 900_000);
 
-  test("a Railpack deploy fails as on the owner's server: \"The build didn't leave an image named nearzero/…\"", async () => {
-    const project = await owner.post("/projects", { name: "owner-app-project" });
-    if (project.status !== 201) throw new Error(JSON.stringify(project.body));
-    const created = await owner.post(`/environments/${project.body.environmentId}/services`, {
-      kind: "application",
-      name: "owner-app",
-      serverId,
-      settings: { servicePort: 3000 },
-    });
-    if (created.status !== 201) throw new Error(JSON.stringify(created.body));
-    appId = created.body.service.id as string;
-    ids["owner-app"] = appId;
-    await owner.patch(`/services/${appId}/deploy-settings`, { stabilitySeconds: 3 });
+    afterAll(async () => {
+      carry(current, VERSION);
+      await OWNER.exec("journalctl -u nearzero-runner --no-pager")
+        .then((result) => log(`${OWNER.name}-runner`, result.out))
+        .catch(() => {});
+      if (KEEP) {
+        console.log(`Kept ${OWNER.name}; remove it with: docker rm -fv ${OWNER.name}`);
+        return;
+      }
+      await OWNER.remove();
+    }, 300_000);
 
-    // A small Node app on a known framework (Hono) without a Dockerfile: the automatic builder
-    // picks Railpack.
-    const folder = join(WORK, "owner-app");
-    await mkdir(folder, { recursive: true });
-    await writeFile(
-      join(folder, "package.json"),
-      `${JSON.stringify(
-        {
-          name: "owner-app",
-          version: "1.0.0",
-          private: true,
-          scripts: { start: "node server.js" },
-          dependencies: { hono: "4.6.14" },
+    test("the owner's server: set up on Docker 29 with the containerd image store, running the 1.0.0-dev runner built from the v1.0.0-dev tag", async () => {
+      carry(current, VERSION);
+      serverId = await addServer("owner-1", OWNER, "ubuntu");
+      const { view, log: text } = await runSetup(serverId);
+      if (view.run.state !== "succeeded")
+        throw new Error(`${view.run.failure?.message}\n\n${text.slice(-4000)}`);
+      expect(
+        (await OWNER.must("docker version --format '{{.Server.Version}}'")).trim(),
+      ).toStartWith("29.");
+      expect(await OWNER.must("docker info --format '{{json .DriverStatus}}'")).toContain(
+        "io.containerd.snapshotter.v1",
+      );
+
+      // Nearzero as it was before the upgrade: 1.0.0-dev, carrying the tag's runner.
+      carry(tagRunners, TAG_VERSION);
+      // The tag's runner, put where setup puts the runner and restarted as setup restarts it.
+      const before = Date.now();
+      await $`docker cp ${tagBinary} ${OWNER.name}:/tmp/nearzero-runner.tag`.quiet();
+      await OWNER.must(
+        "install -m 0755 /tmp/nearzero-runner.tag /usr/local/bin/nearzero-runner.tag && mv -f /usr/local/bin/nearzero-runner.tag /usr/local/bin/nearzero-runner && rm -f /tmp/nearzero-runner.tag && systemctl restart nearzero-runner",
+      );
+      const connected = await eventually(
+        "the 1.0.0-dev runner to connect",
+        async () => {
+          const connection = hub().connection(serverId);
+          return connection && connection.connectedAt > before ? connection : null;
         },
-        null,
-        2,
-      )}\n`,
-    );
-    await writeFile(
-      join(folder, "server.js"),
-      `const http = require("node:http");\nhttp\n  .createServer((request, response) => {\n    response.writeHead(200, { "content-type": "text/plain" });\n    response.end(${JSON.stringify(`${APP_TEXT}\n`)});\n  })\n  .listen(Number(process.env.PORT) || 3000, "0.0.0.0");\n`,
-    );
-    await $`cd ${folder} && zip -qr ../owner-app.zip .`.quiet();
-    const zip = new Uint8Array(await Bun.file(join(WORK, "owner-app.zip")).arrayBuffer());
-    const uploaded = await owner.request("POST", `/services/${appId}/source/upload?deploy=1`, zip, {
-      "content-type": "application/zip",
-    });
-    expect(uploaded.status).toBe(201);
-    const done = await deploymentEnded(
-      uploaded.body.deployment.id,
-      `owner-app-${TAG_VERSION}`,
-      1_700_000,
-    );
-    // The builder is recorded only for a build that finished; the log says which one ran.
-    expect(done.log).toContain("Automatic build: using railpack (detected Hono)");
-    expect(done.status).toBe("failed");
-    expect(done.log).toContain("The build didn't leave an image named nearzero/");
-    expect(hub().connection(serverId)?.runnerVersion).toBe(TAG_VERSION);
-  }, 1_800_000);
+        120_000,
+        500,
+      );
+      expect(connected).toMatchObject({ runnerVersion: TAG_VERSION, protocol: 1 });
+      expect((await OWNER.must("sha256sum /usr/local/bin/nearzero-runner")).split(" ")[0]).toBe(
+        tagSha,
+      );
+      expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${TAG_VERSION}`);
+      // Nearzero still carries 1.0.0-dev here: nothing updates it yet.
+      await Bun.sleep(2_000);
+      expect(await updatesOf(serverId)).toEqual([]);
+    }, 1_800_000);
 
-  test("Nearzero is upgraded: the runner is updated by itself (not with Update runner) and reports the new version", async () => {
-    carry(current, VERSION);
-    // Restarting Nearzero drops every runner's connection; this one connects again, older.
-    hub().disconnect(serverId);
-    const update = await updateEnded(serverId, null);
-    expect(update).toMatchObject({
-      state: "succeeded",
-      trigger: "connected",
-      requested_by: null,
-      from_version: TAG_VERSION,
-      to_version: VERSION,
-    });
-    expect(hub().connection(serverId)).toMatchObject({ runnerVersion: VERSION, protocol: 1 });
-    expect(await runnerOf(serverId)).toMatchObject({
-      state: "online",
-      version: VERSION,
-      outdated: false,
-      update: null,
-    });
-    expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${VERSION}`);
-    // The 1.0.0-dev runner is kept beside it.
-    expect(
-      (await OWNER.must("sha256sum /usr/local/bin/nearzero-runner.previous")).split(" ")[0],
-    ).toBe(tagSha);
-  }, 900_000);
+    test("a Railpack deploy fails as on the owner's server: \"The build didn't leave an image named nearzero/…\"", async () => {
+      const project = await owner.post("/projects", { name: "owner-app-project" });
+      if (project.status !== 201) throw new Error(JSON.stringify(project.body));
+      const created = await owner.post(`/environments/${project.body.environmentId}/services`, {
+        kind: "application",
+        name: "owner-app",
+        serverId,
+        settings: { servicePort: 3000 },
+      });
+      if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+      appId = created.body.service.id as string;
+      ids["owner-app"] = appId;
+      await owner.patch(`/services/${appId}/deploy-settings`, { stabilitySeconds: 3 });
 
-  test("the same app deploys again with Railpack and serves", async () => {
-    const started = await owner.post(`/services/${appId}/deployments`, {});
-    if (started.status !== 202) throw new Error(JSON.stringify(started.body));
-    const done = await deploymentEnded(
-      started.body.deployment.id,
-      `owner-app-${VERSION}`,
-      1_700_000,
-    );
-    if (done.status !== "active") throw new Error(done.log.slice(-4000));
-    expect(done.log).toContain("Automatic build: using railpack (detected Hono)");
-    expect(done.builder).toBe("railpack");
-    expect(done.log).not.toContain("The build didn't leave an image named");
-    const page = await eventually(
-      "the owner's app to answer through the router",
-      async () => {
-        const body = await curl(OWNER, "owner-app.test.localhost");
-        return body.includes(APP_TEXT) ? body : null;
-      },
-      120_000,
-    );
-    expect(page).toContain(APP_TEXT);
-  }, 1_800_000);
-});
+      // A small Node app on a known framework (Hono) without a Dockerfile: the automatic builder
+      // picks Railpack.
+      const folder = join(WORK, "owner-app");
+      await mkdir(folder, { recursive: true });
+      await writeFile(
+        join(folder, "package.json"),
+        `${JSON.stringify(
+          {
+            name: "owner-app",
+            version: "1.0.0",
+            private: true,
+            scripts: { start: "node server.js" },
+            dependencies: { hono: "4.6.14" },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      await writeFile(
+        join(folder, "server.js"),
+        `const http = require("node:http");\nhttp\n  .createServer((request, response) => {\n    response.writeHead(200, { "content-type": "text/plain" });\n    response.end(${JSON.stringify(`${APP_TEXT}\n`)});\n  })\n  .listen(Number(process.env.PORT) || 3000, "0.0.0.0");\n`,
+      );
+      await $`cd ${folder} && zip -qr ../owner-app.zip .`.quiet();
+      const zip = new Uint8Array(await Bun.file(join(WORK, "owner-app.zip")).arrayBuffer());
+      const uploaded = await owner.request(
+        "POST",
+        `/services/${appId}/source/upload?deploy=1`,
+        zip,
+        {
+          "content-type": "application/zip",
+        },
+      );
+      expect(uploaded.status).toBe(201);
+      const done = await deploymentEnded(
+        uploaded.body.deployment.id,
+        `owner-app-${TAG_VERSION}`,
+        1_700_000,
+      );
+      // The builder is recorded only for a build that finished; the log says which one ran.
+      expect(done.log).toContain("Automatic build: using railpack (detected Hono)");
+      expect(done.status).toBe("failed");
+      expect(done.log).toContain("The build didn't leave an image named nearzero/");
+      expect(hub().connection(serverId)?.runnerVersion).toBe(TAG_VERSION);
+    }, 1_800_000);
+
+    test("Nearzero is upgraded: the runner is updated by itself (not with Update runner) and reports the new version", async () => {
+      carry(current, VERSION);
+      // Restarting Nearzero drops every runner's connection; this one connects again, older.
+      hub().disconnect(serverId);
+      const update = await updateEnded(serverId, null);
+      expect(update).toMatchObject({
+        state: "succeeded",
+        trigger: "connected",
+        requested_by: null,
+        from_version: TAG_VERSION,
+        to_version: VERSION,
+      });
+      expect(hub().connection(serverId)).toMatchObject({ runnerVersion: VERSION, protocol: 1 });
+      expect(await runnerOf(serverId)).toMatchObject({
+        state: "online",
+        version: VERSION,
+        outdated: false,
+        update: null,
+      });
+      expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${VERSION}`);
+      // The 1.0.0-dev runner is kept beside it.
+      expect(
+        (await OWNER.must("sha256sum /usr/local/bin/nearzero-runner.previous")).split(" ")[0],
+      ).toBe(tagSha);
+    }, 900_000);
+
+    test("the same app deploys again with Railpack and serves", async () => {
+      const started = await owner.post(`/services/${appId}/deployments`, {});
+      if (started.status !== 202) throw new Error(JSON.stringify(started.body));
+      const done = await deploymentEnded(
+        started.body.deployment.id,
+        `owner-app-${VERSION}`,
+        1_700_000,
+      );
+      if (done.status !== "active") throw new Error(done.log.slice(-4000));
+      expect(done.log).toContain("Automatic build: using railpack (detected Hono)");
+      expect(done.builder).toBe("railpack");
+      expect(done.log).not.toContain("The build didn't leave an image named");
+      const page = await eventually(
+        "the owner's app to answer through the router",
+        async () => {
+          const body = await curl(OWNER, "owner-app.test.localhost");
+          return body.includes(APP_TEXT) ? body : null;
+        },
+        120_000,
+      );
+      expect(page).toContain(APP_TEXT);
+    }, 1_800_000);
+  },
+);
 
 function hub() {
   return harness.services.runners;
