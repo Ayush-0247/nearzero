@@ -7,6 +7,7 @@ import {
   type TaskCommandKind,
   type TaskRunAnswer,
 } from "@nearzero/shared";
+import { outsideUnit } from "../access/service.ts";
 import { type CommandContext, CommandError } from "../commands.ts";
 import type { DockerClient } from "../docker/client.ts";
 import { demuxDockerStream } from "../docker/demux.ts";
@@ -246,6 +247,63 @@ async function taskUser(): Promise<TaskUser> {
   }
 }
 
+/**
+ * A script on the server itself, its output into the stream: as the given user, or as the runner
+ * without one. On the Nearzero host it goes through a helper container, always as root.
+ */
+export async function runScriptOnServer(
+  spec: {
+    runId: string;
+    shell: "bash" | "sh";
+    script: string;
+    timeoutMs: number;
+    user: TaskUser | null;
+    /** Nearzero's own work on the server, which the runner's service may not do itself (65.4). */
+    outside?: boolean;
+  },
+  context: CommandContext,
+  stream: RunnerStream,
+): Promise<TaskRunAnswer> {
+  const { runId, shell: program, script, timeoutMs } = spec;
+  if (context.containerized) {
+    const run = await startOnHost(
+      context.docker,
+      { runId, shell: program, flags: [], script, timeoutMs },
+      (bytes) => stream.write(bytes),
+    );
+    running.set(runId, run.stop);
+    const stop = () => void run.stop();
+    stream.onClose(stop);
+    context.signal.addEventListener("abort", stop, { once: true });
+    try {
+      const outcome = await run.done;
+      return { exitCode: outcome.exitCode, stopped: outcome.stopped, timedOut: outcome.timedOut };
+    } finally {
+      running.delete(runId);
+    }
+  }
+  const shell = startShell({
+    shell: program,
+    script,
+    env: { [TASK_RUN_MARKER]: runId },
+    timeoutMs,
+    onOutput: (bytes) => stream.write(bytes),
+    ...(spec.user ? { user: spec.user } : {}),
+    ...(spec.outside ? { outside: outsideUnit() } : {}),
+  });
+  running.set(runId, async () => shell.stop());
+  const stop = () => shell.stop();
+  stream.onClose(stop);
+  context.signal.addEventListener("abort", stop, { once: true });
+  try {
+    const outcome = await shell.done;
+    if (outcome.error) throw new CommandError("failed", outcome.error);
+    return { exitCode: outcome.exitCode, stopped: outcome.stopped, timedOut: outcome.timedOut };
+  } finally {
+    running.delete(runId);
+  }
+}
+
 // ---- Handlers
 
 export const taskHandlers: { [K in TaskCommandKind]: Handler<K> } = {
@@ -308,43 +366,17 @@ export const taskHandlers: { [K in TaskCommandKind]: Handler<K> } = {
       context.signal.addEventListener("abort", stopOnClose, { once: true });
       return runInContainer(params, context, stream);
     }
-    const timeoutMs = params.timeoutSeconds * 1000;
-    if (context.containerized) {
-      const run = await startOnHost(
-        context.docker,
-        { runId: params.runId, shell: params.shell, flags: [], script: params.script, timeoutMs },
-        (bytes) => stream.write(bytes),
-      );
-      running.set(params.runId, run.stop);
-      const stop = () => void run.stop();
-      stream.onClose(stop);
-      context.signal.addEventListener("abort", stop, { once: true });
-      try {
-        const outcome = await run.done;
-        return { exitCode: outcome.exitCode, stopped: outcome.stopped, timedOut: outcome.timedOut };
-      } finally {
-        running.delete(params.runId);
-      }
-    }
-    const shell = startShell({
-      shell: params.shell,
-      script: params.script,
-      env: { [TASK_RUN_MARKER]: params.runId },
-      timeoutMs,
-      onOutput: (bytes) => stream.write(bytes),
-      user: await taskUser(),
-    });
-    running.set(params.runId, async () => shell.stop());
-    const stop = () => shell.stop();
-    stream.onClose(stop);
-    context.signal.addEventListener("abort", stop, { once: true });
-    try {
-      const outcome = await shell.done;
-      if (outcome.error) throw new CommandError("failed", outcome.error);
-      return { exitCode: outcome.exitCode, stopped: outcome.stopped, timedOut: outcome.timedOut };
-    } finally {
-      running.delete(params.runId);
-    }
+    return runScriptOnServer(
+      {
+        runId: params.runId,
+        shell: params.shell,
+        script: params.script,
+        timeoutMs: params.timeoutSeconds * 1000,
+        user: context.containerized ? null : await taskUser(),
+      },
+      context,
+      stream,
+    );
   },
 
   "task.stop": async (params, context) => {

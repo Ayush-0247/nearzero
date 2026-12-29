@@ -10,12 +10,14 @@ import {
   type ParsedCommandParams,
   SERVICE_FOLDER_VARIABLE,
 } from "@nearzero/shared";
+import { noteOwn } from "../access/record.ts";
 import { BUILD_CACHE_FILE, withBuildCacheRecorded } from "../builds/build-cache.ts";
 import { PULLED_IMAGES_FILE, recordPulledImages } from "../builds/pulled-images.ts";
 import type { CommandContext } from "../commands.ts";
 import { DockerError, repoDigestFor } from "../docker/client.ts";
-import { runCommand } from "../exec/command.ts";
+import { type CommandResult, runCommand } from "../exec/command.ts";
 import type { RunnerStream } from "../streams/stream.ts";
+import { type CheckedDeploy, checkDeploy } from "./checked.ts";
 import {
   checkBindPath,
   engineView,
@@ -113,6 +115,18 @@ async function stackContainers(
     service: item.Labels?.[COMPOSE_SERVICE] ?? "",
     state: item.State,
   }));
+}
+
+/** The volumes the stack's containers use, by name. */
+async function stackVolumes(context: CommandContext, project: string): Promise<string[]> {
+  const list = await context.docker
+    .listContainers({ all: true, labels: [`${COMPOSE_PROJECT}=${project}`] })
+    .catch(() => []);
+  return list.flatMap((item) =>
+    (item.Mounts ?? []).flatMap((mount) =>
+      mount.Type === "volume" && mount.Name ? [mount.Name] : [],
+    ),
+  );
 }
 
 /**
@@ -336,25 +350,11 @@ export const composeHandlers: { [K in ComposeCommandKind]: Handler<K> } = {
     }
 
     const hostFolder = await engineView(context.docker, context.containerized, folder);
-    const base = [
-      "docker",
-      "compose",
-      "--ansi",
-      "never",
-      "--project-name",
-      params.project,
-      "--project-directory",
-      projectDirectory,
-    ];
-    for (const file of files) base.push("--file", file);
-    for (const extra of params.extraEnvFiles)
-      base.push("--env-file", join(projectDirectory, extra));
-    base.push("--env-file", envPath);
     const env = composeEnv(context, { [SERVICE_FOLDER_VARIABLE]: hostFolder });
-    const run = (args: string[], timeoutMs: number) =>
+    const compose = (argv: string[], cwd: string, timeoutMs: number) =>
       runCommand({
-        argv: [...base, ...args],
-        cwd: projectDirectory,
+        argv,
+        cwd,
         env,
         timeoutMs,
         secrets: params.secrets,
@@ -362,75 +362,123 @@ export const composeHandlers: { [K in ComposeCommandKind]: Handler<K> } = {
         onOutput: (text) => stream.text(text),
       });
     /** "<what>:" and the last lines Compose printed (secrets already cut out). */
-    const explain = (what: string, result: Awaited<ReturnType<typeof run>>) => {
+    const explain = (what: string, result: CommandResult) => {
       if (result.timedOut) return `${what}: it took too long and was stopped.`;
       const tail = lastLines(result.output, 12);
       return tail ? `${what}:\n${tail}` : `${what} (exit code ${result.exitCode ?? "none"}).`;
     };
 
     stream.text("Checking the Compose file with Docker Compose\n");
-    const validated = await run(["config", "--quiet"], 2 * 60_000);
-    if (validated.cancelled) throw new Error("The command was cancelled.");
-    if (validated.exitCode !== 0)
-      return fail("validate", explain("Docker Compose refused the file", validated));
-
-    // The stack's images that aren't on the server yet: those Compose pulls or builds now are
-    // Nearzero's, and recorded so uninstalling removes them (spec 32.10). Images that were here
-    // before are never recorded.
-    const newImages = await missingImages(context, run).catch(() => []);
-    const noteNewImages = () => recordNewImages(context, newImages).catch(() => {});
-
-    if (params.pull) {
-      stream.text("Pulling images\n");
-      const pulled = await run(["pull", "--ignore-buildable"], 30 * 60_000);
-      await noteNewImages();
-      if (pulled.cancelled) throw new Error("The command was cancelled.");
-      if (pulled.exitCode !== 0) return fail("pull", explain("Pulling the images failed", pulled));
-    }
-    if (params.build) {
-      stream.text(`Building images${params.noCache ? ", without cached layers" : ""}\n`);
-      // The cache this build makes is noted, so uninstalling removes it (spec 32.10).
-      const built = await withBuildCacheRecorded(
-        context.docker,
-        join(context.workDirectory, BUILD_CACHE_FILE),
-        () => run(["build", ...(params.noCache ? ["--no-cache"] : [])], 60 * 60_000),
+    let base: string[];
+    let checked: CheckedDeploy | null = null;
+    let cwd = projectDirectory;
+    if (context.access === "apps") {
+      const answer = await checkDeploy(
+        params,
+        context,
+        { folder, engineFolder: hostFolder },
+        (argv, directory) => compose(argv, directory, 2 * 60_000),
       );
-      await noteNewImages();
-      if (built.cancelled) throw new Error("The command was cancelled.");
-      if (built.exitCode !== 0) return fail("build", explain("Building the images failed", built));
-    }
-
-    stream.text("Starting the stack\n");
-    const up = await run(composeUpArgs(params.removeOrphans), 15 * 60_000);
-    await noteNewImages();
-    if (up.cancelled) throw new Error("The command was cancelled.");
-    if (up.exitCode !== 0) return fail("up", explain("docker compose up failed", up), true);
-
-    const containers = await stackContainers(context, params.project);
-    let notConnected: string[] = [];
-    if (params.network) {
-      try {
-        notConnected = await connectAll(context, containers, params.network, stream);
-      } catch (error) {
-        return {
-          ...fail(
-            "connect",
-            `The containers couldn't join ${params.network.name}: ${(error as Error).message}`,
-            true,
-          ),
-          containers,
-        };
+      if ("refused" in answer) return fail("validate", answer.refused);
+      if ("result" in answer) {
+        if (answer.result.cancelled) throw new Error("The command was cancelled.");
+        return fail("validate", explain("Docker Compose refused the file", answer.result));
       }
+      checked = answer.deploy;
+      base = checked.argv;
+      cwd = checked.directory;
+    } else {
+      base = [
+        "docker",
+        "compose",
+        "--ansi",
+        "never",
+        "--project-name",
+        params.project,
+        "--project-directory",
+        projectDirectory,
+      ];
+      for (const file of files) base.push("--file", file);
+      for (const extra of params.extraEnvFiles)
+        base.push("--env-file", join(projectDirectory, extra));
+      base.push("--env-file", envPath);
+      const validated = await compose([...base, "config", "--quiet"], cwd, 2 * 60_000);
+      if (validated.cancelled) throw new Error("The command was cancelled.");
+      if (validated.exitCode !== 0)
+        return fail("validate", explain("Docker Compose refused the file", validated));
     }
-    return {
-      ok: true,
-      stage: null,
-      message: null,
-      touched: true,
-      containers,
-      notConnected,
-      digests: await serviceDigests(context, containers),
-    };
+    const run = (args: string[], timeoutMs: number) => compose([...base, ...args], cwd, timeoutMs);
+
+    try {
+      // The stack's images that aren't on the server yet: those Compose pulls or builds now are
+      // Nearzero's, and recorded so uninstalling removes them (spec 32.10). Images that were here
+      // before are never recorded.
+      const newImages = await missingImages(context, run).catch(() => []);
+      const noteNewImages = () => recordNewImages(context, newImages).catch(() => {});
+
+      if (params.pull) {
+        stream.text("Pulling images\n");
+        const pulled = await run(["pull", "--ignore-buildable"], 30 * 60_000);
+        await noteNewImages();
+        if (pulled.cancelled) throw new Error("The command was cancelled.");
+        if (pulled.exitCode !== 0)
+          return fail("pull", explain("Pulling the images failed", pulled));
+      }
+      if (params.build) {
+        stream.text(`Building images${params.noCache ? ", without cached layers" : ""}\n`);
+        // The cache this build makes is noted, so uninstalling removes it (spec 32.10).
+        const built = await withBuildCacheRecorded(
+          context.docker,
+          join(context.workDirectory, BUILD_CACHE_FILE),
+          () => run(["build", ...(params.noCache ? ["--no-cache"] : [])], 60 * 60_000),
+        );
+        await noteNewImages();
+        if (built.cancelled) throw new Error("The command was cancelled.");
+        if (built.exitCode !== 0)
+          return fail("build", explain("Building the images failed", built));
+      }
+
+      stream.text("Starting the stack\n");
+      const before = await checked?.beforeUp();
+      if (before?.problem) return fail("validate", before.problem);
+      const up = await run(composeUpArgs(params.removeOrphans), 15 * 60_000);
+      await noteNewImages();
+      // Whatever level the server has now: a later one finds what is Nearzero's (spec 65.4).
+      await noteOwn(context.docker, context.workDirectory, {
+        projects: [params.project],
+        volumes: await stackVolumes(context, params.project),
+      });
+      if (up.cancelled) throw new Error("The command was cancelled.");
+      if (up.exitCode !== 0) return fail("up", explain("docker compose up failed", up), true);
+
+      const containers = await stackContainers(context, params.project);
+      let notConnected: string[] = [];
+      if (params.network) {
+        try {
+          notConnected = await connectAll(context, containers, params.network, stream);
+        } catch (error) {
+          return {
+            ...fail(
+              "connect",
+              `The containers couldn't join ${params.network.name}: ${(error as Error).message}`,
+              true,
+            ),
+            containers,
+          };
+        }
+      }
+      return {
+        ok: true,
+        stage: null,
+        message: null,
+        touched: true,
+        containers,
+        notConnected,
+        digests: await serviceDigests(context, containers),
+      };
+    } finally {
+      await checked?.remove();
+    }
   },
 
   "container.restart": async (params, context) => {

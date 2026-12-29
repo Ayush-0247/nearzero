@@ -1,10 +1,13 @@
 import {
   restartProblem,
+  SERVER_ACCESS_LABELS,
+  SERVER_ACCESS_TEXT,
   SERVER_RESTART_TEXT,
   SERVER_STATUS_FILTERS,
   SETUP_STOPPED_REPORTING_MS,
   type StatusTone,
   securitySummaryText,
+  serverAccessCommand,
   serverIsSetUp,
   serverSignIn,
   serverStatus,
@@ -40,6 +43,32 @@ export type ServerLike = Pick<
   | "securityUpdates"
   | "lastRestart"
 >;
+
+/** What the Security tab says a server lets Nearzero do (spec 65.4), or null when it doesn't say. */
+export function accessView(
+  server: { runner: Pick<ServerLike["runner"], "access"> } & Partial<
+    Pick<ServerLike, "sshKey" | "sshUser">
+  >,
+  onHost = false,
+): {
+  label: string;
+  change: string;
+  command: string;
+  /** What a saved SSH key still opens, on a server that otherwise only lets Nearzero manage apps. */
+  key: string | null;
+} | null {
+  const level = server.runner.access;
+  if (!level) return null;
+  return {
+    label: SERVER_ACCESS_LABELS[level],
+    change: SERVER_ACCESS_TEXT.change[level],
+    command: serverAccessCommand(level === "apps" ? "full" : "apps", onHost),
+    key:
+      level === "apps" && server.sshKey && server.sshUser
+        ? SERVER_ACCESS_TEXT.key(server.sshUser)
+        : null,
+  };
+}
 
 /** Nearzero restarts the server now (spec 46.7). */
 export function isRestarting(server: Pick<ServerLike, "lastRestart"> | null | undefined): boolean {

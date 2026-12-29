@@ -3,12 +3,14 @@ import {
   SECURITY_UPDATES_TEXT,
   SERVER_RESTART_EVENT,
   SERVER_RESTART_TEXT,
+  type SecurityMode,
   type SecurityUpdatesCheckView,
   type SecurityUpdatesFamily,
   type SecurityUpdatesView,
   type ServerRestartView,
   type TaskRunAnswer,
 } from "@nearzero/shared";
+import { LISTS_AGE_DAILY, securityRunnerScript } from "@nearzero/shared/server-scripts";
 import { sql } from "kysely";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
@@ -18,13 +20,12 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { HOST_TARGET, HubStopping, RunnerCommandError } from "../runners/hub.ts";
+import { levelOf } from "../runners/level.ts";
 import { resolveTarget } from "../servers/targets.ts";
 import { NotResumable, reasonOf, ServerOps } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
 import { eventWorkspace } from "./cleanup.ts";
-import { STEP_PRELUDE } from "./scripts.ts";
 import { restartedSince, startedAt, storedCheck } from "./security-summary.ts";
-import securityBody from "./security-updates.sh" with { type: "text" };
 import { restartViews, serverRestarting } from "./server-restart-state.ts";
 import "./tables.ts";
 
@@ -48,46 +49,16 @@ export const SECURITY_TICK_JOB = "servers.security-updates-tick";
 export const SECURITY_CHECK_JOB = "servers.security-updates-check";
 export const SECURITY_RUN_JOB = "servers.security-updates-run";
 
-export type SecurityMode = "check" | "enable" | "disable" | "update";
-
 const TICK_MS = 60 * 60_000;
 const CHECK_EVERY_MS = 24 * 3_600_000;
 /** A check that failed is tried again after this, not every hour. */
 const RETRY_FAILED_AFTER_MS = 6 * 3_600_000;
-/** Package lists older than this are refreshed by a check: a day's, or Check now's. */
-export const LISTS_AGE_DAILY = 12 * 3_600;
+/** Package lists older than this are refreshed by Check now (LISTS_AGE_DAILY: the daily one's). */
 const LISTS_AGE_NOW = 10 * 60;
 const CHECK_TIMEOUT_MS = 15 * 60_000;
 const RUN_TIMEOUT_MS = 30 * 60_000;
 /** What is kept of Update now's output. */
 const OUTPUT_KEEP = 64 * 1024;
-
-// ---- The script
-
-/** The script as root runs it: setup's prelude, the mode, then the body. */
-export function securityScript(mode: SecurityMode, listsMaxAgeSeconds = LISTS_AGE_DAILY): string {
-  return `${STEP_PRELUDE}nz_mode=${mode}\nnz_lists_max_age=${Math.round(listsMaxAgeSeconds)}\n${securityBody}`;
-}
-
-/**
- * The script for the runner, which runs it as the setup user (root on the Nearzero host): it runs
- * itself again as root, through `sudo -n` when it isn't. The script is held in a single-quoted
- * variable, which every shell reads the same way (a here-document inside $(…) trips older bash
- * on the ")" of a case pattern).
- */
-export function securityRunnerScript(
-  mode: SecurityMode,
-  listsMaxAgeSeconds = LISTS_AGE_DAILY,
-): string {
-  const inner = securityScript(mode, listsMaxAgeSeconds).replaceAll("'", "'\\''");
-  return [
-    `nz_body='${inner}'`,
-    'if [ "$(id -u)" = 0 ]; then exec bash -c "$nz_body"; fi',
-    'if ! command -v sudo >/dev/null 2>&1; then echo "::nz-sudo::missing"; exit 3; fi',
-    'exec sudo -n -- bash -c "$nz_body"',
-    "",
-  ].join("\n");
-}
 
 // ---- What it printed
 
@@ -475,7 +446,8 @@ function runnerFailure(error: unknown): string {
 async function runOnServer(
   services: ControlServices,
   target: string,
-  script: string,
+  mode: SecurityMode,
+  listsMaxAgeSeconds: number,
   runId: string,
   resume: boolean,
   signal: AbortSignal,
@@ -483,22 +455,36 @@ async function runOnServer(
 ): Promise<{ output: string; exitCode: number | null; timedOut: boolean }> {
   let output = "";
   const ops = new ServerOps(services, target, signal, { resume });
-  const answer = (await ops.stream(
-    "task.run",
-    {
-      runId,
-      place: "server",
-      shell: "bash",
-      script,
-      timeoutSeconds: Math.round(timeoutMs / 1000),
-    },
-    (text) => {
-      output += text;
-      if (output.length > 4 * OUTPUT_KEEP) output = output.slice(-2 * OUTPUT_KEEP);
-    },
-    timeoutMs + 120_000,
-    { key: `security-updates:${runId}` },
-  )) as TaskRunAnswer;
+  const timeoutSeconds = Math.round(timeoutMs / 1000);
+  const onOutput = (text: string) => {
+    output += text;
+    if (output.length > 4 * OUTPUT_KEEP) output = output.slice(-2 * OUTPUT_KEEP);
+  };
+  const wait = timeoutMs + 120_000;
+  const options = { key: `security-updates:${runId}` };
+  // A server that only lets Nearzero manage apps runs its runner's own copy of the script, and
+  // refuses one that is sent to it (spec 65.4). Its runner knows the command: it said the level.
+  const answer = (await ((await levelOf(services.db, target)) === "apps"
+    ? ops.stream(
+        "server.security-updates",
+        { mode, listsMaxAgeSeconds, timeoutSeconds },
+        onOutput,
+        wait,
+        options,
+      )
+    : ops.stream(
+        "task.run",
+        {
+          runId,
+          place: "server",
+          shell: "bash",
+          script: securityRunnerScript(mode, listsMaxAgeSeconds),
+          timeoutSeconds,
+        },
+        onOutput,
+        wait,
+        options,
+      ))) as TaskRunAnswer;
   return { output, exitCode: answer.exitCode, timedOut: answer.timedOut };
 }
 
@@ -551,13 +537,13 @@ export function securityCheckJob(services: ControlServices) {
       }
       const row = await rowOf(db, target);
       const mode = modeFor(row?.automatic ?? null, storedCheck(row?.check_result));
-      const script = securityRunnerScript(mode, payload.fresh ? LISTS_AGE_NOW : LISTS_AGE_DAILY);
       let result: Awaited<ReturnType<typeof runOnServer>>;
       try {
         result = await runOnServer(
           services,
           target,
-          script,
+          mode,
+          payload.fresh ? LISTS_AGE_NOW : LISTS_AGE_DAILY,
           payload.runId,
           job.attempt > 1,
           signal,
@@ -604,7 +590,8 @@ export function securityRunJob(services: ControlServices) {
         result = await runOnServer(
           services,
           target,
-          securityRunnerScript("update", LISTS_AGE_NOW),
+          "update",
+          LISTS_AGE_NOW,
           payload.runId,
           job.attempt > 1,
           signal,

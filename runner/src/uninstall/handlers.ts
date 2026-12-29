@@ -12,6 +12,7 @@ import {
   type ServerUninstallAnswer,
   type UninstallCommandKind,
 } from "@nearzero/shared";
+import { outsideTheService, outsideUnit, serviceIsLimited } from "../access/service.ts";
 import { BUILD_CACHE_FILE, readBuildCacheRecord } from "../builds/build-cache.ts";
 import { PULLED_IMAGES_FILE } from "../builds/pulled-images.ts";
 import { type CommandContext, CommandError } from "../commands.ts";
@@ -140,6 +141,7 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl disable --now ${securityUnit}.timer
   systemctl stop ${securityUnit}.service
   rm -f ${systemdUnit}
+  rm -rf ${systemdUnit}.d
 fi
 rm -f ${securityFiles.join(" ")}
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
@@ -213,7 +215,9 @@ export const systemDeps: UninstallDeps = {
     return path;
   },
   capture: async (argv) => {
-    const result = await runCommand({ argv, timeoutMs: 120_000 }).catch(() => null);
+    // What setup added is in folders the service may not write on a server with limits (65.4).
+    const outside = serviceIsLimited() ? outsideTheService(outsideUnit(), argv) : argv;
+    const result = await runCommand({ argv: outside, timeoutMs: 120_000 }).catch(() => null);
     return result?.exitCode === 0 ? result.output : null;
   },
   systemd: async () =>

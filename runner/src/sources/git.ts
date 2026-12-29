@@ -47,6 +47,11 @@ export interface GitFetch {
   submodules: boolean;
   /** The control plane logged the Fetching line itself, naming the access it uses. */
   announced?: boolean;
+  /**
+   * On a server that only lets Nearzero manage apps (spec 65.4): only addresses of other
+   * machines, submodules included, and never the server's own SSH keys or settings.
+   */
+  remoteOnly?: boolean;
 }
 
 /**
@@ -246,6 +251,7 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
     GIT_TERMINAL_PROMPT: "0",
     GIT_ASKPASS: "/bin/false",
     GIT_CONFIG_NOSYSTEM: "1",
+    ...(spec.remoteOnly ? { GIT_ALLOW_PROTOCOL: "http:https:ssh:git" } : {}),
   };
   const httpAuth = spec.httpAuth && /^https?:\/\//.test(spec.url) ? spec.httpAuth : null;
   if (httpAuth) {
@@ -304,6 +310,7 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
       await writeFile(keyFile, key, { mode: 0o600 });
       env.GIT_SSH_COMMAND = [
         "ssh",
+        ...(spec.remoteOnly ? ["-F", "none"] : []),
         "-i",
         keyFile,
         "-o",
@@ -318,8 +325,9 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
         "ConnectTimeout=20",
       ].join(" ");
     } else {
-      env.GIT_SSH_COMMAND =
-        "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20";
+      // Without a key of its own ssh would try root's, which aren't Nearzero's to use.
+      const own = spec.remoteOnly ? " -F none -o IdentityFile=none -o IdentityAgent=none" : "";
+      env.GIT_SSH_COMMAND = `ssh${own} -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20`;
     }
     const ref = spec.commit ?? (spec.tag ? `refs/tags/${spec.tag}` : `refs/heads/${spec.branch}`);
     const shown = spec.commit

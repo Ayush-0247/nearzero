@@ -4,8 +4,10 @@ import {
   SERVER_RESTART_TEXT,
   type SecurityUpdatesView,
   type ServerRestartPlan,
+  type ServerRestartScript,
   type TaskRunAnswer,
 } from "@nearzero/shared";
+import { restartScripts } from "@nearzero/shared/server-scripts";
 import { type Selectable, sql, type Updateable } from "kysely";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
@@ -17,6 +19,7 @@ import { JobQueue } from "../jobs/queue.ts";
 import { refuseWhileServerMoves } from "../project-moves/held.ts";
 import { serviceTarget } from "../projects/objects.ts";
 import { HOST_TARGET, HubStopping } from "../runners/hub.ts";
+import { levelOf } from "../runners/level.ts";
 import {
   isSwarmTask,
   type RestartContainer,
@@ -92,75 +95,6 @@ type Row = Selectable<ServerRestartTable>;
 
 // ---- On the server
 
-/** A POSIX script, run as root: by itself, or through `sudo -n` (as securityRunnerScript does). */
-function asRoot(body: string): string {
-  return [
-    `nz_body='${body.replaceAll("'", "'\\''")}'`,
-    'if [ "$(id -u)" = 0 ]; then exec sh -c "$nz_body"; fi',
-    'if ! command -v sudo >/dev/null 2>&1; then echo "::nz-sudo::missing"; exit 3; fi',
-    'exec sudo -n -- sh -c "$nz_body"',
-    "",
-  ].join("\n");
-}
-
-const INIT = [
-  "nz_init=none",
-  "if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then nz_init=systemd",
-  "elif [ -d /run/openrc ] && command -v rc-update >/dev/null 2>&1; then nz_init=openrc; fi",
-].join("\n");
-
-/** Which boot this is: the kernel's, and process 1's start (a container keeps its host's kernel). */
-const BOOT =
-  "echo \"::nz::boot $(cat /proc/sys/kernel/random/boot_id)-$(sed 's/^.*) //' /proc/1/stat | cut -d' ' -f20)\"";
-
-/** Everything that has to be true before the server is asked: it changes only what starts at boot. */
-const PREPARE = `${INIT}
-if [ "$nz_init" = none ]; then echo "::nz::refused no-init"; exit 4; fi
-nz_at_boot() {
-  if [ "$nz_init" = openrc ]; then rc-update show default 2>/dev/null | grep -qw "$1"; return; fi
-  case "$(systemctl is-enabled "$1" 2>/dev/null)" in
-    enabled|static|indirect|generated|alias) return 0 ;;
-  esac
-  return 1
-}
-nz_set_at_boot() {
-  if [ "$nz_init" = openrc ]; then rc-update add "$1" default >/dev/null 2>&1; return; fi
-  systemctl enable "$1" >/dev/null 2>&1
-}
-nz_there() {
-  if [ "$nz_init" = openrc ]; then [ -e "/etc/init.d/$1" ]; return; fi
-  systemctl cat "$1" >/dev/null 2>&1
-}
-for nz_unit in docker nearzero-runner; do
-  nz_there "$nz_unit" || continue
-  nz_at_boot "$nz_unit" || nz_set_at_boot "$nz_unit" || true
-  nz_at_boot "$nz_unit" || { echo "::nz::refused $nz_unit"; exit 5; }
-done
-${BOOT}`;
-
-/**
- * Asks for the restart: a few seconds from now where systemd can time it, so this script's answer
- * arrives, else right away after answering. Nothing is left in the background: on the Nearzero
- * host this runs in a helper container, and what outlives its script is ended with it.
- */
-const RESTART = `${INIT}
-if [ "$nz_init" = systemd ]; then
-  if systemd-run --on-active=3 --timer-property=AccuracySec=500ms systemctl reboot -i >/dev/null 2>&1; then
-    echo "::nz::restarting"; exit 0
-  fi
-  echo "::nz::restarting"
-  systemctl --no-block reboot -i
-else
-  echo "::nz::restarting"
-  reboot
-fi`;
-
-export const restartScripts = {
-  prepare: asRoot(PREPARE),
-  restart: asRoot(RESTART),
-  boot: asRoot(BOOT),
-};
-
 interface Answer {
   boot: string | null;
   refused: string | null;
@@ -193,22 +127,33 @@ export function readAnswer(text: string, exitCode: number | null, user: string):
   };
 }
 
-async function runScript(ops: ServerOps, script: string, user: string): Promise<Answer> {
+async function runStep(
+  db: Db,
+  ops: ServerOps,
+  step: ServerRestartScript,
+  user: string,
+): Promise<Answer> {
   let text = "";
-  const answer = (await ops.stream(
-    "task.run",
-    {
-      runId: crypto.randomUUID(),
-      place: "server",
-      shell: "sh",
-      script,
-      timeoutSeconds: Math.round(restartTimes.scriptMs / 1000),
-    },
-    (chunk) => {
-      text = (text + chunk).slice(-64 * 1024);
-    },
-    restartTimes.scriptMs + 30_000,
-  )) as TaskRunAnswer;
+  const timeoutSeconds = Math.round(restartTimes.scriptMs / 1000);
+  const onOutput = (chunk: string) => {
+    text = (text + chunk).slice(-64 * 1024);
+  };
+  const wait = restartTimes.scriptMs + 30_000;
+  // A server that only lets Nearzero manage apps runs its runner's own copy (spec 65.4).
+  const answer = (await ((await levelOf(db, ops.target)) === "apps"
+    ? ops.stream("server.restart", { step, timeoutSeconds }, onOutput, wait)
+    : ops.stream(
+        "task.run",
+        {
+          runId: crypto.randomUUID(),
+          place: "server",
+          shell: "sh",
+          script: restartScripts[step],
+          timeoutSeconds,
+        },
+        onOutput,
+        wait,
+      ))) as TaskRunAnswer;
   return readAnswer(text, answer.exitCode, user);
 }
 
@@ -414,7 +359,7 @@ async function stopIt(services: ControlServices, ops: ServerOps, row: Row): Prom
     return fail("busy", SERVER_RESTART_TEXT.stillBusy);
   }
   const user = await serverUser(db, row.target);
-  const ready = await runScript(ops, restartScripts.prepare, user);
+  const ready = await runStep(db, ops, "prepare", user);
   if (ready.problem || !ready.boot) {
     return fail(ready.refused ?? "script", ready.problem ?? SERVER_RESTART_TEXT.lostRunner);
   }
@@ -437,7 +382,7 @@ async function stopIt(services: ControlServices, ops: ServerOps, row: Row): Prom
   setupBus.emit(row.target, { type: "server" });
   let asked: Answer | null = null;
   try {
-    asked = await runScript(ops, restartScripts.restart, user);
+    asked = await runStep(db, ops, "restart", user);
   } catch (error) {
     if (error instanceof HubStopping) throw error;
     // The server may have gone before it answered; waiting tells.
@@ -462,9 +407,10 @@ async function waitForIt(services: ControlServices, ops: ServerOps, row: Row): P
   }
   // The runner process from before is still there, so the server is too.
   if (live.startedAt === null || live.startedAt !== row.runner_before) {
-    const answer = await runScript(
+    const answer = await runStep(
+      services.db,
       ops,
-      restartScripts.boot,
+      "boot",
       await serverUser(services.db, row.target),
     ).catch((error: unknown) => {
       if (error instanceof HubStopping) throw error;

@@ -29,6 +29,7 @@ import { listRoutes, removeRoute, upsertRoute } from "../routing/routes.ts";
 import { readAnswer } from "../runners/answer.ts";
 import { createJoinToken, revokeRunner } from "../runners/credentials.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
+import { requireFullAccess } from "../runners/level.ts";
 import { joinArguments } from "../runners/link.ts";
 import {
   METRIC_POINTS,
@@ -442,6 +443,8 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
       );
     }
     const target = await resolveTarget(services, actor, c.req.param("id"), "server.manage");
+    // Before the WebSocket: the console asks why with a plain request when it didn't open.
+    await requireFullAccess(services.db, target.key, "open its terminal");
     const upgrade = c.env?.upgrade;
     if (!upgrade || c.req.header("upgrade")?.toLowerCase() !== "websocket") {
       throw new AppError("invalid_request", "Open the terminal with a WebSocket.");

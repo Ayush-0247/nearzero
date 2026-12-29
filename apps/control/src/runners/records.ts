@@ -6,6 +6,7 @@ import {
   routerHttp3Schema,
   runnerChecksSchema,
   runnerIsOlder,
+  type ServerAccess,
   type SystemInfo,
   systemInfoSchema,
   VERSION,
@@ -41,6 +42,8 @@ export interface RunnerView {
   updateNeeded: boolean;
   system: SystemInfo | null;
   checks: RunnerChecks | null;
+  /** What the server lets Nearzero do (spec 65.4), or null from a runner that doesn't say. */
+  access: ServerAccess | null;
   credentialIssuedAt: string | null;
   /**
    * HTTP/3 on the router (R3-22), from a connected runner that reports it: on, or off with the
@@ -72,6 +75,7 @@ interface RunnerRow {
   protocol: number | null;
   system: unknown;
   checks: unknown;
+  access: string | null;
   connected_at: Date | null;
   last_seen_at: Date | null;
   refusal: string | null;
@@ -137,6 +141,7 @@ function view(
     updateNeeded: state === "update_needed",
     system: system.success ? system.data : null,
     checks: checks.success ? checks.data : null,
+    access: row?.access === "apps" || row?.access === "full" ? row.access : null,
     credentialIssuedAt: row?.credential_issued_at?.toISOString() ?? null,
     http3,
     nearzeroVersion: VERSION,
@@ -154,6 +159,7 @@ const COLUMNS = [
   "protocol",
   "system",
   "checks",
+  "access",
   "connected_at",
   "last_seen_at",
   "refusal",

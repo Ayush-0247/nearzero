@@ -9,6 +9,7 @@ import type { Db } from "../db/database.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
+import { ON_THE_SERVER, requireFullAccess } from "../runners/level.ts";
 import { HOST_NAME } from "../servers/targets.ts";
 import type { ContainerSummary } from "../service-runtime/server-ops.ts";
 import { ServerOps } from "../service-runtime/server-ops.ts";
@@ -128,6 +129,7 @@ export async function resolvePlace(
 ): Promise<ResolvedPlace> {
   if (input.place === "host") {
     if (!actor.isInstanceAdmin) throw new AppError("forbidden", TASK_MESSAGES.hostOnly);
+    await requireFullAccess(services.db, HOST_TARGET, ON_THE_SERVER);
     return {
       place: "host",
       serviceId: null,
@@ -154,6 +156,7 @@ export async function resolvePlace(
       .where("workspace_id", "=", actor.workspace.id)
       .executeTakeFirst();
     if (!row) throw new AppError("not_found", SERVER_NOT_FOUND);
+    await requireFullAccess(services.db, row.id, ON_THE_SERVER);
     return {
       place: "server",
       serviceId: null,

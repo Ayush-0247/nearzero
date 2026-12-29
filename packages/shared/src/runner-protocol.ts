@@ -10,8 +10,10 @@ import { firewallCommandSchemas } from "./runner-firewall.ts";
 import { migrationCommandSchemas } from "./runner-migration.ts";
 import { moveCommandSchemas } from "./runner-moves.ts";
 import { screenshotCommandSchemas } from "./runner-screenshots.ts";
+import { SERVER_STREAMING_COMMANDS, serverCommandSchemas } from "./runner-server.ts";
 import { TASK_STREAMING_COMMANDS, taskCommandSchemas } from "./runner-tasks.ts";
 import { uninstallCommandSchemas } from "./runner-uninstall.ts";
+import { SERVER_ACCESS_LEVELS } from "./server-access.ts";
 
 /**
  * The protocol between the control plane and the runner on every server (spec 25 D1 option C,
@@ -599,6 +601,8 @@ export const commandParamsSchemas = {
   ...composeCommandSchemas,
   // Tasks and the router's request log (spec 12, 13).
   ...taskCommandSchemas,
+  // Nearzero's own work on the server itself (spec 65.4).
+  ...serverCommandSchemas,
   ...accessLogCommandSchemas,
   // Moving a 0.1.x install to 1.0 (spec 29.5).
   ...migrationCommandSchemas,
@@ -656,6 +660,7 @@ export const STREAMING_COMMANDS: ReadonlySet<CommandKind> = new Set<CommandKind>
   ...BACKUP_STREAMING_COMMANDS,
   ...COMPOSE_STREAMING_COMMANDS,
   ...TASK_STREAMING_COMMANDS,
+  ...SERVER_STREAMING_COMMANDS,
 ]);
 
 export function isCommandKind(value: string): value is CommandKind {
@@ -690,6 +695,8 @@ export const RUNNER_FAILURE_REASONS = {
   gitNotFound: "git_not_found",
   gitSshKey: "git_ssh_key",
   gitSubmodule: "git_submodule",
+  /** The server's own level doesn't cover the command (spec 65.4); the message is for people. */
+  notAllowed: "not_allowed",
 } as const;
 
 const runnerError = z.object({
@@ -758,6 +765,8 @@ export const helloSchema = z.object({
    * time means the server restarted meanwhile (spec 46.7).
    */
   bootId: z.string().min(1).max(200).optional(),
+  /** What the server lets Nearzero do (spec 65.4); a runner that doesn't say it allows it all. */
+  access: z.enum(SERVER_ACCESS_LEVELS).optional().catch(undefined),
   system: systemInfoSchema,
   checks: runnerChecksSchema,
   /** Streams still open on the runner, with the output it still holds for each. */
@@ -823,6 +832,8 @@ export const runnerMessageSchema = z.discriminatedUnion("type", [
     containers: z.array(containerStateSchema).max(10_000),
     router: routerStateSchema,
     checks: runnerChecksSchema,
+    /** As in the hello: a person can change it on the server at any time. */
+    access: z.enum(SERVER_ACCESS_LEVELS).optional().catch(undefined),
   }),
   z.object({ type: z.literal("metrics"), samples: z.array(metricsSampleSchema).min(1).max(2_000) }),
 ]);

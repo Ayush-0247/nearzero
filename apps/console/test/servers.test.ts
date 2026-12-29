@@ -17,6 +17,7 @@ import {
 } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../src/lib/data/operations-types.ts";
 import {
+  accessView,
   authorizeKeyCommand,
   dnsCardError,
   isSettling,
@@ -67,6 +68,45 @@ function server(patch: Partial<ServerRecord> = {}): ServerRecord {
     ...patch,
   };
 }
+
+describe("what a server lets Nearzero do, on its Security tab (spec 65.4)", () => {
+  const runner = (access: "apps" | "full" | null | undefined) => ({ ...server().runner, access });
+
+  test("the level, and the command that changes it on the server", () => {
+    expect(accessView(server({ runner: runner("full") }))).toEqual({
+      label: "Full access",
+      change: "Allow apps only",
+      command: "sudo nearzero-runner allow apps",
+      key: null,
+    });
+    const apps = accessView(server({ runner: runner("apps"), sshKey: null }));
+    expect(apps?.label).toBe("Apps only");
+    expect(apps?.command).toBe("sudo nearzero-runner allow full");
+    expect(apps?.key).toBeNull();
+  });
+
+  test("a saved SSH key is named while it still opens the whole server", () => {
+    expect(accessView(server({ runner: runner("apps") }))?.key).toContain(
+      "can still do everything ubuntu can on this server",
+    );
+  });
+
+  test("the Nearzero host changes its own with its own command, and has no key", () => {
+    const host = accessView({ runner: { access: "full" } }, true);
+    expect(host?.command).toBe("sudo nearzero allow apps");
+    expect(accessView({ runner: { access: "apps" } }, true)).toEqual({
+      label: "Apps only",
+      change: "Allow full access",
+      command: "sudo nearzero allow full",
+      key: null,
+    });
+  });
+
+  test("an older runner doesn't say, so nothing is shown", () => {
+    expect(accessView(server())).toBeNull();
+    expect(accessView(server({ runner: runner(null) }))).toBeNull();
+  });
+});
 
 describe("a server's status, in one set of words (spec 32.1)", () => {
   test("the five badges", () => {

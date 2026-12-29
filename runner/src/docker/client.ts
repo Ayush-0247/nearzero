@@ -88,6 +88,7 @@ export interface ContainerSummary {
   Status: string;
   Labels: Record<string, string> | null;
   Created: number;
+  Mounts?: { Type: string; Source?: string; Destination: string; Name?: string; RW?: boolean }[];
 }
 
 export interface ContainerDetails {
@@ -116,8 +117,21 @@ export interface ContainerDetails {
   HostConfig: {
     Binds: string[] | null;
     PortBindings?: Record<string, { HostIp?: string; HostPort?: string }[] | null> | null;
+    NetworkMode?: string;
+    PidMode?: string;
+    IpcMode?: string;
+    UTSMode?: string;
+    UsernsMode?: string;
+    CgroupnsMode?: string;
+    CgroupParent?: string;
+    Privileged?: boolean;
+    CapAdd?: string[] | null;
+    SecurityOpt?: string[] | null;
+    VolumesFrom?: string[] | null;
+    Devices?: unknown[] | null;
+    DeviceCgroupRules?: string[] | null;
   };
-  Mounts: { Type: string; Source: string; Destination: string; Name?: string }[];
+  Mounts: { Type: string; Source: string; Destination: string; Name?: string; RW?: boolean }[];
   NetworkSettings: { Networks: Record<string, { IPAddress: string; Aliases: string[] | null }> };
   Image: string;
 }
@@ -287,7 +301,35 @@ export class DockerClient {
     return `/v${this.#apiVersion ?? (await this.negotiate())}`;
   }
 
+  /** Containers nothing may start for now, by id and name (holdStopped). */
+  readonly #held = new Set<string>();
+
+  /**
+   * Keeps stopped containers stopped while a stack that replaces them is started: a start sent
+   * meanwhile, by any command, is refused. Answers how to let go of them.
+   */
+  holdStopped(containers: readonly { id: string; name: string }[]): () => void {
+    const names = containers.flatMap((item) => [item.id, item.name]);
+    for (const name of names) this.#held.add(name);
+    return () => {
+      for (const name of names) this.#held.delete(name);
+    };
+  }
+
+  #refuseHeld(method: string, path: string): void {
+    if (this.#held.size === 0 || method !== "POST") return;
+    const asked = /^\/containers\/([^/]+)\/(?:start|restart|unpause)$/.exec(path)?.[1];
+    if (!asked) return;
+    const id = decodeURIComponent(asked);
+    for (const held of this.#held) {
+      if (held.startsWith(id) || id === held) {
+        throw new DockerError(409, "That container is being replaced by a newer one.");
+      }
+    }
+  }
+
   async request(method: string, path: string, options: RequestOptions = {}): Promise<Response> {
+    this.#refuseHeld(method, path);
     const url = new URL(`http://docker${await this.#prefix()}${path}`);
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));

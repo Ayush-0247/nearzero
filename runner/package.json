@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@nearzero/shared": "workspace:*"
+    "@nearzero/shared": "workspace:*",
+    "yaml": "2.9.1"
   }
 }

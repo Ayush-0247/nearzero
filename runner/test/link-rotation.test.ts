@@ -132,6 +132,7 @@ function session(
     workDirectory: join(state, "work"),
     dockerSocket: "/nowhere.sock",
     containerized: false,
+    access: () => "full",
   });
 }
 

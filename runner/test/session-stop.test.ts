@@ -79,6 +79,7 @@ async function sessionWith(cleanupMs: number) {
   };
   let socket: FakeSocket | null = null;
   const session = new RunnerSession({
+    access: () => "full",
     controlUrl: "http://control.test",
     // Like the Nearzero host's runner on its private network: no remote runner uses plain HTTP.
     allowPlain: true,

@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./browser": "./src/browser.ts"
+    "./browser": "./src/browser.ts",
+    "./server-scripts": "./src/server-scripts.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

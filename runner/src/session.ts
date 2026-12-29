@@ -12,14 +12,18 @@ import {
   parseControlMessage,
   RUNNER_CLOSE,
   RUNNER_CONNECT_PATH,
+  RUNNER_FAILURE_REASONS,
   RUNNER_PROTOCOL_MIN_SUPPORTED,
   RUNNER_PROTOCOL_VERSION,
   type RunnerChecks,
   type RunnerMessage,
+  type ServerAccess,
   STREAMING_COMMANDS,
   VERSION,
 } from "@nearzero/shared";
 import { DEFAULT_BUILDERS_DIR } from "../tools/pins.ts";
+import { appsOnlyProblem } from "./access/gate.ts";
+import { filesOf, Turns } from "./access/turns.ts";
 import { bootId } from "./boot.ts";
 import { type CommandContext, CommandError, handlerFor, toRunnerError } from "./commands.ts";
 import { type DockerClient, DockerUnavailableError } from "./docker/client.ts";
@@ -110,6 +114,8 @@ export interface SessionOptions {
   workDirectory: string;
   dockerSocket: string;
   containerized: boolean;
+  /** What this server lets Nearzero do, read before every command (spec 65.4). */
+  access: () => ServerAccess;
   /** Where the pinned builder tools live; defaults to /usr/local/lib/nearzero/builders. */
   buildersDir?: string;
   /** For tests: the WebSocket constructor and the credential check. */
@@ -139,6 +145,8 @@ export class RunnerSession {
   readonly #handlers = new Set<Promise<unknown>>();
   readonly #outbox = new Map<string, { message: RunnerMessage; at: number }>();
   readonly #streams = new Map<string, RunnerStream>();
+  /** One command at a time for each app's files on a server with "apps" (spec 65.4). */
+  readonly #turns = new Turns();
   /** Which stream each running streaming command writes to. */
   readonly #streamOf = new Map<string, string>();
   readonly #metrics: MetricsSample[] = [];
@@ -727,6 +735,7 @@ export class RunnerSession {
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       startedAt: this.startedAt,
       ...(boot ? { bootId: boot } : {}),
+      access: this.#options.access(),
       system,
       checks,
       streams: [...this.#streams.values()].map((stream) => ({
@@ -904,7 +913,7 @@ export class RunnerSession {
         message.timeoutMs,
       );
     }
-    const context: CommandContext = {
+    const context: Omit<CommandContext, "access"> = {
       docker: this.#options.docker,
       router: this.#options.router,
       log: this.#log,
@@ -920,7 +929,15 @@ export class RunnerSession {
       params: unknown,
       context: CommandContext,
     ) => Promise<unknown>;
-    const running: Promise<unknown> = handler(parsed.data, context)
+    let letGo = () => {};
+    const running: Promise<unknown> = this.#allowed(kind, parsed.data, abort.signal)
+      .then(async (allowed) => {
+        letGo = allowed.letGo;
+        // Stopped while the server's level was looked up: never started.
+        if (abort.signal.aborted) throw abort.signal.reason;
+        return handler(parsed.data, { ...context, access: allowed.access });
+      })
+      .finally(() => letGo())
       .then((data) => {
         const exitCode =
           data && typeof data === "object" && "exitCode" in data
@@ -945,6 +962,40 @@ export class RunnerSession {
         this.#handlers.delete(running);
       });
     this.#handlers.add(running);
+  }
+
+  /**
+   * What the server lets Nearzero do, read as the command arrives: one that the level doesn't
+   * cover is refused here, before any handler sees it (spec 65.4). Commands that touch the same
+   * app's files then run one after the other.
+   */
+  async #allowed(
+    kind: CommandKind,
+    params: unknown,
+    signal: AbortSignal,
+  ): Promise<{ access: ServerAccess; letGo: () => void }> {
+    const access = this.#options.access();
+    if (access === "full") return { access, letGo: () => {} };
+    const letGo = await this.#turns.take(filesOf(kind, params), signal);
+    let problem: string | null;
+    try {
+      problem = await appsOnlyProblem(kind, params as never, {
+        docker: this.#options.docker,
+        workDirectory: this.#options.workDirectory,
+        containerized: this.#options.containerized,
+      });
+    } catch (error) {
+      letGo();
+      throw error;
+    }
+    if (problem) {
+      letGo();
+      this.#log.warn("refused a command: this server only lets Nearzero manage apps", {
+        command: kind,
+      });
+      throw new CommandError("unsupported", problem, RUNNER_FAILURE_REASONS.notAllowed);
+    }
+    return { access, letGo };
   }
 
   // ---- Background work: heartbeats, metrics, container state, router checks
@@ -1070,6 +1121,7 @@ export class RunnerSession {
       containers: this.#containers,
       router: this.#options.router.state(),
       checks: await this.#checks(),
+      access: this.#options.access(),
     });
   }
 

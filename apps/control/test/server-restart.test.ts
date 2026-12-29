@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 import { NEARZERO_LABELS, SERVER_RESTART_TEXT, type SecurityUpdatesView } from "@nearzero/shared";
+import { restartScripts } from "@nearzero/shared/server-scripts";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { requestDeploy, startBuilding } from "../src/deploys/queue.ts";
@@ -21,7 +22,6 @@ import { runningContainers } from "../src/runners/ran.ts";
 import {
   onServerBack,
   readAnswer,
-  restartScripts,
   restartTimes,
   serverRestartJob,
 } from "../src/server-setup/server-restart.ts";

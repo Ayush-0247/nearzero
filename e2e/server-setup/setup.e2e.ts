@@ -384,7 +384,7 @@ async function nothingOfNearzeroOn(host: TestServer): Promise<void> {
     async () =>
       (
         await host.exec(
-          "ls -d /etc/nearzero /var/lib/nearzero-runner /var/lib/nearzero /usr/local/lib/nearzero /usr/local/bin/nearzero-runner /etc/systemd/system/nearzero-runner.service 2>/dev/null",
+          "ls -d /etc/nearzero /var/lib/nearzero-runner /var/lib/nearzero /usr/local/lib/nearzero /usr/local/bin/nearzero-runner /etc/systemd/system/nearzero-runner.service /etc/systemd/system/nearzero-runner.service.d 2>/dev/null",
         )
       ).out.trim() === "",
     120_000,
@@ -867,8 +867,8 @@ describe("(a) a cloud image that refuses root", () => {
     expect(await UBUNTU.must("ufw status")).toMatch(/^7000\/tcp\s+ALLOW\s+Anywhere\s*$/m);
   }, 1_200_000);
 
-  test("46.7: Restart restarts the server, waits for it, and starts what Docker didn't bring back, the person's own container too", async () => {
-    const id = ids["cloud-1"] as string;
+  /** Restarts the server and follows it until everything is back (spec 46.7). */
+  async function restartsAndComesBack(id: string): Promise<void> {
     const docker = serverDockerFrom(await UBUNTU.must("docker info --format '{{json .}}'"));
     console.log(`Test server: ${describeServerDocker(docker)}`);
     const quiet = await appWithPorts(id, "quiet", []);
@@ -935,6 +935,10 @@ describe("(a) a cloud image that refuses root", () => {
       );
     }
     expect((await deleteService(quiet.id, "quiet")).state).toBe("succeeded");
+  }
+
+  test("46.7: Restart restarts the server, waits for it, and starts what Docker didn't bring back, the person's own container too", async () => {
+    await restartsAndComesBack(ids["cloud-1"] as string);
   }, 1_200_000);
 
   test("R3-28: a server task runs as ubuntu, from its home, with its groups", async () => {
@@ -963,6 +967,108 @@ describe("(a) a cloud image that refuses root", () => {
     expect(byId.ssh_root.state).toBe("good");
     expect(byId.intrusion_ban.state).toBe("attention");
   }, 120_000);
+
+  test("65.4: Apps only, set on the server: apps, updates and a restart work, and Nearzero can't read or change anything else there", async () => {
+    const id = ids["cloud-1"] as string;
+    const access = async () => (await owner.get(`/servers/${id}`)).body.server.runner;
+    expect(await access()).toMatchObject({ state: "online", access: "full" });
+    const said = await UBUNTU.must("su ubuntu -c 'sudo nearzero-runner allow apps'");
+    expect(said).toBe(
+      "Apps only: Nearzero can manage its apps, databases and their own data here, and nothing else.\n",
+    );
+    await eventually(
+      "the runner to come back with the narrow level",
+      async () => {
+        const runner = await access();
+        return runner.state === "online" && runner.access === "apps";
+      },
+      90_000,
+    );
+    // The runner's own service: no home folders, passwords or SSH keys, and a system it can't
+    // change besides its own folder. The level is its to read and never to write.
+    const service = async (command: string) =>
+      UBUNTU.exec(
+        `nsenter -t "$(systemctl show --property MainPID --value nearzero-runner)" -m -- sh -c '${command}'`,
+      );
+    for (const folder of ["/root", "/home", "/etc/ssh", "/etc/sudoers.d"]) {
+      const seen = (await service(`ls -A ${folder} 2>/dev/null`)).out.trim();
+      expect({ folder, seen }).toEqual({ folder, seen: "" });
+    }
+    expect((await service("cat /etc/shadow 2>/dev/null")).out).toBe("");
+    for (const file of ["/etc/nz-probe", "/usr/local/bin/nz-probe", "/etc/nearzero/allowed"]) {
+      expect({ file, code: (await service(`echo full >> ${file}`)).code }).not.toEqual({
+        file,
+        code: 0,
+      });
+    }
+    const own = "/etc/nearzero/router/nz-probe";
+    expect((await service(`touch ${own} && rm ${own}`)).code).toBe(0);
+
+    // What Nearzero is asked to do on the server itself is refused, with the way to allow it.
+    const task = await owner.post("/tasks", {
+      name: "reads-passwords",
+      place: "server",
+      serverId: id,
+      shell: "bash",
+      cron: "0 0 1 1 *",
+      timeZone: "UTC",
+      script: "sudo cat /etc/shadow",
+      enabled: false,
+    });
+    expect(task.status).toBe(409);
+    expect(JSON.stringify(task.body)).toContain("sudo nearzero-runner allow full");
+    // A stack that mounts the server's folders is refused by the server.
+    const project = await owner.post("/projects", { name: "reach-project" });
+    const stack = await owner.post(`/environments/${project.body.environmentId}/services`, {
+      kind: "compose",
+      name: "reach",
+      serverId: id,
+      settings: {
+        format: "compose",
+        composeFile:
+          'services:\n  reach:\n    image: nginx:alpine\n    volumes:\n      - "/etc:/server-etc:ro"\n',
+      },
+    });
+    if (stack.status !== 201) throw new Error(JSON.stringify(stack.body));
+    const reach = await redeploy(stack.body.service.id, "reach");
+    expect(reach.status).toBe("failed");
+    expect(reach.log).toContain("sudo nearzero-runner allow full");
+    expect((await deleteService(stack.body.service.id, "reach")).state).toBe("succeeded");
+
+    // Apps go on as before, their firewall rules too, which the runner still writes itself.
+    expect(await curl(UBUNTU, "nginx.test.localhost")).toContain("Welcome to nginx!");
+    const app = await appWithPorts(id, "narrow", [
+      { containerPort: 9000, publishedPort: 9000, protocol: "udp" },
+    ]);
+    expect(app.status).toBe("active");
+    expect(app.log).toContain("ufw: allowed 9000/udp");
+    expect((await deleteService(app.id, "narrow")).state).toBe("succeeded");
+    expect(await UBUNTU.must("ufw status")).not.toContain("9000/udp");
+
+    // Nearzero's own work on the server runs outside those limits: the updates' check…
+    const asked = await owner.post(`/servers/${id}/security-updates/check`, {});
+    if (asked.status !== 202) throw new Error(JSON.stringify(asked.body));
+    const before = asked.body.updates.check?.at ?? null;
+    const checked = await eventually(
+      "the security updates' check",
+      async () => {
+        const { updates } = (await owner.get(`/servers/${id}/security-updates`)).body;
+        const done = !updates.checking && (updates.check?.at ?? null) !== before;
+        return done || updates.checkError ? updates : null;
+      },
+      300_000,
+      2_000,
+    );
+    await log("security-at-apps", JSON.stringify(checked, null, 2));
+    expect(checked.checkError).toBeNull();
+    expect(checked.check).toMatchObject({ family: "apt", unsupported: null });
+  }, 1_200_000);
+
+  test("65.4: Restart works on a server with Apps only", async () => {
+    await restartsAndComesBack(ids["cloud-1"] as string);
+    const { runner } = (await owner.get(`/servers/${ids["cloud-1"]}`)).body.server;
+    expect(runner).toMatchObject({ state: "online", access: "apps" });
+  }, 1_200_000);
 
   test("deleting it with its services removes Nearzero from it; Docker and the person's container stay (32.28e)", async () => {
     const id = ids["cloud-1"] as string;

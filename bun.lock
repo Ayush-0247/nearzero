@@ -79,6 +79,7 @@
       "version": "1.4.16",
       "dependencies": {
         "@nearzero/shared": "workspace:*",
+        "yaml": "2.9.1",
       },
     },
   },

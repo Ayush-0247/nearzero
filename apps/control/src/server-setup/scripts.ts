@@ -1,4 +1,5 @@
 import { PRIVATE_NETWORK } from "@nearzero/shared";
+import { STEP_PRELUDE } from "@nearzero/shared/server-scripts";
 import { DEFAULT_BUILDERS_DIR, type ToolRelease } from "../../../../runner/tools/pins.ts";
 import type { Architecture, InitSystem, OsFamily, OsRelease, SystemFacts } from "./parse.ts";
 import { BUILDX_PLUGIN, COMPOSE_PLUGIN, type PinnedTool, RCLONE } from "./pins.ts";
@@ -71,65 +72,6 @@ export function remoteCommand(options: { shell: "bash" | "sh"; sudo: boolean }):
   ].join("; ");
   return `sh -c ${shellQuote(inner)}`;
 }
-
-/** The start of every step script (bash). */
-export const STEP_PRELUDE = `set -eEuo pipefail
-exec </dev/null
-umask 022
-export LC_ALL=C LANG=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-trap 'nz_rc=$?; printf "::nz-failed::%s::%s\\n" "$nz_rc" "$BASH_COMMAND" >&2; exit "$nz_rc"' ERR
-nz_doing() { printf '::nz-doing::%s\\n' "$*"; }
-nz_note() { printf '::nz-note::%s\\n' "$*"; }
-nz_skip() { printf '::nz-skip::%s\\n' "$*"; }
-nz_has() { command -v "$1" >/dev/null 2>&1; }
-nz_sha256() { sha256sum "$1" | cut -d " " -f 1; }
-nz_fetch() { curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 900 -o "$2" "$1"; }
-nz_verify() {
-  local got
-  got=$(nz_sha256 "$1")
-  if [ "$got" != "$2" ]; then
-    echo "The download $1 has checksum $got, not the pinned $2, so it was not installed." >&2
-    return 1
-  fi
-}
-nz_lock_held() {
-  local inode
-  [ -e "$1" ] && [ -r "\${NZ_PROC_LOCKS:-/proc/locks}" ] || return 1
-  inode=$(ls -di "$1" 2>/dev/null | awk '{print $1}')
-  [ -n "$inode" ] || return 1
-  awk -v inode="$inode" '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9a-f]+:[0-9a-f]+:[0-9]+$/) { n = split($i, part, ":"); if (part[n] == inode) found = 1 } } END { exit !found }' "\${NZ_PROC_LOCKS:-/proc/locks}"
-}
-nz_pkg_busy() {
-  local lock procs
-  for lock in \${NZ_PKG_LOCKS:-/var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/rpm/.rpm.lock /lib/apk/db/lock}; do
-    nz_lock_held "$lock" && return 0
-  done
-  procs=$(ps -e -o comm= 2>/dev/null || true)
-  printf '%s\\n' "$procs" | grep -Ex '(apt|apt-get|aptitude|dpkg|dnf|dnf5|yum|rpm|zypper|pacman|apk)' >/dev/null
-}
-nz_kernel_modules_gone() {
-  local running
-  running=$(uname -r 2>/dev/null)
-  [ -n "$running" ] && [ ! -d "\${NZ_ROOT:-}/usr/lib/modules/$running" ] && [ ! -d "\${NZ_ROOT:-}/lib/modules/$running" ] && [ -n "$(ls -A "\${NZ_ROOT:-}/usr/lib/modules" 2>/dev/null || true)" ]
-}
-nz_pkg() {
-  local attempt=1 waited=0 rc
-  while nz_pkg_busy && [ "$waited" -lt 300 ]; do
-    if [ "$waited" -eq 0 ]; then nz_note "Another package job is running (a fresh server often runs its automatic updates first); waiting up to 5 minutes for it to finish."; fi
-    sleep 5
-    waited=$((waited + 5))
-  done
-  while :; do
-    "$@" >/dev/null && return 0
-    rc=$?
-    if [ "$attempt" -ge 3 ]; then return "$rc"; fi
-    nz_note "$1 $2 failed (attempt $attempt/3); retrying in 10s..."
-    sleep 10
-    attempt=$((attempt + 1))
-  done
-}
-`;
 
 /**
  * What setup adds to a server without Nearzero's name on it is written down in

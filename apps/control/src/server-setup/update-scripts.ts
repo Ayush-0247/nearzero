@@ -1,5 +1,6 @@
+import { STEP_PRELUDE } from "@nearzero/shared/server-scripts";
 import type { InitSystem } from "./parse.ts";
-import { PATHS, STEP_PRELUDE } from "./scripts.ts";
+import { PATHS } from "./scripts.ts";
 import { shellQuote } from "./ssh.ts";
 
 /**

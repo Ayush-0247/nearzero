@@ -64,7 +64,7 @@ NEARZERO_SSH_STRICT_HOST_KEY_CHECKING NEARZERO_METRICS_RETENTION_DAYS NEARZERO_S
 NEARZERO_TIME_ZONE NEARZERO_CONSOLE_URL NEARZERO_TRUSTED_PROXIES NEARZERO_EMAIL_FROM NEARZERO_RESEND_API_KEY
 NEARZERO_SMTP_URL NEARZERO_TRUSTED_ORIGINS NEARZERO_REGISTRATION_MODE NEARZERO_HEROKU_BUILDER_IMAGE
 NEARZERO_PAKETO_BUILDER_IMAGE NEARZERO_RAILPACK_FRONTEND_IMAGE NEARZERO_STATIC_NGINX_IMAGE
-NEARZERO_METRICS_REFRESH_SECONDS NEARZERO_DNS_PORT COMPOSE_PROFILES NEARZERO_EDITION
+NEARZERO_METRICS_REFRESH_SECONDS NEARZERO_RUNNER_ALLOWED NEARZERO_DNS_PORT COMPOSE_PROFILES NEARZERO_EDITION
 NEARZERO_MIGRATION_ATTEMPT NEARZERO_RUNNER_LINK_PORT NEARZERO_RUNNER_LINK_BIND_ADDRESS NEARZERO_GIT_PUBLIC_URL"
 
 # Settings read from the environment for this run only; never written to disk.
@@ -986,6 +986,12 @@ nz_check_settings() {
     *) [ "$value" -ge 1 ] && [ "$value" -le 3600 ] || problems="$problems
   - NEARZERO_METRICS_REFRESH_SECONDS must be a number of seconds from 1 to 3600." ;;
   esac
+  value=$(nz_pick NEARZERO_RUNNER_ALLOWED)
+  case "$value" in
+    '' | apps | full) ;;
+    *) problems="$problems
+  - NEARZERO_RUNNER_ALLOWED must be apps or full." ;;
+  esac
   value=$(nz_pick NEARZERO_DNS_PORT)
   [ -z "$value" ] || nz_is_port "$value" ||
     problems="$problems
@@ -1425,7 +1431,8 @@ REDIS_URL isn't needed: Nearzero 1.0 keeps its jobs in PostgreSQL, so it was lef
   for key in NEARZERO_CONSOLE_URL NEARZERO_TRUSTED_PROXIES NEARZERO_EMAIL_FROM \
     NEARZERO_RESEND_API_KEY NEARZERO_SMTP_URL NEARZERO_TRUSTED_ORIGINS NEARZERO_HEROKU_BUILDER_IMAGE \
     NEARZERO_PAKETO_BUILDER_IMAGE NEARZERO_RAILPACK_FRONTEND_IMAGE NEARZERO_STATIC_NGINX_IMAGE \
-    NEARZERO_METRICS_REFRESH_SECONDS NEARZERO_DNS_PORT NEARZERO_GIT_PUBLIC_URL; do
+    NEARZERO_METRICS_REFRESH_SECONDS NEARZERO_RUNNER_ALLOWED NEARZERO_DNS_PORT \
+    NEARZERO_GIT_PUBLIC_URL; do
     nz_final_default "$key" ""
   done
   # "open" sign-up isn't offered for self-hosted installs; it behaves as bootstrap (spec 04 4.2).
@@ -3144,6 +3151,9 @@ services:
     environment:
       NEARZERO_CONTROL_URL: http://nearzero-control:3000
       NEARZERO_RUNNER_CONTAINERIZED: "true"
+      # What Nearzero may do on this server: apps or full (spec 65.4). "sudo nearzero allow"
+      # writes it; empty is full.
+      NEARZERO_RUNNER_ALLOWED: ${NEARZERO_RUNNER_ALLOWED:-}
       # The host's time zone name (the installer reads it from the host), so the runner reports a
       # zone that follows daylight saving rather than its container's fixed clock offset.
       TZ: ${NEARZERO_TIME_ZONE:-}
@@ -3300,6 +3310,9 @@ Commands:
                          YYYY-MM-DD or ISO times; secret-looking fields are redacted.
   restart                Restart the console and API, and start anything that is stopped.
                          Apps and databases you deployed keep running.
+  allow [apps|full]      Say what Nearzero may do on this server, or show what it may do now.
+                         apps: its apps, databases and their own data, and nothing else here.
+                         full: commands on this server and its folders too. Apps keep running.
   update                 Download the configured release again and restart. It never moves to a
                          newer version; to upgrade, run the install command again:
                            $NZC_INSTALL_COMMAND
@@ -3631,6 +3644,56 @@ nzc_restart() {
   nzc_start_all >/dev/null || nzc_die "Couldn't start Nearzero's services. See: sudo nearzero status"
   nzc_wait_healthy || exit 1
   printf 'Nearzero is running at %s\n' "$(nzc_console_address)"
+}
+
+# What Nearzero may do on this server (spec 65.4): kept in .env, which only root changes, and
+# given to the runner here as a setting. The console can't change it.
+nzc_allow() {
+  local level="${1:-}" now
+  now=$(nzc_value NEARZERO_RUNNER_ALLOWED)
+  if [ "$#" -gt 1 ]; then
+    nzc_die 'Use "sudo nearzero allow apps" or "sudo nearzero allow full".'
+  fi
+  case "$level" in
+    '')
+      # As the runner reads it: nothing is full, and anything it doesn't know is apps.
+      case "$now" in '' | full) nzc_allow_words full ;; *) nzc_allow_words apps ;; esac
+      return 0
+      ;;
+    apps | full) ;;
+    *) nzc_die 'Use "sudo nearzero allow apps" or "sudo nearzero allow full".' ;;
+  esac
+  if [ "$level" != "$now" ]; then
+    nzc_set_setting NEARZERO_RUNNER_ALLOWED "$level" || nzc_die "Couldn't write $NZC_ENV."
+  fi
+  nzc_compose up -d --no-build --no-deps runner >/dev/null 2>&1 ||
+    nzc_die "The setting is saved, but Nearzero's runner couldn't be restarted. Run: sudo nearzero restart"
+  nzc_allow_words "$level"
+}
+
+nzc_allow_words() {
+  if [ "$1" = apps ]; then
+    printf 'Apps only: Nearzero can manage its apps, databases and their own data here, and nothing else.\n'
+  else
+    printf 'Full access: Nearzero can also run commands on this server and use its folders.\n'
+  fi
+}
+
+# Puts one KEY=value in .env, in the line it has or a new last one; everything else stays as it is.
+# Written beside it and moved into place, with the same owner and mode.
+nzc_set_setting() {
+  local next="$NZC_ENV.writing.$$"
+  (
+    umask 077
+    awk -v key="$1" -v value="$2" '
+      index($0, key "=") == 1 { if (!done) print key "=" value; done = 1; next }
+      { print }
+      END { if (!done) print key "=" value }
+    ' "$NZC_ENV" >"$next"
+  ) && chmod 0600 "$next" && mv -f "$next" "$NZC_ENV" || {
+    rm -f "$next"
+    return 1
+  }
 }
 
 nzc_update() {
@@ -4418,7 +4481,7 @@ nzc_main() {
       # Spec 32.8: nothing is read or imported, and no service is placed anywhere.
       nzc_die "Moving from Nearzero 0.1.x isn't available, so nothing was imported."
       ;;
-    status | logs | audit | restart | update | create-owner | reset-password | set-email | reset-2fa | backup-db | restore-db | migrate | runner-link | version | --version) ;;
+    status | logs | audit | restart | allow | update | create-owner | reset-password | set-email | reset-2fa | backup-db | restore-db | migrate | runner-link | version | --version) ;;
     *)
       nzc_err "Unknown command: $command" ""
       nzc_usage >&2
@@ -4451,6 +4514,7 @@ nzc_main() {
     # The audit record, from the control plane's database (spec 22.4 rule 8).
     audit) nzc_control audit "$@" ;;
     restart) nzc_restart ;;
+    allow) nzc_allow "$@" ;;
     update) nzc_update ;;
     create-owner) nzc_create_owner ;;
     reset-password) nzc_reset_password "$1" ;;

@@ -1,6 +1,16 @@
 import { hostname } from "node:os";
 import { join as joinPath } from "node:path";
 import { PRODUCT_NAME, VERSION } from "@nearzero/shared";
+import {
+  type AccessSource,
+  accessLabel,
+  accessSource,
+  isAccessLevel,
+  readAccess,
+  writeAccess,
+} from "./access/level.ts";
+import { ownNames } from "./access/record.ts";
+import { limitService, type ServiceDeps, systemService } from "./access/service.ts";
 import { AccessLogRuntime, attachAccessLog } from "./access-log/runtime.ts";
 import { startLeftStopped } from "./backups/handlers.ts";
 import { removeLeftHelpers, removeLeftScratch } from "./backups/helpers.ts";
@@ -50,6 +60,10 @@ Commands:
   enroll [control-url]         Join with the one-time token in NEARZERO_RUNNER_JOIN_TOKEN, save the
                                credential, and exit (server setup uses this before starting the
                                service). The address can come from NEARZERO_CONTROL_URL.
+  allow [apps|full]            Say what Nearzero may do on this server, or show what it may do now.
+                               apps: its apps, databases and their own data, and nothing else.
+                               full: commands on the server, its folders and the rest too.
+                               It counts at once. Only root can change it, here on the server.
   run-as --uid U --gid G --groups A,B --cwd DIR -- PROGRAM ARGS...
                                Run one program as another user (the runner starts a server's
                                tasks this way, as the user the server was set up with)
@@ -64,9 +78,57 @@ NEARZERO_DNS_IMAGE, NEARZERO_DNS_BIND_ADDRESS, NEARZERO_DNS_PORT, NEARZERO_DNS_N
 NEARZERO_ACME_CA_SERVER, NEARZERO_ACME_CA_CERTIFICATES, NEARZERO_SERVER_USER (the user the server was set
 up with, whom its tasks run as).`;
 
+/** `allow [apps|full]`: what a person runs on the server; the control plane can't (spec 65.4). */
+export async function allow(
+  args: readonly string[],
+  source: AccessSource,
+  out: (line: string) => void = console.log,
+  service: ServiceDeps = systemService,
+): Promise<number> {
+  const [level, ...rest] = args;
+  if (level === undefined) {
+    const now = readAccess(source);
+    out(`${accessLabel(now)}: ${ACCESS_WORDS[now]}`);
+    return 0;
+  }
+  if (!isAccessLevel(level) || rest.length > 0) {
+    console.error(`Use "${NAME} allow apps" or "${NAME} allow full".`);
+    return 2;
+  }
+  if (source.given !== null) {
+    console.error(
+      "This runner gets the level as a setting, NEARZERO_RUNNER_ALLOWED. Change it there.",
+    );
+    return 1;
+  }
+  try {
+    await writeAccess(source.file, level);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    console.error(
+      code === "EACCES" || code === "EPERM"
+        ? `Only root can change this. Run it with sudo: sudo ${NAME} allow ${level}`
+        : `The level couldn't be saved: ${(error as Error).message}`,
+    );
+    return 1;
+  }
+  out(`${accessLabel(level)}: ${ACCESS_WORDS[level]}`);
+  if (!(await limitService(level, source.file, service))) {
+    out(`The runner's service couldn't be restarted. Run: sudo systemctl restart ${NAME}`);
+  }
+  return 0;
+}
+
+const ACCESS_WORDS = {
+  apps: "Nearzero can manage its apps, databases and their own data here, and nothing else.",
+  full: "Nearzero can also run commands on this server and use its folders.",
+} as const;
+
 export function run(args: readonly string[]): number | Promise<number> {
   const command = args[0] ?? "version";
   switch (command) {
+    case "allow":
+      return allow(args.slice(1), accessSource(process.env));
     case "version":
     case "--version":
     case "-v":
@@ -351,6 +413,11 @@ async function serve(options: {
     }
   }
 
+  const access = accessSource(process.env);
+  log.info("this server lets Nearzero do", { level: readAccess(access) });
+  // What is Nearzero's here is noted before any command can add to it (spec 65.4).
+  await ownNames(docker, config.workDirectory).catch(() => null);
+
   let session: RunnerSession | null = null;
   session = new RunnerSession({
     controlUrl: config.controlUrl,
@@ -370,6 +437,7 @@ async function serve(options: {
     workDirectory: config.workDirectory,
     dockerSocket: config.dockerSocket,
     containerized: config.containerized,
+    access: () => readAccess(access),
     buildersDir: config.buildersDir,
   });
   const running = session;

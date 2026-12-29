@@ -8,7 +8,9 @@ import {
   type ParsedCommandParams,
   type RunnerError,
   type RunnerErrorCode,
+  type ServerAccess,
 } from "@nearzero/shared";
+import { forgetOwnVolume, noteOwn } from "./access/record.ts";
 import { accessLogHandlers } from "./access-log/handlers.ts";
 import { backupHandlers } from "./backups/handlers.ts";
 import { BuildError, buildApp, pruneRailpackCache } from "./builds/build.ts";
@@ -44,6 +46,7 @@ import { moveHandlers } from "./moves/handlers.ts";
 import { routerFirewallFor } from "./router/firewall-runtime.ts";
 import type { Router } from "./router/router.ts";
 import { screenshotHandlers } from "./screenshots/handlers.ts";
+import { serverHandlers } from "./server/handlers.ts";
 import { type ControlFetch, fetchArchive } from "./sources/archive.ts";
 import { fetchRepository, GitError } from "./sources/git.ts";
 import { ArchiveError } from "./sources/zip.ts";
@@ -60,10 +63,13 @@ import { uninstallHandlers } from "./uninstall/handlers.ts";
 
 export class CommandError extends Error {
   readonly code: RunnerErrorCode;
-  constructor(code: RunnerErrorCode, message: string) {
+  /** One of RUNNER_FAILURE_REASONS, when the control plane acts on why. */
+  readonly reason: string | null;
+  constructor(code: RunnerErrorCode, message: string, reason: string | null = null) {
     super(message);
     this.name = "CommandError";
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -74,6 +80,8 @@ export interface CommandContext {
   workDirectory: string;
   dockerSocket: string;
   containerized: boolean;
+  /** What this server lets Nearzero do, as it was when the command arrived (spec 65.4). */
+  access: ServerAccess;
   /** Where the pinned builder tools live (runner/tools/pins.ts). */
   buildersDir: string;
   /** A request to the control plane with this runner's credential (uploaded archives). */
@@ -99,6 +107,17 @@ async function guardReserved(docker: DockerClient, id: string, action: string): 
       `That container is part of Nearzero itself, so the runner won't ${action} it.`,
     );
   }
+}
+
+/** On a server that only lets Nearzero manage apps, other software's containers all stay (65.4). */
+async function keepContainers(docker: DockerClient, ids: readonly string[]) {
+  const keptContainers: { name: string; reason: string }[] = [];
+  for (const id of new Set(ids)) {
+    const details = await docker.findContainer(id).catch(() => null);
+    const name = details?.Name.replace(/^\//, "") || id.slice(0, 12);
+    keptContainers.push({ name, reason: "this server only lets Nearzero manage apps" });
+  }
+  return { removedContainers: [] as string[], keptContainers };
 }
 
 /**
@@ -413,6 +432,10 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
           }
         : {}),
     };
+    const volumes = params.mounts.filter((mount) => mount.type === "volume");
+    await noteOwn(context.docker, context.workDirectory, {
+      volumes: volumes.map((mount) => mount.source),
+    });
     const id = await context.docker.createContainer(params.name, {
       ...config,
       ...(params.stopTimeoutSeconds === undefined
@@ -597,6 +620,7 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
         ...(params.httpAuth ? { httpAuth: params.httpAuth } : {}),
         submodules: params.submodules,
         announced: params.announced,
+        remoteOnly: context.access === "apps",
       },
       {
         folder,
@@ -675,11 +699,13 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
       ...params.labels,
       [NEARZERO_LABELS.managed]: "true",
     });
+    await noteOwn(context.docker, context.workDirectory, { volumes: [params.name] });
     return {};
   },
 
   "volume.remove": async (params, context) => {
     await context.docker.removeVolume(params.name, params.force);
+    await forgetOwnVolume(context.docker, context.workDirectory, params.name);
     return {};
   },
 
@@ -691,7 +717,9 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
     const containers =
       params.containers === undefined
         ? null
-        : await removeStoppedContainers(context.docker, params.containers);
+        : context.access === "apps"
+          ? await keepContainers(context.docker, params.containers)
+          : await removeStoppedContainers(context.docker, params.containers);
     const unused = params.images === "unused";
     const keepLabel = params.keepLabel;
     let images: { SpaceReclaimed: number };
@@ -837,6 +865,8 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
   ...backupHandlers,
   // Tasks and the router's request log (spec 12, 13).
   ...taskHandlers,
+  // Nearzero's own work on the server itself (spec 65.4).
+  ...serverHandlers,
   ...accessLogHandlers,
   // Compose stacks (spec 07).
   ...composeHandlers,
@@ -879,7 +909,11 @@ export function handlerFor<K extends CommandKind>(kind: K): Handler<K> {
 export function toRunnerError(error: unknown, signal: AbortSignal): RunnerError {
   // The reason a command was stopped for has its own words below.
   if (error instanceof CommandError && error !== signal.reason) {
-    return { code: error.code, message: error.message };
+    return {
+      code: error.code,
+      message: error.message,
+      ...(error.reason ? { reason: error.reason } : {}),
+    };
   }
   if (signal.aborted && (error instanceof BuildError || error instanceof GitError)) {
     return { code: "cancelled", message: "The command was cancelled." };

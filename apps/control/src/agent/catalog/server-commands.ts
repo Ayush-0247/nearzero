@@ -1,6 +1,7 @@
 import { AGENT_POLICIES } from "@nearzero/shared";
 import { z } from "zod";
 import { recordAudit } from "../../audit/audit.ts";
+import { levelRefusal, ON_THE_SERVER } from "../../runners/level.ts";
 import { loadServerAccess } from "../../server-setup/connection.ts";
 import { resolveTarget } from "../../servers/targets.ts";
 import { agentAuditActor, defineCapability } from "../capability.ts";
@@ -111,6 +112,9 @@ async function execute(ctx: AgentContext, run: CommandContext): Promise<Capabili
       failed: "The server no longer exists.",
     };
   }
+  const refusal = await levelRefusal(ctx.services.db, run.serverId, ON_THE_SERVER);
+  if (refusal)
+    return { target: run.serverName, refs, result: { refused: refusal }, failed: refusal };
   ctx.status(`Running on ${run.serverName}`);
   let lastStatus = 0;
   let outcome: CapabilityOutcome;

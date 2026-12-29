@@ -2,8 +2,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { STEP_PRELUDE } from "@nearzero/shared/server-scripts";
 import type { InitSystem } from "../src/server-setup/parse.ts";
-import { STEP_PRELUDE } from "../src/server-setup/scripts.ts";
 import {
   RUNNER_PATHS,
   type RunnerPaths,

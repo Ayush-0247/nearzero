@@ -781,6 +781,8 @@ export interface RunnerTable {
   containers_at: Date | null;
   /** The boot its runner last connected from (1019), or null from an older runner. */
   boot_id: string | null;
+  /** What the server lets Nearzero do (1027): "apps", "full", or null from an older runner. */
+  access: string | null;
   /** The services' containers that ran when it last reported (RestartContainer[], 1019). */
   ran: ColumnType<unknown, string | undefined, string>;
   connected_at: Date | null;

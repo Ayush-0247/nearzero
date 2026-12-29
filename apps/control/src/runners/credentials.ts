@@ -103,6 +103,7 @@ export async function redeemJoinToken(db: Db, token: string): Promise<Enrollment
           refusal: null,
           // It may be another machine, or a new system on this one: nothing ran there before.
           boot_id: null,
+          access: null,
           ran: "[]",
           updated_at: new Date(),
         })

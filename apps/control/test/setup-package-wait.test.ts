@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { STEP_PRELUDE } from "../src/server-setup/scripts.ts";
+import { STEP_PRELUDE } from "@nearzero/shared/server-scripts";
 
 /**
  * C2-06: setup waits for another package job only while one really runs. Ubuntu (and Debian with
