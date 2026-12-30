@@ -95,6 +95,14 @@ Nothing else of the workspace is in it: no ids, projects, environments or addres
 
 The console serves the page (`apps/console/src/pages/status/`): `/status/<name>` and `/status/<name>.json` at its own address; on a status page's own domain (the middleware asks `status-by-host` and remembers the answer for 30 seconds) only `/`, `/status.json`, `/_astro/*` and the icons answer, and every other path, the API included, is a plain 404. The page sets no cookies and loads nothing from other sites.
 
+`/status/<name>.svg` at the console's address is the page as a badge, for a README or another site:
+
+```md
+![Status](https://console.example.com/status/acme.svg)
+```
+
+It has the page's overall line ("All services are up", "1 service is down", "No data yet"…) on green when every service is up, red when one is down and gray while one has no data. It needs no sign-in, loads nothing from other sites and may be kept for a minute (`Cache-Control: public, max-age=60`). 404 when no published page has that name, also for the people who may preview it, and 503 when the control plane can't be reached; neither is kept. A status page's own domain doesn't have it.
+
 ## Checks (spec 47.4)
 
 The scheduler job `status.checks` runs every minute (one chain, ensured at start like the others) and checks every service on a status page, published or not:
@@ -108,4 +116,4 @@ The scheduler job `status.checks` runs every minute (one chain, ensured at start
 
 ## Tests
 
-`apps/control/test/status-page.test.ts`: the rules (names, uptime, day bars across midnight, Analytics), a probe against a local server, the runner's report, the settings and members' refusal, the public page by name and by domain, another workspace's name and domain refused, the domain's route and its removal (also when the workspace is deleted), downtime from two downs and its notifications, and no data from two servers. `apps/console/e2e/status-page.e2e.ts`: the settings in the browser and the public page in Light and Dark at 1440 and 375px.
+`apps/control/test/status-page.test.ts`: the rules (names, uptime, day bars across midnight, Analytics), a probe against a local server, the runner's report, the settings and members' refusal, the public page by name and by domain, another workspace's name and domain refused, the domain's route and its removal (also when the workspace is deleted), downtime from two downs and its notifications, and no data from two servers. `apps/console/test/status-badge.test.ts`: the badge's drawing, its color and words, and when it may be kept. `apps/console/e2e/status-page.e2e.ts`: the settings in the browser and the public page in Light and Dark at 1440 and 375px.
