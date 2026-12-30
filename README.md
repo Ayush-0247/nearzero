@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h3 align="center">The intelligence layer of modern infrastructure</h3>
+<h3 align="center">Agentic infrastructure management platform for the modern web</h3>
 
 <p align="center">
   <a href="https://nearzero.dev">Website</a> ·
@@ -12,8 +12,7 @@
   <a href="https://nearzero.dev/docs">Docs</a> ·
   <a href="https://nearzero.dev/changelog">Changelog</a> ·
   <a href="https://nearzero.dev/roadmap">Roadmap</a> ·
-  <a href="https://discord.gg/CmnygJepAn">Discord</a> ·
-  <a href="https://www.linkedin.com/company/nearzerohq">LinkedIn</a>
+  <a href="https://discord.gg/CmnygJepAn">Discord</a>
 </p>
 
 <p align="center">
@@ -24,7 +23,7 @@
   <a href="https://discord.gg/CmnygJepAn"><img src="https://img.shields.io/badge/Discord-join%20us-3e64e6?labelColor=151a2d&logo=discord&logoColor=white" alt="Join us on Discord" /></a>
 </p>
 
-[Nearzero](https://nearzero.dev) is an open source, agentic infrastructure management platform for the modern web. One command installs it on a server you own. After that it deploys your apps from Git, runs your databases, backs them up and renews HTTPS, and its Agent does the server work when you ask in plain words.
+[Nearzero](https://nearzero.dev) is open source and runs on servers you own. One command installs it. After that it deploys your apps from Git, runs your databases, backs them up and renews HTTPS, and its Agent does the server work when you ask in plain words.
 
 <p align="center">
   <a href="https://nearzero.dev/demo">
