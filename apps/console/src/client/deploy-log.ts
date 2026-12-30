@@ -1,6 +1,7 @@
 import { firstFailureLine } from "@nearzero/shared/browser";
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
 import type { DeploymentLog } from "../lib/data/operations-types.ts";
+import { completeLogText, downloadLog, logDownloadFilename } from "../lib/download-log.ts";
 import { plainLog } from "../lib/log-text.ts";
 import { asApiError, callApi } from "./api.ts";
 import { logLineElement } from "./log-lines.ts";
@@ -200,9 +201,12 @@ async function load(viewer: Viewer, all: boolean): Promise<void> {
 export function openDeployLog(
   root: HTMLElement,
   deploymentId?: string,
-  options: { live?: boolean } = {},
+  options: { live?: boolean; downloadName?: string } = {},
 ): void {
   if (options.live !== undefined) root.dataset.live = options.live ? "true" : "false";
+  // One window shows many deployments in turn, so the last one's file name goes with it.
+  if (options.downloadName) root.dataset.logDownloadName = options.downloadName;
+  else if (deploymentId) delete root.dataset.logDownloadName;
   const existing = viewers.get(root);
   if (existing) stop(existing);
   const viewer: Viewer = {
@@ -264,6 +268,31 @@ async function copyAll(viewer: Viewer): Promise<void> {
   showToast(ok ? "Logs copied" : COPY_REFUSED_MESSAGE, { tone: ok ? "success" : "error" });
 }
 
+/** Saves the whole log as a file (spec 11.2), also when only its end is on the page. */
+async function downloadAll(viewer: Viewer): Promise<void> {
+  let text: string;
+  try {
+    text = await completeLogText(
+      [...viewer.lines, viewer.partial].join("\n"),
+      viewer.firstLine > 1,
+      async () => {
+        const log = await callApi<DeploymentLog>(
+          "GET",
+          `/deployments/${encodeURIComponent(viewer.deploymentId)}/log?lines=all`,
+        );
+        return log.text;
+      },
+    );
+  } catch {
+    showToast("Couldn't download the complete log. Please try again.", { tone: "error" });
+    return;
+  }
+
+  const filename =
+    viewer.root.dataset.logDownloadName ?? logDownloadFilename(`deployment-${viewer.deploymentId}`);
+  downloadLog(text, filename);
+}
+
 export function initDeployLogs(): void {
   document.addEventListener("astro:page-load", () => {
     for (const root of document.querySelectorAll<HTMLElement>(
@@ -285,6 +314,9 @@ export function initDeployLogs(): void {
     if (target?.closest("[data-log-copy]") && event.isTrusted) {
       event.preventDefault();
       void copyAll(viewer);
+    } else if (target?.closest("[data-log-download]")) {
+      event.preventDefault();
+      void downloadAll(viewer);
     } else if (target?.closest("[data-log-all]")) {
       event.preventDefault();
       stop(viewer);
