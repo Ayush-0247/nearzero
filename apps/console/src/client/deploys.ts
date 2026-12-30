@@ -3,6 +3,7 @@ import type { DeployStart } from "../lib/data/types.ts";
 import { RUNTIME_ACTION_DONE, type RuntimeAction, startDeploy } from "../lib/deploys.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
 import { openDeployLog } from "./deploy-log.ts";
+import { settleDeployTitle, tellDeployInTitle } from "./deploy-title.ts";
 import { openDialog, whenNoDialog } from "./dialogs.ts";
 import { dismissToasts, showToast } from "./toasts.ts";
 
@@ -20,7 +21,7 @@ import { dismissToasts, showToast } from "./toasts.ts";
  * - `data-deploy="<service id>"` deploys at once (inside dialogs that already asked).
  * - A form with `data-deploy-on-save="<service id>"` deploys after it saved ("Save & deploy").
  * - `[data-deploy-watch]` (a service page while a deploy runs) follows that deploy and refreshes
- *   the page when it ends.
+ *   the page when it ends. A tab in the background says the result in its title (deploy-title.ts).
  * - The "Live at" banner (`[data-live-at]`) shows once after the creation page or Create URL.
  * - After a change that applies on the next deploy, a toast offers to deploy (offerDeploy); it
  *   goes away once a deploy of that service starts, from anywhere (spec 32.29d).
@@ -337,6 +338,7 @@ function watchDeploys(): void {
       "nz:deploy-end",
       (event) => {
         const detail = (event as CustomEvent<{ status: string; error: string | null }>).detail;
+        tellDeployInTitle(detail.status);
         if (detail.status === "failed") {
           showToast(detail.error ?? "The deployment failed. Its log says why.", {
             tone: "error",
@@ -393,6 +395,9 @@ export function initDeployButtons(): void {
     button.closest("dialog")?.close();
     void deployAndTell(button.dataset.deploy ?? "");
   });
+
+  document.addEventListener("visibilitychange", () => settleDeployTitle());
+  document.addEventListener("astro:after-swap", () => settleDeployTitle());
 
   document.addEventListener("astro:page-load", () => {
     showLiveAt();
