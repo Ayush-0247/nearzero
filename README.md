@@ -151,36 +151,6 @@ It runs on your own key from OpenRouter, OpenAI, Anthropic, Google, xAI or Mistr
 
 <hr>
 
-## Dashboard preview
-
-Every picture is from the [live demo](https://nearzero.dev/demo), with sample data.
-
-### Projects
-
-<img src=".github/assets/screens/projects.png" width="1440" alt="A project's apps and databases, each with its state, its repository and its last deploy" />
-
-### Deploys
-
-<img src=".github/assets/screens/deployments.png" width="1440" alt="Every deploy, with its service, its state and the commit it came from" />
-
-### Servers
-
-<img src=".github/assets/screens/servers.png" width="1440" alt="The servers of a workspace, each with its state and the number of services on it" />
-
-### Backups
-
-<img src=".github/assets/screens/backups.png" width="1440" alt="A database's backups, each with a Restore button, and the schedule that makes them" />
-
-### Request analytics
-
-<img src=".github/assets/screens/analytics.png" width="1440" alt="Requests, server errors and response times over a day, by project, host and country" />
-
-### Audit log
-
-<img src=".github/assets/screens/audit-log.png" width="1440" alt="The audit log: who did what, when and from where" />
-
-<hr>
-
 ## Open source, and yours to keep
 
 - **AGPL 3.0.** Use it, change it and run it anywhere, for free. If you offer a changed version to other people, over a network too, you share your changes under the same license.
