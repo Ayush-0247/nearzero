@@ -23,13 +23,21 @@
   <a href="https://discord.gg/CmnygJepAn"><img src="https://img.shields.io/badge/Discord-join%20us-3e64e6?labelColor=151a2d&logo=discord&logoColor=white" alt="Join us on Discord" /></a>
 </p>
 
-[Nearzero](https://nearzero.dev) is open source and runs on servers you own. One command installs it. After that it deploys your apps from Git, runs your databases, backs them up and renews HTTPS, and its Agent does the server work when you ask in plain words.
+**[Nearzero](https://nearzero.dev) deploys your apps to servers you own, and looks after them.** It's for developers, teams and agencies who want a push to go live by itself, and a bill that is the price of the server.
+
+```bash
+curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash
+```
 
 <p align="center">
   <a href="https://nearzero.dev/demo">
-    <img src=".github/assets/screens/agent.png" width="1440" alt="The Nearzero dashboard: the Agent explains why a deploy failed and deploys it again" />
+    <img src=".github/assets/agent-fixes-a-deploy.webp" width="1200" alt="A deploy fails. The Agent reads the log and finds a variable nobody saved. You give its value, the Agent deploys again, and the app is running." />
   </a>
 </p>
+
+- **A failed deploy gets explained and fixed.** The Agent reads the log, says what's wrong, and asks before it changes a server. It never sees the values of your variables.
+- **Backups you know will open.** Six kinds of database, copied to your own storage. Once a week a copy is loaded into a spare database to prove it works.
+- **20 apps ready to start,** WordPress, n8n and Nextcloud among them, next to your own from GitHub, GitLab, Bitbucket or Gitea.
 
 <hr>
 
@@ -71,6 +79,20 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 
 <hr>
 
+## Telemetry
+
+Nearzero 1.4.17 sends no telemetry. **From version 1.4.18 it counts its installs,** so we know how many there are and which versions and systems to test on. It will be on by default, and you can turn it off in the install command, before anything is sent.
+
+The whole message is a random id, the version, the processor type and the operating system, and whether it's about a new install, a first app going live or the weekly count. We add the country and don't keep the IP address with it. No names, no email addresses, no domains and no settings are in it.
+
+From 1.4.18 you turn it off in any of these ways, and upgrades keep your choice:
+
+- **While you install:** end the install command with `sudo bash -s -- --no-telemetry`
+- **Later, on the server:** run `sudo nearzero telemetry off`
+- **In the dashboard:** switch off **Install count** in **Settings → About Nearzero**
+
+<hr>
+
 ## Key features
 
 - Deploys on every push from GitHub, GitLab, Bitbucket and Gitea, or from a container image or an uploaded archive
@@ -93,7 +115,7 @@ To remove Nearzero, back up with `sudo nearzero backup-db`, then run `curl -fsSL
 - Roles and access policies, single sign on (OpenID Connect and SAML), SCIM and two factor sign in
 - An audit log you can search and export, with copies sent to your own S3 bucket or SIEM
 - An Agent that sets up servers, deploys repositories and fixes failed builds, inside the policies you set
-- No telemetry. Nearzero collects no usage data
+- Your apps' data stays with you, and [telemetry](#telemetry) is your choice
 
 <hr>
 
@@ -164,7 +186,7 @@ Every picture is from the [live demo](https://nearzero.dev/demo), with sample da
 - **AGPL 3.0.** Use it, change it and run it anywhere, for free. If you offer a changed version to other people, over a network too, you share your changes under the same license.
 - **Nothing is metered.** Your bill is the servers you picked, and teammates are free.
 - **Plain Docker underneath.** Your apps are ordinary containers, so you can leave whenever you like.
-- **No telemetry.** Nearzero collects no usage data.
+- **Telemetry is your choice.** From 1.4.18 it only counts installs, and one option in the install command keeps it off. [What is sent](#telemetry).
 
 <hr>
 
